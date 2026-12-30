@@ -1,11 +1,13 @@
 import { formatClock, formatDay, formatKm } from './format.js'
-import { DAY_MS, DISTANCES, distanceLabel, list, num, positive, round1, runId, toMs, usableRuns } from './util.js'
+import { WINDOW_MS } from './jumps.js'
+import {
+  credibleRuns, DAY_MS, DISTANCES, distanceLabel, isPossibleTime, list, num, positive, round1, runId, toMs, usableRuns,
+} from './util.js'
 
 const WINDOW_DAYS = 90
 const MIN_EFFORT_M = 1500
 const MAX_STRETCH = 4.5
 const EXPONENT = 1.06
-const FASTEST_SEC_PER_M = 0.133 // quicker than any world record from 1500 m up, so a recording error
 
 const RACE_CAVEAT = 'This assumes a flat course, cool weather and a steady start. Hills, heat or a fast start will cost time.'
 
@@ -16,7 +18,7 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
     return needsInput(target, 'Pick a race distance first.', 'We need a distance to work out a time.')
   }
   const name = distanceName(target)
-  const usable = usableRuns(runs, nowMs)
+  const { usable } = credibleRuns(runs, nowMs)
   const all = findEfforts({ usable, profile, nowMs })
   const candidates = all.filter((e) => target <= e.distanceM * MAX_STRETCH + 1e-6)
 
@@ -48,12 +50,15 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
 
   const longestM = longestRecent({ usable, profile, nowMs })
   const shortOnDistance = target >= 10000 - 1 && longestM < target / 2
+  const lastRunMs = Math.max(best.ms, usable.length ? usable[usable.length - 1].startMs : 0)
+  const isAway = lastRunMs < nowMs - WINDOW_MS
 
   const doubts = []
   if (!isRace) doubts.push('it comes from a training run, not a race')
   if (doublings > 1.25) doubts.push('the race is a very different distance from that effort')
   if (ageDays > 45) doubts.push('that effort is more than 45 days old')
   if (shortOnDistance) doubts.push('your longest recent run is under half the race distance')
+  if (isAway) doubts.push('we have no runs from the last 30 days')
   const confidence = ['high', 'medium'][doubts.length] ?? 'low'
   const sure = {
     high: 'We are fairly sure, because it comes from a recent race of a similar length.',
@@ -70,6 +75,9 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
   }[best.kind]
 
   const caveats = []
+  if (isAway) {
+    caveats.push('You have no recorded runs from the last 30 days. After a break, expect to be slower than this until you have built back up.')
+  }
   if (shortOnDistance) {
     caveats.push(
       `Your longest recent run is ${formatKm(longestM)}, less than half the race distance, so the end of the race may feel much harder than this suggests.`,
@@ -131,14 +139,14 @@ function findEfforts({ usable, profile, nowMs }) {
   const sinceMs = nowMs - WINDOW_DAYS * DAY_MS
   const efforts = []
   const add = (effort) => {
-    if (effort.distanceM >= MIN_EFFORT_M && effort.sec / effort.distanceM > FASTEST_SEC_PER_M) efforts.push(effort)
+    if (effort.distanceM >= MIN_EFFORT_M && isPossibleTime(effort.distanceM, effort.sec)) efforts.push(effort)
   }
 
   for (const { run, startMs, distanceM } of usable) {
     if (startMs < sinceMs) continue
     const base = { date: run.startAt, ms: startMs, runId: runId(run), offset: num(run.utcOffsetMin) ?? 0 }
     const raceM = run.isRace ? (positive(run.raceDistanceM) ?? distanceM) : null
-    const officialSec = run.isRace ? positive(run.officialTimeSec) : null
+    const officialSec = run.isRace ? officialTime(run, raceM) : null
     if (officialSec !== null) add({ ...base, kind: 'race', distanceM: raceM, sec: officialSec })
 
     for (const effort of list(run.efforts)) {
@@ -164,12 +172,20 @@ function findEfforts({ usable, profile, nowMs }) {
   return efforts
 }
 
+/** The official time, or null when it is missing or a typing mistake no human could run. */
+function officialTime(run, raceM) {
+  const sec = positive(run.officialTimeSec)
+  return sec !== null && isPossibleTime(raceM, sec) ? sec : null
+}
+
 function longestRecent({ usable, profile, nowMs }) {
   const sinceMs = nowMs - WINDOW_DAYS * DAY_MS
   const distances = usable.filter((r) => r.startMs >= sinceMs).map((r) => r.distanceM)
   const declaredMs = toMs(profile?.declaredLongestAt)
   const declaredKm = positive(profile?.declaredLongestKm)
   if (declaredKm !== null && declaredMs !== null && declaredMs >= sinceMs) distances.push(declaredKm * 1000)
+  const raceMs = toMs(profile?.declaredRace?.date)
+  if (raceMs !== null && raceMs >= sinceMs) distances.push(positive(profile.declaredRace.distanceM) ?? 0)
   return distances.reduce((a, b) => Math.max(a, b), 0)
 }
 
@@ -194,7 +210,7 @@ export function scorePredictions({ predictions, races } = {}) {
   for (const { run, startMs, distanceM } of usableRuns(races).reverse()) {
     if (run.isRace === false) continue
     const raceM = positive(run.raceDistanceM) ?? distanceM
-    const actualSec = positive(run.officialTimeSec) ?? wholeRaceEffort(run, raceM)
+    const actualSec = officialTime(run, raceM) ?? wholeRaceEffort(run, raceM)
     if (actualSec === null) continue
     const before = known
       .filter((k) => k.ms < startMs && Math.abs(k.m / raceM - 1) <= 0.01)

@@ -6,7 +6,7 @@ const facts = {
   headline: '35 s per km slower than usual, with the heat the most likely reason.',
   numbers: [
     { label: 'This run', value: '5:52 /km' },
-    { label: 'Race time', value: '24:37' },
+    { label: 'Race time', value: '23:48' },
     { label: 'Long race', value: '1:52:03' },
     { label: 'Distance', value: '8.8 km' },
     { label: 'Goal', value: '11.0 km' },
@@ -27,7 +27,7 @@ const rejects = (text, reason) => {
 describe('numbers', () => {
   test('numbers from the facts pass, however they are written', () => {
     accepts('You ran 8.8 km at 5:52 per km, about 35 seconds per km slower than usual.')
-    accepts('That is 24:37 for the race, or 1:52:03 for the long one.')
+    accepts('That is 23:48 for the race, or 1:52:03 for the long one.')
     accepts('You climbed 1250 m. You climbed 1,250 m.')
     accepts('Your goal is 11 km, or 11.0 km.')
     accepts('We compared six runs. Six is enough for one fair answer.')
@@ -39,10 +39,10 @@ describe('numbers', () => {
     for (const text of [
       'You ran 9 km.',
       'You ran 8.7 km.',
-      'Your time was 24:38.',
-      'Your time was 24.37.',
+      'Your time was 23:49.',
+      'Your time was 23.48.',
       'Your time was 1:52.',
-      'Your time was 24:37:00.',
+      'Your time was 23:48:00.',
       'Your pace was 5:12 per km.',
       'You climbed 12,500 m.',
       'You climbed 1.250 m.',
@@ -59,8 +59,8 @@ describe('numbers', () => {
     }
   })
   test('parts of a time are not free to reuse', () => {
-    rejects('You ran for 24 minutes.', 'unknown_number')
-    rejects('You ran for 37 minutes.', 'unknown_number')
+    rejects('You ran for 23 minutes.', 'unknown_number')
+    rejects('You ran for 48 minutes.', 'unknown_number')
     rejects('You took 52 seconds.', 'unknown_number')
   })
   test('the right number with the wrong unit is still wrong', () => {
@@ -68,7 +68,7 @@ describe('numbers', () => {
     rejects('You ran 10 km.', 'unknown_number')
     rejects('You ran 12 km.', 'unknown_number')
     rejects('Rest for 6 days.'.replace('6', '5'), 'unknown_number')
-    rejects('Your pace was 24:37 per km.', 'unknown_number')
+    rejects('Your pace was 23:48 per km.', 'unknown_number')
   })
   test('disguised digits', () => {
     rejects('You ran \uFF19 km.', 'unknown_number') // full-width 9
@@ -81,8 +81,8 @@ describe('numbers', () => {
     rejects('Cut your distance by half.', 'unsupported_claim')
   })
   test('plain numbers in facts work with their keys', () => {
-    const plain = { limitKm: 8.8, deltaPct: 7, midSec: 1477 }
-    assert.equal(checkAiText('Up to 8.8 km, 7% slower, or 24:37.', plain).ok, true)
+    const plain = { limitKm: 8.8, deltaPct: 7, midSec: 1428 }
+    assert.equal(checkAiText('Up to 8.8 km, 7% slower, or 23:48.', plain).ok, true)
     assert.equal(checkAiText('You were 8.8% slower.', plain).ok, false)
     assert.equal(checkAiText('Run 7 km.', plain).ok, false)
   })

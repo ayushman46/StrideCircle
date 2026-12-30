@@ -63,12 +63,79 @@ export function runId(run) {
   return run?.id ?? run?.providerRunId ?? null
 }
 
-/** Runs with a usable start and distance that began at or before `nowMs`, oldest first. */
-export function usableRuns(runs, nowMs = Infinity) {
+/**
+ * A difference in whole percent, for display. Rounding never moves it to the other side of the 10% guide or of double:
+ * 10.04 shows as 11, not 10.
+ */
+export function wholePct(ratio) {
+  const exact = (ratio - 1) * 100
+  const rounded = Math.round(exact)
+  for (const edge of [10, 100]) if (exact > edge + 1e-7 && rounded <= edge) return edge + 1
+  return rounded === 0 ? 0 : rounded
+}
+
+/** Less than any world record needs for this distance, so quicker than this is a recording error. */
+function fastestPossibleSec(distanceM) {
+  if (distanceM < 1000) return distanceM / 10.5
+  if (distanceM <= 42195) return 200 * (distanceM / 1500) ** 1.06
+  return 200 * (42195 / 1500) ** 1.06 * (distanceM / 42195) ** 1.25
+}
+
+export function isPossibleTime(distanceM, sec) {
+  return sec >= fastestPossibleSec(distanceM)
+}
+
+const SHORTEST_RUN_M = 200 // less than this is a watch started by accident
+export const FASTEST_KM_SEC = 125
+
+/** False when the recording cannot be a run: the speed is impossible overall, or in a tenth or more of its kilometres. */
+function isPossibleRun(run, distanceM) {
+  if (distanceM < SHORTEST_RUN_M) return false
+  const sec = timerSeconds(run)
+  if (sec !== null && !isPossibleTime(distanceM, sec)) return false
+  const impossibleKm = list(run.splits).filter((s) => num(s.sec) !== null && s.sec < FASTEST_KM_SEC).length
+  return impossibleKm * 10000 < distanceM || impossibleKm === 0
+}
+
+function datedRuns(runs, nowMs) {
   return list(runs)
     .map((run) => ({ run, startMs: toMs(run.startAt), distanceM: positive(run.distanceM) }))
     .filter((r) => r.startMs !== null && r.distanceM !== null && r.startMs <= nowMs)
     .sort((a, b) => a.startMs - b.startMs)
+}
+
+/** Runs with a usable start, distance and speed that began at or before `nowMs`, oldest first. */
+export function usableRuns(runs, nowMs = Infinity) {
+  return datedRuns(runs, nowMs).filter((r) => isPossibleRun(r.run, r.distanceM))
+}
+
+const ENOUGH_RUNS = 4
+
+/**
+ * Usable runs that also look like this runner's own: not a bike or car ride, and not a watch left on for a day.
+ * `leftOut` holds the recordings that were dropped, so an answer can say so.
+ */
+export function credibleRuns(runs, nowMs = Infinity) {
+  const all = datedRuns(runs, nowMs)
+  const possible = all.filter((r) => isPossibleRun(r.run, r.distanceM))
+
+  const usualPace = new Map()
+  for (const sport of new Set(possible.map((r) => r.run.sport))) {
+    const paces = possible.filter((r) => r.run.sport === sport).map((r) => paceOf(r.run)).filter((p) => p !== null)
+    if (paces.length > ENOUGH_RUNS) usualPace.set(sport, median(paces))
+  }
+  const ordinary = possible.filter((r) => r.distanceM <= 50000)
+  const longestOrdinaryM = ordinary.reduce((m, r) => Math.max(m, r.distanceM), 0)
+
+  const isCredible = (r) => {
+    const pace = paceOf(r.run)
+    const usual = usualPace.get(r.run.sport)
+    if (usual && pace !== null && r.run.isRace !== true && r.distanceM >= 3000 && pace < usual * 0.6) return false
+    return r.distanceM <= 50000 || ordinary.length < ENOUGH_RUNS || r.distanceM <= longestOrdinaryM * 4
+  }
+  const usable = possible.filter(isCredible)
+  const kept = new Set(usable)
+  return { usable, leftOut: all.filter((r) => !kept.has(r) && r.distanceM >= SHORTEST_RUN_M) }
 }
 
 /** The longest run that started in [fromMs, toMs) or [fromMs, toMs] when `inclusive`. */

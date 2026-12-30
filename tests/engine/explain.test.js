@@ -183,11 +183,11 @@ describe('reasons', () => {
   })
 
   test('stops explain the clock and never the pace', () => {
-    const slow = explain(today({ pace: 360, pausedSec: 457 }))
+    const slow = explain(today({ pace: 360, pausedSec: 412 }))
     assert.deepEqual(kinds(slow), ['stops'])
-    assert.match(slow.reasons[0].text, /7 min 37 s/)
+    assert.match(slow.reasons[0].text, /6 min 52 s/)
     assert.match(slow.headline, /does not show why/)
-    assert.deepEqual(kinds(explain(today({ pace: 330, pausedSec: 457 }))), ['stops'])
+    assert.deepEqual(kinds(explain(today({ pace: 330, pausedSec: 412 }))), ['stops'])
     assert.deepEqual(kinds(explain(today({ pace: 330, pausedSec: 20 }))), [])
   })
   test('likely reasons come before possible ones, stops last', () => {

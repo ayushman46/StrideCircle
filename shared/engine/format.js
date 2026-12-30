@@ -4,7 +4,7 @@ const UNKNOWN = 'unknown'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const pad = (n) => String(n).padStart(2, '0')
 
-/** 1477 -> '24:37', 6723 -> '1:52:03' */
+/** 1428 -> '23:48', 6723 -> '1:52:03' */
 export function formatClock(sec) {
   const value = num(sec)
   if (value === null || value < 0) return UNKNOWN
@@ -27,7 +27,7 @@ export function formatKm(metres) {
   return value === null || value < 0 ? UNKNOWN : `${(Math.round(value / 100) / 10).toFixed(1)} km`
 }
 
-/** 457 -> '7 min 37 s'. Seconds are left out from one hour up. */
+/** 412 -> '6 min 52 s'. Seconds are left out from one hour up. */
 export function formatDuration(sec) {
   const value = num(sec)
   if (value === null || value < 0) return UNKNOWN

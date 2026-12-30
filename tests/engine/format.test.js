@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { formatClock, formatDay, formatDuration, formatKm, formatPace } from '../../shared/engine/index.js'
 
 test('formatClock', () => {
-  assert.equal(formatClock(1477), '24:37')
+  assert.equal(formatClock(1428), '23:48')
   assert.equal(formatClock(6723), '1:52:03')
   assert.equal(formatClock(3599.6), '1:00:00')
   assert.equal(formatClock(59.6), '1:00')
@@ -19,7 +19,7 @@ test('formatKm', () => {
   assert.equal(formatKm(21097.5), '21.1 km')
 })
 test('formatDuration', () => {
-  assert.equal(formatDuration(457), '7 min 37 s')
+  assert.equal(formatDuration(412), '6 min 52 s')
   assert.equal(formatDuration(45), '45 s')
   assert.equal(formatDuration(420), '7 min')
   assert.equal(formatDuration(3600), '1 h')

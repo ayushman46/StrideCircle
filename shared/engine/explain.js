@@ -1,5 +1,5 @@
 import { formatClock, formatDuration, formatKm, formatPace } from './format.js'
-import { DAY_MS, list, median, num, paceOf, positive, round1, runId, toMs, usableRuns } from './util.js'
+import { DAY_MS, FASTEST_KM_SEC, list, median, num, paceOf, positive, round1, runId, toMs, usableRuns } from './util.js'
 
 const MIN_SIMILAR = 3
 const HOT_C = 22
@@ -47,7 +47,8 @@ export function explainRun({ run, runs, checkIns } = {}) {
   const deltaPct = ((pace - usual) / usual) * 100
   const isUsual = Math.abs(deltaPct) < Math.max(2, spreadPct)
   const verdict = isUsual ? 'usual' : deltaPct > 0 ? 'slower' : 'faster'
-  const deltaSecPerKm = Math.round(pace - usual)
+  // From the paces as shown, so the gap always matches the two numbers next to it.
+  const deltaSecPerKm = Math.round(pace) - Math.round(usual)
 
   const context = { run, similar, earlier, checkIns, verdict, deltaPct: Math.abs(deltaPct) }
   const effort = readEffort(context)
@@ -74,7 +75,7 @@ export function explainRun({ run, runs, checkIns } = {}) {
 
   return {
     status: 'ok',
-    headline: headline({ verdict, deltaSecPerKm, usual, top }),
+    headline: headline({ verdict, deltaSecPerKm, usual, top, cooler: coolerDay(context) }),
     detail: detail({ context, effort, top, confidence, count: similar.length }),
     confidence,
     numbers: [
@@ -168,7 +169,9 @@ function feltEffort(run, checkIns) {
 
 function fastestKm(run) {
   const effort = list(run.efforts).find((e) => Math.abs((num(e.distanceM) ?? 0) - 1000) <= 1)
-  const times = [positive(effort?.nonstopSec), ...list(run.splits).map((s) => positive(s.sec))].filter((t) => t !== null)
+  const times = [positive(effort?.nonstopSec), ...list(run.splits).map((s) => positive(s.sec))].filter(
+    (t) => t !== null && t >= FASTEST_KM_SEC, // quicker than that is a GPS error, not a fast stretch
+  )
   return times.length ? Math.min(...times) : null
 }
 
@@ -209,8 +212,18 @@ function effortReason({ run, verdict }, effort) {
   return null
 }
 
+/** How warm it felt. Weather outside says nothing about a treadmill. */
 function feelsLike(run) {
+  if (run.sport === 'treadmill') return null
   return num(run.weather?.apparentC) ?? num(run.weather?.tempC)
+}
+
+/** A faster run on a clearly cooler day than this runner's usual heat. It is not a `heat` reason, but it is worth saying. */
+function coolerDay({ run, similar, verdict }) {
+  const here = feelsLike(run)
+  const usual = typical(similar, feelsLike)
+  if (verdict !== 'faster' || here === null || usual === null) return null
+  return usual >= HOT_C && usual - here >= HOTTER_BY_C ? { here: Math.round(here), usual: Math.round(usual) } : null
 }
 
 function heatReason({ run, similar, earlier, verdict }) {
@@ -247,6 +260,7 @@ function heatReason({ run, similar, earlier, verdict }) {
 }
 
 const climbPerKm = (run) => {
+  if (run.sport === 'treadmill') return null
   const gain = num(run.elevationGainM)
   const distanceM = positive(run.distanceM)
   return gain === null || gain < 0 || distanceM === null ? null : gain / (distanceM / 1000)
@@ -310,10 +324,10 @@ function gapText(sec) {
   return `${formatDuration(Math.abs(sec))} per km`
 }
 
-function headline({ verdict, deltaSecPerKm, usual, top }) {
+function headline({ verdict, deltaSecPerKm, usual, top, cooler }) {
   if (verdict === 'usual') return `About your usual pace for this distance, ${formatPace(usual)}.`
   const gap = `${gapText(deltaSecPerKm)} ${verdict} than usual`
-  if (!top) return `${gap}, and the data does not show why.`
+  if (!top) return cooler ? `${gap}, on a cooler day than usual.` : `${gap}, and the data does not show why.`
   const because = {
     easier_effort: 'because you took it easier',
     harder_effort: 'because you worked harder',
@@ -330,6 +344,40 @@ function headline({ verdict, deltaSecPerKm, usual, top }) {
   return `${gap}, and ${factor} may be part of it.`
 }
 
+/** Says what we looked at and what we had no data for. Never claims to have checked something the watch did not record. */
+function unexplained(context, effort) {
+  const { run, similar, earlier } = context
+  const cooler = coolerDay(context)
+  const indoors = run.sport === 'treadmill'
+  const both = (runs, read) => read(run) !== null && typical(runs, read) !== null
+  const known = {
+    'heart rate': effort.hrGap !== null,
+    heat: indoors ? null : both(similar, feelsLike),
+    hills: indoors ? null : both(similar, climbPerKm),
+    sleep: both(earlier, (r) => positive(r.sleepMin)),
+  }
+  const missingName = { heat: 'weather', hills: 'climbing' }
+  // A higher heart rate than usual gets its own sentence, so it is not waved away here.
+  const skip = (name) => (name === 'heart rate' && effort.hrHigh) || (name === 'heat' && cooler)
+  const checked = Object.keys(known).filter((name) => known[name] && !skip(name))
+  const missing = Object.keys(known).filter((name) => known[name] === false).map((name) => missingName[name] ?? name)
+
+  const parts = []
+  if (cooler) parts.push(`It felt like ${cooler.here} C, against ${cooler.usual} C on your similar runs. Many runners are quicker when it is cooler.`)
+  if (checked.length) {
+    const names = joinWords(checked, 'and')
+    parts.push(
+      `${names[0].toUpperCase()}${names.slice(1)} ${checked.length === 1 && checked[0] !== 'hills' ? 'does' : 'do'} not explain the difference, as far as we can see.`,
+    )
+  }
+  if (missing.length) parts.push(`We do not have enough ${joinWords(missing, 'or')} data to compare.`)
+  return parts
+}
+
+function joinWords(items, word) {
+  return items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} ${word} ${items[items.length - 1]}`
+}
+
 function detail({ context, effort, top, confidence, count }) {
   const { run, similar, verdict } = context
   const parts = [`We compared this ${formatKm(run.distanceM)} run with ${count} similar runs you did before it.`]
@@ -338,7 +386,7 @@ function detail({ context, effort, top, confidence, count }) {
   } else if (top) {
     parts.push(top.text)
   } else {
-    parts.push('Heart rate, heat, hills and sleep do not explain the difference, as far as we can see.')
+    parts.push(...unexplained(context, effort))
   }
 
   if (verdict === 'slower' && effort.isHard) {
@@ -362,7 +410,7 @@ function detail({ context, effort, top, confidence, count }) {
         medium: 'We are moderately sure, because there are only a few similar runs to compare with.',
         low: top
           ? 'We are not very sure, because the difference in conditions was small or its effect is hard to measure.'
-          : 'We are not guessing at a reason, because many everyday things never show up in the data.',
+          : 'We are not guessing further, because many everyday things never show up in the data.',
       }[confidence],
     )
   }

@@ -1,5 +1,5 @@
 import { jumpBefore } from './jumps.js'
-import { DAY_MS, latestOffset, list, localDay, num, runId, toMs, usableRuns } from './util.js'
+import { credibleRuns, DAY_MS, latestOffset, list, localDay, num, runId, toMs } from './util.js'
 
 const AREA_NAMES = {
   foot: 'foot',
@@ -48,7 +48,7 @@ export function recentPain({ checkIns, nowMs, days = 7 }) {
 
 export function painPattern({ checkIns, runs, nowIso } = {}) {
   const nowMs = toMs(nowIso)
-  const usable = nowMs === null ? [] : usableRuns(runs, nowMs)
+  const usable = nowMs === null ? [] : credibleRuns(runs, nowMs).usable
   const all = nowMs === null ? [] : usableCheckIns(checkIns, nowMs).filter((c) => c.pain >= 1)
   const recent = all.filter((c) => c.ms >= nowMs - 21 * DAY_MS)
   if (!recent.length) {

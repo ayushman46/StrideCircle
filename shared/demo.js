@@ -35,7 +35,7 @@ const SCHEDULE = [
   { ago: 29, km: 6.2, pace: 350, hr: 150 },
   { ago: 31, km: 5.6, pace: 348, hr: 149 },
   { ago: 34, km: 8.1, pace: 366, hr: 151, name: 'Long run' },
-  { ago: 36, km: 5.03, pace: 262, hr: 166, name: 'Fast 5 km with breaks', breaksSec: [150, 175, 132] },
+  { ago: 36, km: 5.03, pace: 262, hr: 166, name: 'Fast 5 km with breaks', breaksSec: [140, 160, 112] },
   { ago: 38, km: 6.0, pace: 353, hr: 149 },
   { ago: 41, km: 7.8, pace: 367, hr: 151, name: 'Long run' },
   { ago: 43, km: 5.8, pace: 376, hr: 156, weather: [26, 28, 19, 66] },
