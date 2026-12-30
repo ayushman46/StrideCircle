@@ -35,6 +35,7 @@ test.describe('npm start with the sample only', () => {
     await usesNode(page)
     await page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first().click()
     await page.waitForURL(/\/today$/)
+    await expect(heading(page)).not.toContainText('Is that too far today?')
     await expect(heading(page)).toContainText('km')
     await page.goto('/connect')
     await expect(heading(page)).toHaveText('Linking a watch is not open yet')

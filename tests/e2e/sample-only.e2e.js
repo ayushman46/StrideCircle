@@ -8,6 +8,8 @@ async function openSample(page) {
   await page.goto('/')
   await page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first().click()
   await page.waitForURL(/\/today$/)
+  // The landing page's own heading also has "km" in it and can still be on screen for a moment.
+  await expect(heading(page)).not.toContainText('Is that too far today?')
   await expect(heading(page)).toContainText('km')
 }
 
