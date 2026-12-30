@@ -1,7 +1,23 @@
 import { mergeRuns } from '../../shared/engine/index.js'
+import { DAY_MS, isoMinusDays } from './time.js'
 import { emptyProfile } from './validate.js'
 
 const SAME_START_MS = 180_000 // the window mergeRuns uses
+// Twice that window: far enough to hold every copy of a run, whichever copy we started from.
+const COPY_MS = 2 * SAME_START_MS
+
+// What the engine looks back over. docs/ARCHITECTURE.md, "What a page reads", gives the reason for each.
+/** A run is compared with the 120 days before it, and the latest run can itself be four weeks old. */
+export const HISTORY_DAYS = 150
+const COMPARED_DAYS = 123 // 122 in the engine, and a day so that no copy of a run is cut off at the edge
+const BACK_DAYS = 21 // a return from a break counts for three weeks
+const RUNS_BEFORE = 30 // the 12 starts and 10 distances a break is judged by, in up to three brands' copies
+const SPELL_GAP_MS = 21 * DAY_MS // pain in one area belongs to one spell while reports are no further apart
+const BEFORE_PAIN_DAYS = 38 // the week before a spell began, the 30 days each of those runs is compared with, and a day to spare
+
+const iso = (ms) => new Date(ms).toISOString()
+const unique = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()]
+const newestFirst = (a, b) => (a.startAt < b.startAt ? 1 : a.startAt > b.startAt ? -1 : a.id < b.id ? -1 : 1)
 
 /** Which kept run each dropped duplicate went into: droppedId -> keptId. mergeRuns itself does not say. */
 const findKept = (stored, runs) => {
@@ -21,11 +37,11 @@ const findKept = (stored, runs) => {
 }
 
 /**
- * What engine calls need. Runs from two brands that are the same run are merged first, and check-ins on
- * the dropped copy point to the kept one. `keptId` gives the run that stands for any stored run id.
+ * Runs from two brands that are the same run are merged, and check-ins on the dropped copy point to the kept one.
+ * `keptId` gives the run that stands for any stored run id.
  */
-export const loadRunner = async (store, user) => {
-  const [stored, checkIns] = await Promise.all([store.listRuns(user.id), store.listCheckIns(user.id)])
+const together = (user, storedRuns, checkIns) => {
+  const stored = unique(storedRuns).sort(newestFirst)
   const runs = mergeRuns(stored)
   const kept = findKept(stored, runs)
   const keptId = (id) => kept.get(id) ?? id
@@ -37,3 +53,102 @@ export const loadRunner = async (store, user) => {
     profile: { ...emptyProfile(), ...user.profile },
   }
 }
+
+/**
+ * When the pain a runner reports now first began, in milliseconds, or null without recent pain. The engine names
+ * the runs from the week before that day, so they have to be loaded however long ago it was. Same rule as
+ * `findRunsBefore` in shared/engine/pain.js, and a test holds the two together.
+ */
+const painBegan = (checkIns, nowMs) => {
+  const painful = checkIns
+    .map((item) => ({ ms: Date.parse(item.at), area: item.area ?? null, pain: item.pain }))
+    .filter((item) => item.ms <= nowMs && item.pain >= 1)
+    .sort((a, b) => a.ms - b.ms)
+  const areas = new Set(painful.filter((item) => item.ms >= nowMs - SPELL_GAP_MS).map((item) => item.area))
+  let began = null
+  for (const area of areas) {
+    const same = painful.filter((item) => item.area === area)
+    let first = same.length - 1
+    while (first > 0 && same[first].ms - same[first - 1].ms <= SPELL_GAP_MS) first -= 1
+    began = Math.min(began ?? Infinity, same[first].ms)
+  }
+  return began
+}
+
+/** Reads further back for as long as a spell of pain reaches the oldest check-ins read so far. */
+const withWholeSpell = async (store, userId, recent, { sinceIso, nowMs }) => {
+  let checkIns = recent
+  let from = sinceIso
+  for (;;) {
+    const began = painBegan(checkIns, nowMs)
+    if (began === null || began - Date.parse(from) > SPELL_GAP_MS) return { checkIns, began }
+    const earlier = isoMinusDays(from, HISTORY_DAYS)
+    checkIns = [...checkIns, ...(await store.listCheckIns(userId, { sinceIso: earlier, beforeIso: from }))]
+    from = earlier
+  }
+}
+
+/**
+ * What the answers about today need: the last 150 days, not a runner's whole history. Before that it reads only
+ * what a rule asks for: the last runs before a break, and the runs around the day a lasting pain began.
+ */
+export const loadRunner = async (store, user, nowIso) => {
+  const nowMs = Date.parse(nowIso)
+  const sinceIso = isoMinusDays(nowIso, HISTORY_DAYS)
+  const [recent, recentCheckIns] = await Promise.all([
+    store.listRuns(user.id, { sinceIso }),
+    store.listCheckIns(user.id, { sinceIso }),
+  ])
+  const backFrom = isoMinusDays(nowIso, BACK_DAYS)
+  const missing = RUNS_BEFORE - recent.filter((run) => run.startAt < backFrom).length
+  const [older, { checkIns, began }] = await Promise.all([
+    missing > 0 ? store.listRuns(user.id, { beforeIso: sinceIso, limit: missing }) : [],
+    withWholeSpell(store, user.id, recentCheckIns, { sinceIso, nowMs }),
+  ])
+  // Everything from here on is loaded. Fewer old runs than asked for means there are no more.
+  const readFrom = missing <= 0 ? sinceIso : older.length < missing ? null : older.at(-1).startAt
+  const wantFrom = began === null ? null : iso(began - BEFORE_PAIN_DAYS * DAY_MS)
+  const around =
+    readFrom !== null && wantFrom !== null && wantFrom < readFrom
+      ? await store.listRuns(user.id, { sinceIso: wantFrom, beforeIso: iso(Math.min(Date.parse(readFrom) + 1, began + COPY_MS)) })
+      : []
+  return together(user, [...recent, ...older, ...around], checkIns)
+}
+
+/**
+ * One run with what it is compared with: the four months before it, and the check-ins made on it. Null when the
+ * runner has no such run. The id of a merged duplicate gives the run that was kept.
+ */
+export const loadRun = async (store, user, id) => {
+  const wanted = await store.getRun(user.id, id)
+  if (!wanted) return null
+  const at = Date.parse(wanted.startAt)
+  const stored = await store.listRuns(user.id, { sinceIso: iso(at - COMPARED_DAYS * DAY_MS), beforeIso: iso(at + COPY_MS + 1) })
+  const copies = stored.filter((run) => Math.abs(Date.parse(run.startAt) - at) <= COPY_MS).map((run) => run.id)
+  const runner = together(user, stored, await store.listCheckIns(user.id, { runIds: copies }))
+  const run = runner.runs.find((item) => item.id === runner.keptId(wanted.id))
+  return run ? { ...runner, run } : null
+}
+
+/** Whether the window `loadRunner` reads holds everything this run is compared with. */
+export const isInWindow = (run, nowIso) => run.startAt >= isoMinusDays(nowIso, HISTORY_DAYS - COMPARED_DAYS)
+
+/** The newest `limit` runs, after merging the copies of two brands. */
+export const loadLatestRuns = async (store, user, limit) => {
+  for (let wanted = limit + 10; ; wanted += limit) {
+    const newest = await store.listRuns(user.id, { limit: wanted })
+    const edge = newest.length < wanted ? null : newest.at(-1)
+    // The oldest one read may have a copy from another brand that started a little before it.
+    const copies = edge
+      ? await store.listRuns(user.id, { sinceIso: iso(Date.parse(edge.startAt) - COPY_MS), beforeIso: iso(Date.parse(edge.startAt) + 1) })
+      : []
+    const runs = mergeRuns(unique([...newest, ...copies]).sort(newestFirst)).sort(newestFirst)
+    if (!edge || runs.filter((run) => run.startAt >= edge.startAt).length >= limit) return runs.slice(0, limit)
+  }
+}
+
+/** Every run, in outline: what the records need and nothing else. */
+export const loadOutline = async (store, user) => mergeRuns(await store.listRuns(user.id, { outline: true }))
+
+/** Every race the runner marked, whichever brand's copy carries the mark. */
+export const loadRaces = async (store, user) => mergeRuns(await store.listRaceRuns(user.id)).filter((run) => run.isRace)

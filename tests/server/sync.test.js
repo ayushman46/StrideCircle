@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
+import { LIMITS } from '../../server/app.js'
 import { CONSENT_VERSION } from '../../server/lib/consents.js'
 import { sealTokens, unsealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
@@ -229,6 +231,132 @@ describe('sync', () => {
     assert.deepEqual(statuses(await browser.post('/sync')), [['coros', 'reconnect', 0]])
   })
 
+  it('lets the runner try again five minutes after a sync that failed, where it used to be an hour', async () => {
+    const app = createTestApp()
+    app.brands.coros.state.fail = { fetchRuns: providerError('temporary') }
+    const browser = await signedIn(app) // the first sync, right after linking, fails
+    assert.equal((await browser.get('/runs')).json.runs.length, 0)
+    app.brands.coros.state.fail = null
+    const at = async (minutes) => {
+      app.clock.now = new Date(Date.parse(NOW) + minutes * 60_000).toISOString()
+      return statuses(await browser.post('/sync'))[0].slice(1)
+    }
+    assert.deepEqual(await at(4), ['too_soon', 0])
+    assert.deepEqual(await at(5), ['ok', 1])
+    // A sync that worked is followed by the brand's full hour.
+    assert.deepEqual(await at(64), ['too_soon', 0])
+    assert.deepEqual(await at(65), ['ok', 0])
+    // A failure later on is treated the same: five minutes, and again after each one.
+    app.brands.coros.state.fail = { fetchSleep: providerError('temporary'), fetchRuns: new TypeError('broke') }
+    assert.deepEqual(await at(125), ['error', 0])
+    assert.deepEqual(await at(129), ['too_soon', 0])
+    assert.deepEqual(await at(130), ['error', 0])
+    app.brands.coros.state.fail = null
+    assert.deepEqual(await at(134), ['too_soon', 0])
+    assert.deepEqual(await at(135), ['ok', 0])
+    assert.equal((await connectionOf(app, browser)).syncFailures, 0)
+  })
+
+  it('keeps the brand\'s own pause after it asked us to slow down, however the sync ended', async () => {
+    const app = createTestApp()
+    app.brands.coros.state.fail = { fetchRuns: providerError('rate_limited', { retryAfterSec: 1800 }) }
+    const browser = await signedIn(app)
+    app.brands.coros.state.fail = null
+    const at = async (minutes) => {
+      app.clock.now = new Date(Date.parse(NOW) + minutes * 60_000).toISOString()
+      return statuses(await browser.post('/sync'))[0][1]
+    }
+    assert.deepEqual([await at(5), await at(29), await at(59)], ['too_soon', 'too_soon', 'too_soon'])
+    assert.equal(app.brands.coros.named('fetchRuns').length, 1)
+    assert.equal(await at(60), 'ok')
+  })
+
+  it('brings in the runs it missed as soon as the runner links again', async () => {
+    for (const store of [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]) {
+      const app = createTestApp({ store })
+      const browser = await signedIn(app)
+      // The brand ends the link. We find out at the next sync, which takes the hour's claim and fails.
+      app.clock.now = LATER
+      app.brands.coros.state.fail = { fetchRuns: providerError('reconnect') }
+      assert.deepEqual(statuses(await browser.post('/sync')), [['coros', 'reconnect', 0]])
+      // Two minutes later the runner links again. Before, the old claim made this first sync "too soon".
+      app.clock.now = '2026-12-30T12:02:00.000Z'
+      app.brands.coros.state.fail = null
+      app.brands.coros.state.runs = [makeRun(), makeRun({ providerRunId: 'missed', startAt: '2026-12-30T07:00:00.000Z' })]
+      await browser.link()
+      assert.deepEqual((await browser.get('/runs')).json.runs.map((run) => run.startAt), ['2026-12-30T07:00:00.000Z', makeRun().startAt])
+      const link = await connectionOf(app, browser)
+      assert.deepEqual([link.status, link.lastSyncAt, link.syncFailures, link.syncRetryAt], ['active', '2026-12-30T12:02:00.000Z', 0, null])
+      // The same holds for a link that had failed and was being left alone.
+      app.clock.now = '2026-12-30T14:00:00.000Z'
+      app.brands.coros.state.fail = { fetchRuns: providerError('temporary') }
+      await browser.post('/sync')
+      assert.equal((await connectionOf(app, browser)).syncFailures, 1)
+      app.brands.coros.state.fail = null
+      app.brands.coros.state.runs = [makeRun({ providerRunId: 'later', startAt: '2026-12-30T13:00:00.000Z' })]
+      app.clock.now = '2026-12-30T14:01:00.000Z'
+      await browser.link()
+      assert.equal((await browser.get('/runs')).json.runs.length, 3)
+      assert.equal((await connectionOf(app, browser)).syncFailures, 0)
+    }
+  })
+
+  it('keeps to the number of files a brand hands out in a day, and tells the runner that more will come', async () => {
+    const app = createTestApp()
+    const { provider, named } = app.brands.coros
+    provider.filesPerDay = 45
+    // A stand-in that reads one file per run, at most 40 a sync and never more than it is allowed.
+    const waiting = Array.from({ length: 100 }, (_, n) => makeRun({
+      providerRunId: `r${n}`, startAt: new Date(Date.parse('2026-12-29T06:00:00.000Z') - n * 86_400_000).toISOString(),
+    })).filter((run) => run.startAt > '2026-10-02')
+    provider.fetchRuns = async (args) => {
+      app.brands.coros.calls.push({ name: 'fetchRuns', ...args })
+      const wanted = waiting.filter((run) => !args.knownIds.includes(run.providerRunId))
+      const runs = wanted.slice(0, Math.min(40, args.maxFiles))
+      return { runs, partial: runs.length < wanted.length, fileLimit: runs.length < wanted.length || undefined, filesUsed: runs.length }
+    }
+    const browser = await signedIn(app, { runs: [] })
+    const count = async () => (await app.store.listRuns((await browser.me()).user.id)).length
+    assert.equal(named('fetchRuns')[0].maxFiles, 45)
+    assert.equal(await count(), 40)
+    assert.equal((await browser.me()).connections[0].moreToCome, true) // what the page can show after linking
+    const at = async (iso) => {
+      app.clock.now = iso
+      const [result] = (await browser.post('/sync')).json.results
+      return [result.status, result.added, result.moreToCome, named('fetchRuns').at(-1).maxFiles]
+    }
+    // An hour later only 5 of the day's 45 are left, and after those none until a day has passed.
+    assert.deepEqual(await at('2026-12-30T11:00:00.000Z'), ['ok', 5, true, 5])
+    assert.equal((await browser.post('/sync')).json.results[0].status, 'too_soon')
+    assert.deepEqual(await at('2026-12-30T12:00:00.000Z'), ['ok', 0, true, 0])
+    // Hours are counted whole, so the first 40 stay on the books for 24 to 25 hours.
+    assert.deepEqual(await at('2026-12-31T10:30:00.000Z'), ['ok', 0, true, 0])
+    app.clock.now = '2026-12-31T11:30:00.000Z'
+    const [next] = (await browser.post('/sync')).json.results
+    assert.deepEqual([next.status, next.added, next.moreToCome], ['ok', 40, true])
+    assert.match(next.message, /^Some runs are still to come\. This brand lets us fetch only so many a day/)
+    assert.equal(named('fetchRuns').at(-1).maxFiles, 40) // the 5 from 11:00 yesterday still count
+    assert.equal(await count(), 85)
+    assert.deepEqual(await at('2026-12-31T12:30:00.000Z'), ['ok', 4, false, 5])
+    assert.equal((await browser.me()).connections[0].moreToCome, false)
+  })
+
+  it('counts the files of a sync that failed too', async () => {
+    const app = createTestApp()
+    const { provider, named } = app.brands.coros
+    provider.filesPerDay = 45
+    const browser = await signedIn(app)
+    provider.fetchRuns = async (args) => {
+      app.brands.coros.calls.push({ name: 'fetchRuns', ...args })
+      throw Object.assign(providerError('temporary'), { filesUsed: 12 })
+    }
+    app.clock.now = LATER
+    assert.deepEqual(statuses(await browser.post('/sync')), [['coros', 'error', 0]])
+    app.clock.now = '2026-12-30T12:05:00.000Z'
+    await browser.post('/sync')
+    assert.deepEqual(named('fetchRuns').slice(-2).map((call) => call.maxFiles), [45, 33])
+  })
+
   it('starts from the same place again after a partial sync', async () => {
     const app = createTestApp()
     app.brands.coros.state.partial = true
@@ -408,19 +536,132 @@ describe('sync', () => {
     assert.equal((await browser.get('/runs')).json.runs[0].sleepMin, 410)
   })
 
-  it('saves one race prediction per distance and day', async () => {
+  it('saves a race range per distance, and again only when it has changed', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)
     const { user } = await browser.me()
     const saved = await app.store.listPredictions(user.id)
     assert.deepEqual(saved.map((item) => item.distanceM).sort((a, b) => a - b), [5000, 10000, 21097.5])
     assert.ok(saved.every((item) => item.madeAt === NOW && Number.isInteger(item.midSec) && item.lowSec < item.highSec))
-    app.clock.now = LATER
+    // Night after night the runner jogs, and nothing changes but the best run getting older, which widens each
+    // range by a second or so. Before, that was three more rows a night: 30 after ten nights and 135 after 45.
+    const sleep = async (from, to) => {
+      for (let night = from; night <= to; night += 1) {
+        const day = new Date(Date.parse(NOW) + night * 86_400_000).toISOString()
+        app.clock.now = day
+        app.brands.coros.state.runs = [makeRun({ providerRunId: `jog-${night}`, startAt: `${day.slice(0, 10)}T06:00:00.000Z`, efforts: [] })]
+        assert.deepEqual(statuses(await browser.post('/sync')), [['coros', 'ok', 1]])
+      }
+      return (await app.store.listPredictions(user.id)).length
+    }
+    assert.equal(await sleep(1, 10), 6) // once more each, when the third run in a row made the 5 km effort look hard
+    const rows = await sleep(11, 45)
+    assert.ok(rows > 6 && rows <= 15, String(rows)) // and then only once a range has moved by half a percent
+    // A faster run changes what every range rests on.
+    app.brands.coros.state.runs = [makeRun({
+      providerRunId: 'fast', startAt: '2027-02-13T06:00:00.000Z', efforts: [{ distanceM: 5000, nonstopSec: 1400, watchSec: 1400, watchPausedSec: 0 }],
+    })]
+    app.clock.now = '2027-02-13T12:00:00.000Z'
     await browser.post('/sync')
-    assert.equal((await app.store.listPredictions(user.id)).length, 3)
-    app.clock.now = '2026-12-31T10:00:00.000Z'
-    await browser.post('/sync')
-    assert.equal((await app.store.listPredictions(user.id)).length, 6)
+    const after = await app.store.listPredictions(user.id)
+    assert.equal(after.length, rows + 3)
+    assert.deepEqual(after.slice(0, 3).map((item) => [item.madeAt, item.basis.sec]), Array(3).fill(['2027-02-13T12:00:00.000Z', 1400]))
+  })
+
+  it('saves the range a runner looks at whenever it differs at all, and only for the distances we keep', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const { user } = await browser.me()
+    const rows = async (distanceM = 5000) => (await app.store.listPredictions(user.id)).filter((item) => item.distanceM === distanceM)
+    const look = async (query = '?distanceM=5000') => (await browser.get(`/race${query}`)).json.race
+    const first = await look()
+    assert.equal((await rows()).length, 1) // the one the first sync saved is what the page shows
+    app.clock.now = '2027-01-04T10:00:00.000Z'
+    const later = await look()
+    assert.notDeepEqual([later.lowSec, later.highSec], [first.lowSec, first.highSec]) // a few seconds wider
+    const [newest, ...older] = await rows()
+    assert.equal(older.length, 1)
+    assert.deepEqual(
+      [newest.madeAt, newest.lowSec, newest.midSec, newest.highSec, newest.confidence, newest.basis],
+      ['2027-01-04T10:00:00.000Z', later.lowSec, later.midSec, later.highSec, later.confidence, later.basis],
+    )
+    for (let i = 0; i < 5; i += 1) await look()
+    assert.equal((await rows()).length, 2)
+    // Any distance can be asked for. Only the four everybody races and the runner's own goal are kept.
+    for (const distanceM of [1000, 5001, 7000, 15000, 30000]) assert.equal((await look(`?distanceM=${distanceM}`)).distanceM, distanceM)
+    assert.equal((await app.store.listPredictions(user.id)).length, 4)
+    await browser.put('/profile', { goalDistanceM: 15000 })
+    assert.equal((await rows(15000)).length, 1)
+    assert.equal((await look('')).distanceM, 15000)
+    assert.equal((await rows(15000)).length, 1)
+    // A page that cannot save still answers.
+    app.store.savePrediction = async () => { throw new Error('database') }
+    app.clock.now = '2027-01-09T10:00:00.000Z'
+    assert.equal((await look()).status, 'ok')
+    assert.deepEqual(app.logs.map((entry) => entry.where), ['predictions'])
+  })
+
+  it('checks a race against the range the runner saw before it, not the first one of that day', async () => {
+    let app
+    for (const store of [undefined, createSupabaseStore({ getClient: () => createFakeSupabase({ now: () => new Date(app.clock.now) }) })]) {
+      app = createTestApp({ store })
+      const browser = await signedIn(app)
+      const morning = (await browser.get('/race?distanceM=5000')).json.race
+      // In the evening the runner tells us about a race from ten days ago, and the page shows a faster range.
+      app.clock.now = '2026-12-30T18:00:00.000Z'
+      assert.equal((await browser.put('/profile', { declaredRace: { distanceM: 5000, timeSec: 1230, date: '2026-12-20' } })).status, 200)
+      const shown = (await browser.get('/race?distanceM=5000')).json.race
+      assert.ok(shown.highSec < morning.lowSec, 'the two ranges do not even overlap')
+      // The next morning they race, inside what the page said.
+      const sec = Math.round((shown.midSec + shown.highSec) / 2)
+      app.clock.now = '2026-12-31T12:00:00.000Z'
+      app.brands.coros.state.runs = [makeRun({
+        providerRunId: 'race', startAt: '2026-12-31T06:00:00.000Z', distanceM: 5010, elapsedSec: sec, timerSec: sec, pausedSec: 0, efforts: [], splits: [],
+      })]
+      await browser.post('/sync')
+      const race = (await browser.get('/runs')).json.runs[0]
+      assert.equal((await browser.put(`/runs/${race.id}`, { isRace: true, raceDistanceM: 5000, officialTimeSec: sec })).status, 200)
+      const { history } = (await browser.get('/race?distanceM=5000')).json
+      assert.deepEqual(
+        history.items.map((item) => [item.raceRunId, item.lowSec, item.highSec, item.inside]),
+        [[race.id, shown.lowSec, shown.highSec, true]],
+      )
+      assert.deepEqual((await app.store.accuracySummary()), { races: 1, inside: 1, runners: 1 })
+    }
+  })
+
+  it('shows the history of every race there is, from only the ranges it needs', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app, { runs: [] })
+    const { user } = await browser.me()
+    const day = (n, hour = '06') => new Date(Date.parse(`2024-01-01T${hour}:00:00.000Z`) + n * 86_400_000).toISOString()
+    // Three years of runs: a race every 100 days, the second one recorded by two watches.
+    const runs = Array.from({ length: 1000 }, (_, n) => makeRun({ providerRunId: `r${n}`, startAt: day(n) }))
+    runs.push(makeRun({ provider: 'polar', providerRunId: 'copy', startAt: new Date(Date.parse(day(200)) + 60_000).toISOString(), detail: 'summary', efforts: [], splits: [] }))
+    await app.store.upsertRuns(user.id, runs)
+    const stored = await app.store.listRuns(user.id)
+    const idOf = (name) => stored.find((run) => run.providerRunId === name).id
+    for (const n of [100, 300, 500, 700, 900]) await app.store.updateRun(user.id, idOf(`r${n}`), { isRace: true, raceDistanceM: 5000, officialTimeSec: 1500 })
+    await app.store.updateRun(user.id, idOf('copy'), { isRace: true, raceDistanceM: 5000, officialTimeSec: 1500 }) // marked on the copy that is dropped
+    for (let n = 0; n < 1000; n += 1) {
+      await app.store.savePrediction({ userId: user.id, distanceM: 5000, madeAt: day(n, '01'), lowSec: 1400, midSec: 1450 + (n % 97), highSec: 1600, basis: null })
+    }
+    const reads = { runs: 0, ranges: 0 }
+    for (const name of ['listRuns', 'listRaceRuns', 'listRangesBefore', 'listPredictions']) {
+      const real = app.store[name]
+      app.store[name] = async (...args) => {
+        const rows = await real.apply(app.store, args)
+        reads[name === 'listRuns' || name === 'listRaceRuns' ? 'runs' : 'ranges'] += rows.length
+        return rows
+      }
+    }
+    const { history } = (await browser.get('/race?distanceM=5000')).json
+    assert.deepEqual(history.items.map((item) => item.date), [900, 700, 500, 300, 200, 100].map((n) => day(n)))
+    assert.deepEqual(history.items.map((item) => item.raceRunId)[4], idOf('r200'))
+    assert.deepEqual(history.items.map((item) => item.lowSec), Array(6).fill(1400))
+    // Before, this page read 1,001 runs and 1,000 ranges.
+    assert.ok(reads.runs < 220, `${reads.runs} runs`)
+    assert.equal(reads.ranges, 6)
   })
 
   it('limits how often one runner can ask', async () => {
@@ -666,7 +907,9 @@ describe('nightly sync', () => {
    * 100 runners against the real budgets, on a clock the test moves itself. `slow(night, account)` says how many
    * seconds a brand takes for one runner. Gives the accounts tried in each night, in order.
    */
-  const nights = async (t, count, slow, runners = 100) => {
+  const { maxDuration } = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')).functions['api/index.js']
+  const nights = async (t, count, slow, runners = 100, { brandOf = () => 'coros', answer = () => ({ runs: [makeRun()] }) } = {}) => {
+    const seconds = []
     const first = Date.parse('2026-12-31T01:30:00.000Z')
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: first })
     const now = () => new Date()
@@ -675,14 +918,18 @@ describe('nightly sync', () => {
     for (let i = 0; i < runners; i += 1) {
       const { id } = await store.createUser({})
       await store.addConsent({ userId: id, kind: 'storage', granted: true, version: CONSENT_VERSION, at: NOW })
-      const tokens = sealTokens({ accessToken: 'a' }, readEncryptionKey(app.env), 'coros', `r${i}`)
-      await store.upsertConnection({ userId: id, provider: 'coros', providerUserId: `r${i}`, tokens, meta: { account: `r${i}` } })
+      const brand = brandOf(i)
+      const tokens = sealTokens({ accessToken: 'a' }, readEncryptionKey(app.env), brand, `r${i}`)
+      await store.upsertConnection({ userId: id, provider: brand, providerUserId: `r${i}`, tokens, meta: { account: `r${i}` } })
     }
     const tried = []
-    app.brands.coros.provider.fetchRuns = async ({ meta }) => {
-      tried.at(-1).push(meta.account)
-      await new Promise((resolve) => setTimeout(resolve, slow(tried.length - 1, meta.account) * 1000))
-      return { runs: [makeRun()] }
+    for (const brand of ['coros', 'polar']) {
+      app.brands[brand].provider.fetchRuns = async ({ meta }) => {
+        const night = tried.length - 1
+        tried.at(-1).push(meta.account)
+        await new Promise((resolve) => setTimeout(resolve, slow(night, meta.account) * 1000))
+        return answer(night, meta.account)
+      }
     }
     const totals = []
     for (let night = 0; night < count; night += 1) {
@@ -695,11 +942,15 @@ describe('nightly sync', () => {
         for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve))
         if (!done) t.mock.timers.tick(100)
       }
-      assert.ok(Date.now() - startedAt <= 50_000, `night ${night} took ${Date.now() - startedAt} ms`)
+      const took = Date.now() - startedAt
+      assert.ok(took <= LIMITS.nightMs + 5000 && took < maxDuration * 1000 - 30_000, `night ${night} took ${took} ms`)
       totals.push((await answer).json)
+      seconds.push(took / 1000)
     }
-    return { tried, totals }
+    return { tried, totals, seconds }
   }
+
+  const number = (account) => Number(account.slice(1))
 
   it('reaches 100 runners in one night at 4 seconds each', async (t) => {
     const { tried, totals } = await nights(t, 1, () => 4)
@@ -707,37 +958,97 @@ describe('nightly sync', () => {
     assert.deepEqual([totals[0].synced, totals[0].skipped], [100, 0])
   })
 
+  it('reaches 560 runners in one night at 15 seconds each, where it used to reach 45', async (t) => {
+    const { tried, totals } = await nights(t, 1, () => 15, 560)
+    assert.equal(new Set(tried[0]).size, 560)
+    assert.deepEqual(totals[0], { synced: 560, failed: 0, skipped: 0, demosDeleted: 0 })
+  })
+
   it('takes turns when there is too little time: nobody is second before everybody was first', async (t) => {
-    const { tried, totals } = await nights(t, 6, (night, account) => 4 + (Number(account.slice(1)) % 7) * 2, 200)
+    const { tried, totals } = await nights(t, 4, (night, account) => 16 + (number(account) % 7) * 2, 1000)
     const order = tried.flat()
-    assert.equal(new Set(order.slice(0, 200)).size, 200)
-    assert.equal(new Set(order.slice(200)).size, order.length - 200) // and the second round has no third turns
-    assert.ok(order.length > 300 && order.length < 400)
+    assert.equal(new Set(order.slice(0, 1000)).size, 1000)
+    assert.equal(new Set(order.slice(1000)).size, order.length - 1000) // and the second round has no third turns
     const perNight = Math.min(...tried.map((list) => list.length))
+    assert.ok(perNight >= 380, String(perNight))
     const waits = [...new Set(order)].map((account) => {
       const on = tried.flatMap((list, night) => (list.includes(account) ? [night] : []))
       return Math.max(on[0] + 1, ...on.slice(1).map((night, i) => night - on[i]))
     })
-    assert.ok(Math.max(...waits) <= Math.ceil(200 / perNight))
-    assert.ok(totals.every((total) => total.synced + total.failed + total.skipped === 200))
+    assert.ok(Math.max(...waits) <= Math.ceil(1000 / perNight))
+    assert.ok(totals.every((total) => total.synced + total.failed + total.skipped === 1000))
+    // Nothing was started that could not finish: running out of time is never counted as a brand's failure.
+    assert.ok(totals.every((total) => total.failed === 0))
   })
 
-  it('still reaches everybody within 3 nights when every brand hangs', async (t) => {
-    const { tried, totals } = await nights(t, 3, () => 1000)
-    assert.deepEqual(tried.map((list) => list.length), [45, 45, 45])
-    assert.equal(new Set(tried.flat().slice(0, 100)).size, 100)
+  it('still reaches everybody within 3 nights when every brand hangs, and wastes little time on it', async (t) => {
+    const { tried, totals, seconds } = await nights(t, 3, () => 1000)
+    assert.equal(new Set(tried.flat()).size, 100)
     assert.ok(totals.every((total) => total.synced === 0))
+    // Once nothing has worked eight times in a row the brand is left alone, so a night costs one sync's wait.
+    assert.ok(seconds.every((took) => took < 45), String(seconds))
   })
 
   it('does not let runners whose brand always hangs hold up the others', async (t) => {
-    const hangs = (account) => Number(account.slice(1)) < 20
-    const { tried } = await nights(t, 3, (night, account) => (hangs(account) ? 1000 : 3))
-    // 20 hanging brands cost at most 20 x 15 s of the night's 15 x 32 s, so whoever waits is served the night after.
-    for (const night of [0, 1]) {
-      const reached = new Set([...tried[night], ...tried[night + 1]])
-      assert.equal(reached.size, 100)
+    const hangs = (account) => number(account) < 20
+    const { tried, totals } = await nights(t, 3, (night, account) => (hangs(account) ? 1000 : 3))
+    for (const list of tried) assert.equal(list.filter((account) => !hangs(account)).length, 80)
+    assert.deepEqual(totals.map((total) => total.synced), [80, 80, 80])
+  })
+
+  it('does not let a brand that is down keep the runners of other brands waiting', async (t) => {
+    // 400 runners of a brand that hangs would take 400 x 30 s, more than the night has in all its lanes.
+    const brandOf = (i) => (i < 400 ? 'coros' : 'polar')
+    const { tried, totals, seconds } = await nights(t, 2, (night, account) => (number(account) < 400 ? 1000 : 3), 450, { brandOf })
+    for (const [night, list] of tried.entries()) {
+      assert.equal(list.filter((account) => number(account) >= 400).length, 50, `night ${night}`)
+      assert.ok(list.length <= 50 + 2 * 40, `night ${night} tried ${list.length}`)
     }
-    assert.ok(tried.every((list) => list.length >= 80))
+    assert.deepEqual(totals.map((total) => total.synced), [50, 50])
+    assert.ok(seconds.every((took) => took < 100), String(seconds))
+  })
+
+  it('keeps the place of a runner whose sync failed or was cut short, where it used to send them to the back', async (t) => {
+    // Too many for one night, so there is a line: at 20 seconds each a night reaches 440 of 1,400.
+    const unlucky = { fails: null, cutShort: null }
+    const answer = (night, account) => {
+      if (night === 0 && account === unlucky.fails) throw providerError('temporary')
+      return { runs: [makeRun()], partial: night === 0 && account === unlucky.cutShort }
+    }
+    const slow = (night, account) => {
+      // The first two of the first night, whoever they are.
+      if (night === 0 && unlucky.fails === null) unlucky.fails = account
+      else if (night === 0 && unlucky.cutShort === null) unlucky.cutShort = account
+      return 20
+    }
+    const { tried } = await nights(t, 3, slow, 1400, { answer })
+    const turns = (account) => tried.flatMap((list, night) => (list.includes(account) ? [night] : []))
+    // Night two starts with those night one never reached. Both are among its first few all the same.
+    assert.equal(tried[1].indexOf(unlucky.cutShort), 0)
+    assert.equal(tried[1].indexOf(unlucky.fails), 4) // every fifth turn goes to a link that failed
+    assert.deepEqual([turns(unlucky.cutShort), turns(unlucky.fails)], [[0, 1], [0, 1]])
+    // Everybody else waits their turn: nobody else is tried twice while others have not been tried once.
+    const others = [...new Set(tried.flat())].filter((account) => account !== unlucky.fails && account !== unlucky.cutShort)
+    assert.ok(others.length >= 1300, String(others.length))
+    assert.ok(others.every((account) => turns(account).length === 1))
+  })
+
+  it('tries a link that never works less and less often, and at once when it works again', async (t) => {
+    const dead = new Set(['r3', 'r7'])
+    let mended = false
+    const answer = (night, account) => {
+      if (dead.has(account) && !mended) throw providerError('temporary')
+      return { runs: [makeRun()] }
+    }
+    const { tried, totals } = await nights(t, 11, (night) => ((mended = night >= 8), 2), 30, { answer })
+    const turns = (account) => tried.flatMap((list, night) => (list.includes(account) ? [night] : []))
+    // 5 hours, 10 and 20 are over by the next night. Then 40 hours, and from there on 70. Mended, it is back every night.
+    assert.deepEqual(turns('r3'), [0, 1, 2, 3, 5, 8, 9, 10])
+    assert.deepEqual(turns('r7'), [0, 1, 2, 3, 5, 8, 9, 10])
+    assert.deepEqual(turns('r1'), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    assert.deepEqual(totals.map((total) => [total.synced, total.failed]), [
+      [28, 2], [28, 2], [28, 2], [28, 2], [28, 0], [28, 2], [28, 0], [28, 0], [30, 0], [30, 0], [30, 0],
+    ])
   })
 
   it('renews the tokens of a brand that is never asked for runs', async () => {
@@ -845,8 +1156,8 @@ describe('nightly sync', () => {
     assert.equal(app.brands.polar.named('revoke').length, 0)
   })
 
-  it('stops starting work when time is nearly up', async () => {
-    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, limits: { syncMs: 90 } })
+  it('stops starting work when time is nearly up or a brand stays silent', async () => {
+    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, limits: { nightMs: 90 } })
     for (let i = 0; i < 60; i += 1) {
       if (i % 20 === 0) app.clock.now = `2026-12-30T1${i / 20}:00:00.000Z` // stays under the limit on linking
       await signedIn(app, { account: `runner-${i}` })
@@ -856,6 +1167,7 @@ describe('nightly sync', () => {
     const { synced, failed, skipped } = (await cron(app)).json
     assert.equal(synced, 0)
     assert.equal(failed + skipped, 60)
-    assert.ok(failed >= 15 && failed <= 45, String(failed))
+    // The 40 that began at once, and the few that began before the eighth of them had given up.
+    assert.ok(failed >= 40 && failed <= 48, String(failed))
   })
 })

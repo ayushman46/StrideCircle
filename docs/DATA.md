@@ -11,9 +11,9 @@ Everything is in one Supabase (Postgres) project, in the region chosen when it w
 
 | What | Table | Why |
 | --- | --- | --- |
-| Random id, first name if the brand sends one (today only Polar), joining date | `sc_users` | To have an account |
+| Random id, first name if the brand sends one (today only Polar), joining date, time of the last log-out | `sc_users` | To have an account. The log-out time ends the sessions on every other device |
 | Longest recent run, one race time, past injury areas, race goal, plan choice, time zone offset | `sc_users.profile` | Typed in by the runner, to fill gaps in the answers. The offset comes from their device |
-| Brand, account id at the brand, link status, sync times, ids of runs that came without full detail | `sc_connections` | To fetch runs, and to recognise the runner when they come back |
+| Brand, account id at the brand, link status, ids of runs that came without full detail. Sync times: last start, last success, how far back is fetched, when the nightly job was last done here. How many syncs failed in a row, and when the next try is due | `sc_connections` | To fetch runs, to take turns fairly at night, and to recognise the runner when they come back |
 | Access keys from the brand | `sc_connections.tokens` | To fetch runs. Encrypted with AES-256-GCM |
 | Technical details of the link. COROS: server addresses and our client id. Polar: the account id again. Fitbit: which permissions were given | `sc_connections.meta` | To reach the right server |
 | Each run: brand and its run id, start time, name as the brand sends it (it can mention a place or a person), sport, distance, times, stops, climb, average and highest heart rate | `sc_runs` | All three answers |
@@ -22,12 +22,15 @@ Everything is in one Supabase (Postgres) project, in the region chosen when it w
 | Temperature, feels-like temperature, dew point, humidity | `sc_runs.weather` | Heat can explain a slower run |
 | Minutes slept, copied onto the run | `sc_runs.sleep_min` | A short night can explain a slower run |
 | Whether a run was a race, its distance and official time | `sc_runs` | Set by the runner, to check race ranges |
-| Minutes slept each night the brand sends, with or without a run | `sc_sleep` | As above |
-| Pain level, area, side, effort, and a note of up to 500 characters | `sc_check_ins` | Rest advice and repeated pain |
-| Race ranges given, one per distance and day, and the run or race behind each | `sc_predictions` | To check them against real results |
+| Minutes slept each night the brand sends, with or without a run, and which brand sent it | `sc_sleep` | As above. The brand is kept so that unlinking it can remove its nights |
+| Pain level, area, side, effort, a note of up to 500 characters, the time it is about and the time it was saved | `sc_check_ins` | Rest advice and repeated pain. The saving time lets the same answers sent twice within a minute count once |
+| Race ranges with the time each was worked out, and the run or race behind it. One is saved whenever it changes: after a sync, after the runner changes an answer or a race time, and when they open the Race page and it shows a range that differs from the last one saved. Only for 5 km, 10 km, half marathon, marathon and the runner's goal distance | `sc_predictions` | To check them against real results. A race is compared with the last range from before it started |
 | Each yes or no: over 18, storage, AI, with the time and wording version | `sc_consents` | Proof of what was agreed |
 | One line for each day the runner opened the site. A date, no time | `sc_visits` | To count how many come back |
 | Our own registration at COROS, encrypted. Nothing about a runner | `sc_provider_clients` | To connect to COROS |
+| Messages we have to give runners, such as about a data leak: title, text, time, and for whom | `sc_notices` | To tell them inside the site, since we hold no email address |
+| Which runner has read which message, and when | `sc_notice_reads` | To stop showing it |
+| Counters, each stored under a keyed hash and never under the address or id itself: requests from one visitor's address, requests by one runner, files fetched from COROS for one watch account in each hour, link attempts already used, and pauses a brand asked for | `sc_limits` | To slow down misuse and to keep to the brands' limits. The nightly job removes each row when its period is over |
 
 ## Read once, never stored
 
@@ -43,10 +46,11 @@ Not collected at all: email address, password, phone number, date of birth, paym
 
 | Cookie | Holds | Lasts |
 | --- | --- | --- |
-| `sc_session` | The runner's random id, when it was issued and when it ends. Signed | 30 days, renewed by visits. One day with `STORE=sample` |
+| `sc_session` | The runner's random id, when the runner signed in, when the cookie was issued and when it ends. Signed | 30 days, renewed by visits, and never more than 180 days after signing in. One day with `STORE=sample`, where it also holds the visitor's time zone offset if the browser sent one |
 | `sc_oauth` | One attempt to link a watch, including the consent time. Encrypted | 10 minutes |
+| `sc_invite` | A mark that this browser gave a valid invite code. Not the code itself. Encrypted. Only set while `INVITE_CODES` is in use | 1 hour |
 
-Page scripts cannot read either one. There are no tracking cookies, and nothing is kept in browser storage.
+Page scripts cannot read any of them. There are no tracking cookies, and nothing is kept in browser storage.
 
 ## Who receives it
 
@@ -57,7 +61,7 @@ Page scripts cannot read either one. There are no tracking cookies, and nothing 
 | Open-Meteo | The rounded start position, and the first and last date of runs at that place, up to 92 days apart. Nothing about who it is. The request comes from our server, not the runner's device | After a sync |
 | Groq | The finished explanation of one run and its numbers. These can include average heart rate, sleep and effort. No name, id, place, note or date | Only if AI wording is on and the runner asks for it |
 | The watch brand | Proof of our access, and requests for runs and sleep. We also give Polar an id made from its own account id | While linked, and once more to end the link |
-| Everyone | Two totals across all runners: races, and how many finished inside our range | Only from 20 races |
+| Everyone | Two totals across all runners: races, and how many finished inside our range | Only from 20 races by at least 10 runners. Nobody counts with more than their 3 latest races |
 
 Nothing that may rest on Garmin data goes to Groq unless `GARMIN_AI_ALLOWED=true`. The site has no adverts and no analytics service.
 
@@ -68,8 +72,11 @@ Nothing that may rest on Garmin data goes to Groq unless `GARMIN_AI_ALLOWED=true
 | Everything about a runner | They choose **Delete everything**. **There is no time limit for accounts nobody uses, and the nightly sync carries on** |
 | Access keys | The watch is unlinked, or the account is deleted |
 | Account id at the brand | The account is deleted. Unlinking and deleting the runs removes it too, unless it is the only way back in |
-| Runs from one brand | The runner unlinks it and chooses to delete its runs |
-| Sleep, check-ins and race ranges | The account is deleted. **Unlinking a brand does not remove them.** Check-ins can be removed one at a time |
+| Runs from one brand | The runner unlinks it and chooses to delete its runs. That also deletes the sleep this brand sent and the race ranges worked out from its runs |
+| Sleep and race ranges | The account is deleted, or the brand they came from is unlinked with "delete its runs". **Unlinking and keeping the runs removes neither** |
+| Check-ins | The account is deleted. **Unlinking a brand never removes them**, also not with "delete its runs". They can be removed one at a time |
+| Time of the last log-out | The account is deleted |
+| Counters for limits | The nightly job removes them when their period is over: 10 minutes to a day for requests, 26 hours for files fetched from COROS, at most a day for a brand's pause |
 | Sample runners | The nightly job removes them once they are a day old. With `STORE=sample` they live in memory only |
 | Our log lines | A fixed label and an error code only. They stay in Vercel's logs: 1 hour on the free plan, 1 day on Pro |
 | Supabase logs and backups | Free plan: logs 1 day, no backups. Pro: logs 7 days, daily backups kept 7 days. Deleted data can stay in a backup until then |
@@ -84,11 +91,11 @@ Periods at other companies come from their own pages, read on 31 December 2026. 
 
 | Wish | Where | What happens |
 | --- | --- | --- |
-| See and take a copy | Settings, Download my data | One JSON file with everything above except access keys, link details such as sync ids, and our COROS registration |
+| See and take a copy | Settings, Download my data | One JSON file with everything above except access keys and our COROS registration. For each watch it says when it was last synced, how far back runs are fetched, how many syncs failed in a row, and the ids of runs that came without full detail. The counters for limits are not in it: they are kept under keyed hashes and for a day at most. A long history is sent in pieces, so the file can be any size |
 | Correct | Settings, Run, Check in | Typed answers and race details can be changed. A check-in can be removed and added again. Imported numbers cannot be edited |
 | Stop AI wording | Settings | Nothing more goes to Groq |
 | Stop syncing | Settings, Unlink | We ask the brand to end our access, then delete the keys |
 | Delete all | Settings, Delete everything | As above for every watch, then every row about the runner is deleted |
 
-If a brand does not answer when we ask it to end access, we still delete our keys. The runner is not told, so the brand's own app may go
-on listing us.
+If a brand does not confirm that it ended our access, we still delete our keys. The runner is told which brand did not confirm, so they
+can remove us in the brand's own app.

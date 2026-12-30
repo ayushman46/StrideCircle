@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createSupabaseStore } from '../../server/store/supabase.js'
-import { createBrowser, createTestApp, NOW, providerError, signedIn } from './helpers/app.js'
+import { createBrowser, createTestApp, NOW, providerError, send, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
+import { inventRunner, storeRunner } from './helpers/runners.js'
 
 const daysAgo = (days, fields = {}) =>
   makeRun({ providerRunId: `d${days}`, startAt: new Date(Date.parse(NOW) - days * 86_400_000).toISOString(), ...fields })
@@ -71,9 +72,66 @@ describe('today and the other answers', () => {
 
   it('slows down somebody hammering the public figure', async () => {
     const visitor = createBrowser(createTestApp())
-    for (let i = 0; i < 60; i += 1) assert.equal((await visitor.get(`/accuracy?x=${i}`)).status, 200)
-    const response = await visitor.get('/accuracy?x=60')
+    for (let i = 0; i < 60; i += 1) assert.equal((await visitor.get('/accuracy')).status, 200)
+    const response = await visitor.get('/accuracy')
     assert.deepEqual([response.status, response.headers['cache-control']], [429, 'no-store'])
+  })
+
+  it('adds the public figure up once for everybody who asks within ten minutes', async () => {
+    const app = createTestApp()
+    let sums = 0
+    app.store.accuracySummary = async () => {
+      sums += 1
+      return { races: 20, inside: 16, runners: 10 }
+    }
+    const answers = await Promise.all(Array.from({ length: 30 }, () => createBrowser(app).get('/accuracy')))
+    assert.ok(answers.every((answer) => answer.status === 200 && answer.json.races === 20))
+    assert.equal(answers[0].headers['cache-control'], 'public, max-age=300, s-maxage=3600')
+    assert.equal(sums, 1)
+    app.clock.now = '2026-12-30T10:09:59.000Z'
+    await createBrowser(app).get('/accuracy')
+    assert.equal(sums, 1)
+    app.clock.now = '2026-12-30T10:10:00.000Z'
+    await createBrowser(app).get('/accuracy')
+    assert.equal(sums, 2)
+  })
+
+  it('does not keep a sum that failed, and counts a race the moment it is marked here', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const real = app.store.accuracySummary
+    let sums = 0
+    app.store.accuracySummary = async () => {
+      sums += 1
+      if (sums === 1) throw new Error('database')
+      return real.call(app.store)
+    }
+    assert.equal((await browser.get('/accuracy')).status, 500)
+    assert.equal((await browser.get('/accuracy')).status, 200)
+    assert.equal(sums, 2)
+    const [run] = (await browser.get('/runs')).json.runs
+    assert.equal((await browser.put(`/runs/${run.id}`, { isRace: true, raceDistanceM: 5000, officialTimeSec: 1590 })).status, 200)
+    await browser.get('/accuracy')
+    assert.equal(sums, 3)
+  })
+
+  it('refuses anything added to the address of the public figure, so it cannot fill a cache or get past one', async () => {
+    const app = createTestApp()
+    let sums = 0
+    app.store.accuracySummary = async () => {
+      sums += 1
+      return { races: 20, inside: 16, runners: 10 }
+    }
+    const visitor = createBrowser(app)
+    for (const extra of ['?x=1', '?', '?distanceM=5000', '?x=1&y=2', '?__path=accuracy&x=1']) {
+      const response = await visitor.get(`/accuracy${extra}`)
+      const expected = extra === '?' ? [200, 'public, max-age=300, s-maxage=3600'] : [400, 'no-store']
+      assert.deepEqual([response.status, response.headers['cache-control']], expected, extra)
+    }
+    // Refused before anything is counted or added up: 200 of them cost nothing and use up nobody's allowance.
+    for (let i = 0; i < 200; i += 1) assert.equal((await visitor.get(`/accuracy?x=${i}`)).status, 400)
+    assert.equal(sums, 1)
+    assert.equal((await visitor.get('/accuracy')).status, 200)
   })
 
   it('scores a race against the prediction saved before it', async () => {
@@ -121,8 +179,10 @@ describe('today and the other answers', () => {
     const visitor = createBrowser(app)
     assert.deepEqual((await visitor.get('/accuracy')).json, { races: null, inside: null, ready: false })
     counts = { races: 60, inside: 60, runners: 9 }
+    app.clock.now = '2026-12-30T10:10:00.000Z' // the sum is kept for ten minutes
     assert.equal((await visitor.get('/accuracy')).json.ready, false)
     counts = { races: 20, inside: 16, runners: 10 }
+    app.clock.now = '2026-12-30T10:20:00.000Z'
     assert.deepEqual((await visitor.get('/accuracy')).json, { races: 20, inside: 16, ready: true })
   })
 })
@@ -239,6 +299,40 @@ describe('check-ins', () => {
     assert.equal((await other.delete(`/checkins/${added.json.checkIn.id}`)).status, 404)
     assert.deepEqual((await browser.delete(`/checkins/${added.json.checkIn.id}`)).json, { ok: true })
     assert.equal((await browser.delete(`/checkins/${added.json.checkIn.id}`)).status, 404)
+  })
+
+  it('gives one check-in when the same answers arrive twice within a minute, where it used to keep both', async () => {
+    let app
+    for (const store of [undefined, createSupabaseStore({ getClient: () => createFakeSupabase({ now: () => new Date(app.clock.now) }) })]) {
+      app = createTestApp({ store })
+      const browser = await signedIn(app)
+      const [{ id: runId }] = (await browser.get('/runs')).json.runs
+      const answers = { runId, pain: 2, area: 'shin', side: 'left', effort: 5, note: 'Tight' }
+      const count = async () => (await browser.get('/checkins')).json.checkIns.length
+      // A double tap: both are answered as saved, with the same check-in.
+      const [first, second] = await Promise.all([browser.post('/checkins', answers), browser.post('/checkins', answers)])
+      assert.deepEqual([first.status, second.status], [201, 201])
+      assert.equal(second.json.checkIn.id, first.json.checkIn.id)
+      // A retry after a lost answer, most of a minute later.
+      app.clock.now = '2026-12-30T10:00:55.000Z'
+      const retry = await browser.post('/checkins', answers)
+      assert.deepEqual([retry.status, retry.json.checkIn.id, retry.json.checkIn.at], [201, first.json.checkIn.id, NOW])
+      assert.equal(await count(), 1)
+      assert.ok(retry.json.pain.status)
+      // Different answers are a different check-in, at once.
+      assert.notEqual((await browser.post('/checkins', { ...answers, pain: 1 })).json.checkIn.id, first.json.checkIn.id)
+      assert.notEqual((await browser.post('/checkins', { ...answers, runId: null })).json.checkIn.id, first.json.checkIn.id)
+      assert.equal(await count(), 3)
+      // And so are the same answers later in the day.
+      app.clock.now = '2026-12-30T10:02:00.000Z'
+      assert.notEqual((await browser.post('/checkins', answers)).json.checkIn.id, first.json.checkIn.id)
+      assert.equal(await count(), 4)
+      // Another runner's identical answers are never taken for these.
+      const other = await signedIn(app, { account: 'other' })
+      const theirs = await other.post('/checkins', { ...answers, runId: null })
+      assert.equal(theirs.status, 201)
+      assert.equal((await other.get('/checkins')).json.checkIns.length, 1)
+    }
   })
 
   it('refuses values outside the lists and ranges', async () => {
@@ -724,6 +818,60 @@ describe('export and delete', () => {
     const demo = createBrowser(createTestApp())
     await demo.post('/demo')
     assert.deepEqual((await demo.get('/export')).json.receivers, [])
+  })
+
+  it('sends a ten-year history in pieces, every run once, where one answer that size is refused by the host', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app, { runs: [] })
+    const { id } = (await browser.me()).user
+    await storeRunner(app.store, id, inventRunner(NOW, { days: 3650, perWeek: 6.5, seed: 5, copies: 0.2 }))
+    // Three watches' copies of one run that start in the same millisecond, right where the first page of 400 ends.
+    const edge = (await app.store.listRuns(id, { limit: 400 })).at(-1)
+    await app.store.upsertRuns(id, ['polar', 'garmin'].map((provider) => ({ ...makeRun({ provider, providerRunId: 'twin' }), startAt: edge.startAt })))
+    const all = await app.store.listRuns(id)
+    const reads = []
+    const { listRuns } = app.store
+    app.store.listRuns = async (...args) => {
+      const rows = await listRuns.apply(app.store, args)
+      reads.push(rows.length)
+      return rows
+    }
+    const response = await browser.get('/export')
+    // Vercel sends back at most 4.5 MB in one piece. This is more, and no piece comes near it.
+    assert.ok(response.text.length > 4.5 * 1024 * 1024, String(response.text.length))
+    assert.ok(response.parts.length >= all.length / 400)
+    assert.ok(Math.max(...response.parts.map((part) => part.length)) < 1024 * 1024)
+    assert.ok(Math.max(...reads) <= 400, 'never more than one page of runs in memory')
+    assert.equal(response.headers['cache-control'], 'no-store')
+    const { runs, ...rest } = response.json
+    assert.deepEqual(runs.map((run) => run.id).sort(), all.map((run) => run.id).sort())
+    assert.deepEqual(runs.find((run) => run.id === edge.id), JSON.parse(JSON.stringify(edge)))
+    assert.deepEqual(Object.keys(rest), ['exportedAt', 'user', 'connections', 'consents', 'checkIns', 'sleep', 'predictions', 'visits', 'notices', 'receivers'])
+    assert.equal(rest.checkIns.length, (await app.store.listCheckIns(id)).length)
+
+    // Asking only whether it is there sends nothing and reads no runs beyond the first page.
+    const cookie = [...browser.jar].map(([name, value]) => `${name}=${value}`).join('; ')
+    reads.length = 0
+    const head = await send(app.handler, 'HEAD', '/api/export', { headers: { cookie, 'sec-fetch-site': 'same-origin' } })
+    assert.deepEqual([head.status, head.parts.length, head.text], [200, 0, undefined])
+    assert.ok(reads.reduce((sum, rows) => sum + rows, 0) <= 403, String(reads))
+
+    // A database that fails half way must not leave half a file that looks whole.
+    let calls = 0
+    app.store.listRuns = async (...args) => {
+      if ((calls += 1) > 4) throw new Error('database gone: secret-value')
+      return listRuns.apply(app.store, args)
+    }
+    const broken = await browser.get('/export')
+    assert.deepEqual([broken.cutOff, broken.text], [true, undefined])
+    assert.ok(broken.parts.length > 0)
+    assert.throws(() => JSON.parse(broken.parts.join('')))
+    assert.deepEqual(app.logs.map((entry) => entry.where), ['GET /export'])
+    assert.doesNotMatch(JSON.stringify(app.logs), /secret-value/)
+    // One that fails before anything was sent is an ordinary error answer.
+    app.store.listRuns = async () => { throw new Error('database gone') }
+    const failed = await browser.get('/export')
+    assert.deepEqual([failed.status, failed.json.error.code, failed.parts.length], [500, 'server_error', 0])
   })
 
   it('deletes only after a clear confirmation, and then everything', async () => {

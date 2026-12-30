@@ -1,6 +1,5 @@
 import { DAY, HOUR, run } from './support/runner.js'
 import { expect, test } from './support/fixtures.js'
-import { knownBug } from './support/known-bug.js'
 import { arrive, checkForRuns, givePast, heading, link, nav, skipQuestions } from './support/steps.js'
 
 /** A 5 km race three days after the range was given, brought in by a second sync. */
@@ -81,7 +80,7 @@ test('the public accuracy page stays quiet under 20 races, then counts the race 
   await expect(heading(page)).toHaveText('16 of 20 races finished inside our range')
 })
 
-test('KNOWN BUG: a race is scored against the range the runner was shown before it', async ({ page, brands, site, skip }) => {
+test('a race is scored against the range the runner was shown before it', async ({ page, brands, site, skip }) => {
   givePast(brands)
   await link(page)
   await page.getByRole('button', { name: 'Skip', exact: true }).click()
@@ -108,7 +107,6 @@ test('KNOWN BUG: a race is scored against the range the runner was shown before 
   await saveTime(page, '20', '20')
   await page.getByRole('link', { name: 'See how our range did' }).click()
   await expect(page.getByText(/We said/)).toBeVisible()
-  knownBug('Ranges are saved only after a sync and once a day, so a typed race time changes the page but not the range that is scored')
   await expect(page.getByText(`We said ${low} to ${high}. You finished inside it.`)).toBeVisible()
 })
 

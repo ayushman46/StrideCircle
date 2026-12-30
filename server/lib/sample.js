@@ -1,3 +1,24 @@
+import { isUtcOffset } from './validate.js'
+
+/**
+ * The sample runner for a visitor `offsetMin` minutes east of UTC: built around the visitor's day, not the
+ * server's. Just after midnight in India it is still yesterday in UTC, and the plan would start a day early.
+ * The runner is built as if UTC were the visitor's clock, then every time is moved back to where it really is.
+ */
+export const buildSample = (buildDemoRunner, nowIso, offsetMin = 0) => {
+  if (!isUtcOffset(offsetMin) || offsetMin === 0) return buildDemoRunner(nowIso)
+  const shiftMs = offsetMin * 60_000
+  const moved = (iso) => new Date(Date.parse(iso) - shiftMs).toISOString()
+  const demo = buildDemoRunner(new Date(Date.parse(nowIso) + shiftMs).toISOString())
+  return {
+    ...demo,
+    profile: { ...demo.profile, utcOffsetMin: offsetMin },
+    runs: demo.runs.map((run) => ({ ...run, startAt: moved(run.startAt), utcOffsetMin: offsetMin })),
+    checkIns: demo.checkIns.map((item) => ({ ...item, at: moved(item.at) })),
+    predictions: demo.predictions.map((item) => ({ ...item, madeAt: moved(item.madeAt ?? item.at) })),
+  }
+}
+
 /** Stores an invented runner. `id` and `createdAt` are given only when one is built again (STORE=sample). */
 export const storeSample = async (store, demo, { id, createdAt } = {}) => {
   const created = await store.createUser({ id, createdAt, displayName: demo.displayName, isDemo: true })
@@ -26,15 +47,16 @@ export const storeSample = async (store, demo, { id, createdAt } = {}) => {
 
 /**
  * For STORE=sample. A visitor's next request can reach a server instance that has never seen their runner.
- * The signed session says who it was and when it began, and that gives the same runner with the same ids.
+ * The signed session says who it was, when it began and in which time zone, and that gives the same runner with
+ * the same ids.
  */
 export const createSampleOpener = ({ store, buildDemoRunner }) => {
   const opening = new Map()
-  const open = async ({ uid, iat }) => {
+  const open = async ({ uid, iat, tz }) => {
     const known = await store.getUser(uid)
     if (known) return known
     const createdAt = new Date(iat).toISOString()
-    return storeSample(store, buildDemoRunner(createdAt), { id: uid, createdAt })
+    return storeSample(store, buildSample(buildDemoRunner, createdAt, tz), { id: uid, createdAt })
   }
   return (session) => {
     if (!session.sample) return null

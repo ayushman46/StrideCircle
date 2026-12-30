@@ -1,14 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import { StoreError } from './errors.js'
 import { countAccuracy } from './accuracy.js'
-import { importableRun, mergeStoredRun, uniqueByKey, RACE_FIELDS, RUN_FIELDS } from './run-merge.js'
+import {
+  fastSplits, importableRun, mergeStoredRun, rangeBefore, sameRange, uniqueByKey, OUTLINE_FIELDS, RACE_FIELDS, RUN_FIELDS,
+} from './run-merge.js'
 
 const copy = (value) => (value === undefined ? undefined : structuredClone(value))
 const newestFirst = (field) => (a, b) => (a[field] < b[field] ? 1 : a[field] > b[field] ? -1 : a.id < b.id ? -1 : 1)
 const pick = (source, fields) =>
   Object.fromEntries(fields.filter((field) => source[field] !== undefined).map((field) => [field, copy(source[field])]))
 
-const CONNECTION_FIELDS = ['tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds']
+const CONNECTION_FIELDS = [
+  'tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds', 'syncFreeAt', 'syncFailures', 'syncRetryAt', 'caughtUpAt',
+]
+// A link in the nightly line. No tokens: whoever syncs it reads the whole link again after claiming it.
+export const LINE_FIELDS = [
+  'id', 'userId', 'provider', 'providerUserId', 'status', 'linkId', 'syncClaimedAt', 'syncFreeAt', 'syncFailures', 'syncRetryAt',
+  'lastSyncAt', 'syncedTo', 'caughtUpAt',
+]
+const NOT_SYNCED = { syncClaimedAt: null, syncFreeAt: null, syncFailures: 0, syncRetryAt: null, caughtUpAt: null }
+const SAME_CHECK_IN_MS = 60_000
+const RACE_COPY_MS = 6 * 60_000
 const isLinked = (row) => Boolean(row) && row.status !== 'unlinked'
 
 /**
@@ -20,6 +32,7 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
   const connections = new Map()
   const runs = new Map()
   const checkIns = new Map()
+  const createdAt = new Map() // check-in id -> when it was saved, which is not when it says it happened
   const predictions = new Map()
   const consents = []
   const sleep = new Map()
@@ -71,6 +84,7 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       if (users.has(id)) users.get(id).sessionsValidFrom = iso
     },
     async deleteUser(id) {
+      for (const row of ofUser(checkIns, id)) createdAt.delete(row.id)
       for (const map of [connections, runs, checkIns, predictions, sleep, visits, notices, noticeReads]) {
         for (const [key, row] of map) if (row.userId === id) map.delete(key)
       }
@@ -90,12 +104,15 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       )
       if (existing) {
         if (existing.userId !== userId) throw new StoreError('already_linked')
-        Object.assign(existing, { tokens, meta: copy(meta), status: 'active', linkId: randomUUID(), coarseIds: [] })
+        // A link made again starts with a clean slate, so its first sync is not held up by one that failed before.
+        Object.assign(existing, {
+          tokens, meta: copy(meta), status: 'active', linkId: randomUUID(), coarseIds: [], ...NOT_SYNCED,
+        })
         return copy(existing)
       }
       const row = {
         id: randomUUID(), userId, provider, providerUserId, tokens, meta: copy(meta), status: 'active',
-        linkId: randomUUID(), coarseIds: [], syncClaimedAt: null, lastSyncAt: null, syncedTo: null, createdAt: timestamp(),
+        linkId: randomUUID(), coarseIds: [], ...NOT_SYNCED, lastSyncAt: null, syncedTo: null, createdAt: timestamp(),
       }
       connections.set(row.id, row)
       return copy(row)
@@ -127,28 +144,30 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       const row = owned(connections, userId, id)
       if (!isLinked(row)) return false
       Object.assign(row, {
-        status: 'unlinked', tokens: null, meta: {}, linkId: randomUUID(), coarseIds: [],
-        syncClaimedAt: null, lastSyncAt: null, syncedTo: null,
+        status: 'unlinked', tokens: null, meta: {}, linkId: randomUUID(), coarseIds: [], ...NOT_SYNCED,
+        lastSyncAt: null, syncedTo: null,
       })
       return true
     },
     async deleteConnection(userId, id) {
       return owned(connections, userId, id) ? connections.delete(id) : false
     },
-    async listActiveConnections({ limit = 100 } = {}) {
-      return copy(
-        [...connections.values()]
-          .filter((row) => row.status === 'active')
-          .sort((a, b) => ((a.syncClaimedAt ?? '') < (b.syncClaimedAt ?? '') ? -1 : 1))
-          .slice(0, limit),
-      )
+    /** The nightly line: whoever was brought up to date longest ago comes first. `dueAt` leaves out links that failed and are still waiting. */
+    async listActiveConnections({ limit = 100, dueAt = null } = {}) {
+      const before = (a, b) => (a.caughtUpAt ?? '') < (b.caughtUpAt ?? '') || (a.caughtUpAt === b.caughtUpAt && a.id < b.id)
+      return [...connections.values()]
+        .filter((row) => row.status === 'active' && (!dueAt || row.syncRetryAt === null || row.syncRetryAt <= dueAt))
+        .sort((a, b) => (before(a, b) ? -1 : 1))
+        .slice(0, limit)
+        .map((row) => pick(row, LINE_FIELDS))
     },
     async claimSync(connectionId, nowIso, minIntervalSec) {
       const row = connections.get(connectionId)
       if (!isLinked(row)) return false
-      const cutoff = new Date(Date.parse(nowIso) - minIntervalSec * 1000).toISOString()
-      if (row.syncClaimedAt !== null && row.syncClaimedAt > cutoff) return false
-      row.syncClaimedAt = new Date(nowIso).toISOString()
+      const at = new Date(nowIso).toISOString()
+      if (row.syncFreeAt !== null && row.syncFreeAt > at) return false
+      row.syncClaimedAt = at
+      row.syncFreeAt = new Date(Date.parse(at) + minIntervalSec * 1000).toISOString()
       return true
     },
 
@@ -175,9 +194,22 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       }
       return result
     },
-    async listRuns(userId, { sinceIso, limit } = {}) {
-      const rows = ofUser(runs, userId).filter((run) => !sinceIso || run.startAt >= sinceIso).sort(newestFirst('startAt'))
-      return copy(limit ? rows.slice(0, limit) : rows)
+    /** Newest first. `sinceIso` is the earliest start that counts, `beforeIso` the first that no longer does. */
+    async listRuns(userId, { sinceIso, beforeIso, limit, outline = false } = {}) {
+      const rows = ofUser(runs, userId)
+        .filter((run) => (!sinceIso || run.startAt >= sinceIso) && (!beforeIso || run.startAt < beforeIso))
+        .sort(newestFirst('startAt'))
+      const wanted = copy(limit === undefined ? rows : rows.slice(0, limit))
+      if (!outline) return wanted
+      return wanted.map((run) => ({
+        ...pick(run, ['id', 'userId', 'provider', 'providerRunId', ...OUTLINE_FIELDS]), splits: fastSplits(run.splits),
+      }))
+    },
+    /** Every race, with any other run that began within 6 minutes of it: a second brand's copy of the same run. */
+    async listRaceRuns(userId) {
+      const mine = ofUser(runs, userId)
+      const races = mine.filter((run) => run.isRace).map((run) => Date.parse(run.startAt))
+      return copy(mine.filter((run) => races.some((at) => Math.abs(Date.parse(run.startAt) - at) <= RACE_COPY_MS)).sort(newestFirst('startAt')))
     },
     async getRun(userId, id) {
       return copy(owned(runs, userId, id))
@@ -199,34 +231,64 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       return gone.length
     },
 
-    async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }) {
+    /**
+     * The same answers again within a minute give the check-in that is already there: a double tap, or a request
+     * sent twice. Fails with `full` when the runner already holds `max`.
+     */
+    async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }, { max = Infinity } = {}) {
       requireUser(userId)
+      const mine = ofUser(checkIns, userId)
+      const fresh = { runId, pain, area, side, effort, note }
+      const madeAt = new Date(now()).getTime()
+      const twin = mine.find(
+        (row) =>
+          madeAt - createdAt.get(row.id) < SAME_CHECK_IN_MS &&
+          Math.abs(Date.parse(row.at) - Date.parse(at)) <= SAME_CHECK_IN_MS &&
+          Object.keys(fresh).every((field) => row[field] === fresh[field]),
+      )
+      if (twin) return copy(twin)
+      if (mine.length >= max) throw new StoreError('full')
       const id = newId(checkIns, 'check-in', userId, runId, at)
-      const row = { id, userId, runId, at, pain, area, side, effort, note }
+      const row = { id, userId, ...fresh, at }
       checkIns.set(row.id, row)
-      return copy(row)
+      createdAt.set(row.id, madeAt)
+      return copy(pick(row, ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note']))
     },
-    async listCheckIns(userId, { sinceIso } = {}) {
-      return copy(ofUser(checkIns, userId).filter((row) => !sinceIso || row.at >= sinceIso).sort(newestFirst('at')))
+    /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made. */
+    async listCheckIns(userId, { sinceIso, beforeIso, runIds } = {}) {
+      return copy(
+        ofUser(checkIns, userId)
+          .filter((row) => (!sinceIso || row.at >= sinceIso) && (!beforeIso || row.at < beforeIso))
+          .filter((row) => !runIds || runIds.includes(row.runId))
+          .sort(newestFirst('at')),
+      )
     },
     async deleteCheckIn(userId, id) {
-      return owned(checkIns, userId, id) ? checkIns.delete(id) : false
+      if (!owned(checkIns, userId, id)) return false
+      createdAt.delete(id)
+      return checkIns.delete(id)
     },
 
-    // The first prediction of a day stays. Replacing it could swap a prediction made before
-    // a race for one made after it.
-    async savePrediction({ userId, distanceM, madeAt, lowSec, midSec, highSec, confidence = null, basis = null }) {
+    // A range is saved when it differs from the one saved last for that distance. Nothing is ever replaced: a race
+    // is checked against the last range from before it. `slack` lets a range nobody saw move a little without a new row.
+    async savePrediction({ userId, distanceM, madeAt, lowSec, midSec, highSec, confidence = null, basis = null }, { slack = 0 } = {}) {
       requireUser(userId)
-      const day = new Date(madeAt).toISOString().slice(0, 10)
-      const key = `${userId}:${distanceM}:${day}`
-      if (predictions.has(key) || (basis?.runId && !runs.has(basis.runId))) return false
-      predictions.set(key, {
-        id: newId(predictions, 'prediction', key), userId, distanceM, day, madeAt, lowSec, midSec, highSec, confidence, basis: copy(basis),
-      })
+      if (basis?.runId && !runs.has(basis.runId)) return false
+      const fresh = { lowSec, midSec, highSec, confidence, basis }
+      const last = ofUser(predictions, userId).filter((row) => row.distanceM === distanceM).sort(newestFirst('madeAt'))[0]
+      if (last && sameRange(last, fresh, slack)) return false
+      const id = newId(predictions, 'prediction', userId, distanceM, madeAt)
+      predictions.set(id, { id, userId, distanceM, madeAt, ...copy(fresh) })
       return true
     },
     async listPredictions(userId) {
       return copy(ofUser(predictions, userId).sort(newestFirst('madeAt')))
+    },
+    /** For each of `races` ({ startAt, distanceM }), the last range saved before it started. */
+    async listRangesBefore(userId, races) {
+      const mine = ofUser(predictions, userId)
+      const found = new Set(races.filter((race) => race.distanceM > 0).map((race) => rangeBefore(mine, race)).filter(Boolean))
+      return copy([...found].sort(newestFirst('madeAt')))
     },
 
     async addConsent({ userId, kind, granted, version, at }) {
@@ -302,13 +364,18 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       clients.set(key, copy(value))
     },
 
-    async countHit(key, windowSec) {
+    async countHit(key, windowSec, by = 1) {
       const at = new Date(now()).getTime()
       const open = limits.get(key)
       const entry = open && open.resetsAt > at ? open : { hits: 0, resetsAt: at + windowSec * 1000 }
-      entry.hits += 1
+      entry.hits += by
       limits.set(key, entry)
       return entry.hits
+    },
+    /** How many were counted under these keys, in windows that are still open. Looking does not start a window. */
+    async getHits(keys, nowIso) {
+      const open = keys.map((key) => limits.get(key)).filter((entry) => entry && entry.resetsAt > Date.parse(nowIso))
+      return open.reduce((sum, entry) => sum + entry.hits, 0)
     },
     async setWait(key, untilIso) {
       limits.set(key, { hits: 0, resetsAt: Date.parse(untilIso) })

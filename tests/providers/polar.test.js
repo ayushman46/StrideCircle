@@ -113,10 +113,24 @@ test('a slow-down part way keeps the runs already read', async () => {
   let files = 0
   const list = [1, 2, 3].map((n) => exercise({ id: `e${n}`, start_time: `2026-12-2${n}T07:00:00` }))
   const { polar } = make(serve(list, { fit: () => ((files += 1) === 1 ? new Response(makeFit()) : new Response('', { status: 429, headers: { 'Retry-After': '900' } })) }))
-  const { runs, partial } = await sync(polar)
+  const { runs, partial, retryAfterSec } = await sync(polar)
   assert.deepEqual(runs.map((run) => run.providerRunId), ['e3'])
   assert.equal(partial, true)
   assert.equal(files, 2, 'a long Retry-After is left for the next sync')
+  // The wait Polar asked for comes back with the runs. Before, it was dropped and the next sync called too early.
+  assert.equal(retryAfterSec, 900)
+})
+
+test('running out of time part way asks for no wait', async () => {
+  let files = 0
+  const list = [1, 2, 3].map((n) => exercise({ id: `e${n}`, start_time: `2026-12-2${n}T07:00:00` }))
+  let clock = NOW
+  const fake = fakeFetch(serve(list, { fit: () => { clock += (files += 1) === 1 ? 0 : 60_000; return new Response(makeFit()) } }))
+  const polar = createProviders({ fetchImpl: fake.fetchImpl, env: ENV, now: () => clock, sleep: instantSleep }).getProvider('polar')
+  const answer = await sync(polar, { deadlineAt: NOW + 30_000 })
+  assert.equal(answer.partial, true)
+  assert.ok(answer.runs.length >= 1 && answer.runs.length < 3)
+  assert.ok(!answer.retryAfterSec)
 })
 
 test('sleep adds the sleep stages and uses the wake-up date', async () => {

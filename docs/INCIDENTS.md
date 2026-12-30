@@ -10,7 +10,8 @@ Start the clock the moment anyone suspects it. The shortest deadline is 6 hours.
    and, if Garmin is linked, its webhook secret.
 2. Write down the time and what was seen. Keep a running log from here on.
 3. If tokens may be exposed: change `SUPABASE_SERVICE_ROLE_KEY`, then `TOKEN_ENCRYPTION_KEY` (every runner must link again), then the brand client secrets.
-4. If sessions may be exposed: change `SESSION_SECRET`. This signs everybody out.
+4. If sessions may be exposed: change `SESSION_SECRET`. This signs everybody out. It also starts every limit counter again, the count of
+   COROS files included, so do not start a sync by hand for a day after it.
 5. If the site itself is the problem: turn it off in Vercel.
 6. Do not delete anything.
 

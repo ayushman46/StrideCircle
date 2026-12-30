@@ -102,17 +102,29 @@ export const send = async (handler, method, url, { headers = {}, body, raw, pars
     statusCode: 200,
     headers: {},
     text: undefined,
+    parts: [],
     setHeader(name, value) {
       this.headers[name.toLowerCase()] = value
     },
+    // An answer sent bit by bit, as the download is. `parts` keeps the bits apart for the tests that ask about size.
+    write(value) {
+      this.parts.push(value)
+      return true
+    },
     end(value) {
-      this.text = value
+      this.text = this.parts.length ? this.parts.join('') + (value ?? '') : value
+    },
+    // What a server does to an answer it cannot finish: the connection is cut, and the browser sees a failed download.
+    destroy() {
+      this.destroyed = true
     },
   }
   await handler(req, res)
   return {
     status: res.statusCode,
     headers: res.headers,
+    parts: res.parts,
+    cutOff: res.destroyed === true,
     text: res.text,
     json: res.text ? JSON.parse(res.text) : undefined,
     location: res.headers.location,

@@ -25,10 +25,10 @@ const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 export const TIMES = {
   headersMs: 10_000, // to send the headers of a request
   requestMs: 30_000, // to send a whole request
-  answerMs: 60_000, // to answer one, the same as maxDuration in vercel.json
+  answerMs: 60_000, // to begin answering one. On Vercel maxDuration is longer, for the nightly job. Here NIGHTLY_SYNC runs it without a request
   idleMs: 120_000, // a connection on which nothing moves
   keepAliveMs: 75_000, // longer than the 60 seconds most load balancers keep a connection
-  shutdownMs: 65_000, // longer than any one call or nightly sync
+  shutdownMs: 250_000, // longer than any one call or nightly sync (LIMITS.nightMs in app.js). A test compares them
 }
 
 // The same as in vercel.json, so a page cannot work on one host and break on another. A test compares them.
@@ -221,12 +221,25 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     res.end(req.method === 'HEAD' ? undefined : body)
   }
 
-  /** The app calls `res.end(text)` once. This compresses what it sends and keeps private answers out of every cache. */
+  /**
+   * The app calls `res.end(text)` once, or `res.write` for each part of the download. This compresses what comes in one
+   * piece and keeps private answers out of every cache.
+   */
   const wrapAnswer = (req, res) => {
     const end = res.end.bind(res)
-    res.end = (text) => {
-      // A route that says something else means it, such as the public accuracy totals.
+    const write = res.write.bind(res)
+    // A route that says something else means it, such as the public accuracy totals.
+    const keepPrivate = () => {
       if ((res.getHeader('Cache-Control') ?? 'no-store') === 'no-store') res.setHeader('Cache-Control', 'private, no-store')
+    }
+    // An answer sent in parts, the download, goes out as it comes and is not compressed.
+    res.write = (...args) => {
+      if (!res.headersSent) keepPrivate()
+      return write(...args)
+    }
+    res.end = (text) => {
+      if (res.headersSent) return end(text)
+      keepPrivate()
       // Stops a visitor who goes on sending a body that nobody reads.
       if (!req.complete) res.setHeader('Connection', 'close')
       if (typeof text !== 'string' || text.length < COMPRESS_FROM_BYTES) return end(text)

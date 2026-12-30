@@ -1,8 +1,9 @@
 {
   "buildCommand": "node scripts/check-deploy.js && npm run build",
+  "fluid": true,
   "functions": {
     "api/index.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     }
   },
   "rewrites": [

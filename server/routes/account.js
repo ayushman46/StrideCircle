@@ -1,11 +1,11 @@
 import { clientIp, tooMany } from '../lib/guards.js'
-import { badRequest, HttpError, json, notFound } from '../lib/http.js'
+import { badRequest, HttpError, json, jsonParts, notFound } from '../lib/http.js'
 import { CONSENT_VERSION, currentConsents, isNewAnswer, needsConsent } from '../lib/consents.js'
 import { INVITE_MS } from '../lib/invites.js'
 import { clearOauthCookie, clearSessionCookie, inviteCookie } from '../lib/session.js'
 import { listReceivers } from '../lib/receivers.js'
 import { endLink, forgetBrand } from '../lib/links.js'
-import { revokeAtBrand } from '../lib/sync.js'
+import { revokeAtBrand, savePredictions } from '../lib/sync.js'
 import { emptyProfile, isOnboarded, isUuid, parseProfilePatch } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
 
@@ -40,8 +40,10 @@ const me = async ({ ctx, user, cookies }) => {
   ])
   return json({
     user: publicUser(user),
-    connections: connections.map(({ id, provider, status, lastSyncAt }) => ({
+    connections: connections.map(({ id, provider, status, lastSyncAt, syncedTo }) => ({
       id, provider, status, lastSyncAt, needsReconnect: status === 'reconnect',
+      // The last sync was cut short, by time or by what the brand hands out in a day: more runs will follow.
+      moreToCome: status === 'active' && Boolean(lastSyncAt) && syncedTo !== lastSyncAt,
     })),
     consents: currentConsents(consents),
     needsConsent: needsConsent(consents),
@@ -73,6 +75,9 @@ const updateProfile = async ({ ctx, user, readBody }) => {
   const onlyOffset = Object.keys(patch).length === 1 && patch.utcOffsetMin !== undefined
   const updated = await ctx.store.mergeProfile(user.id, patch, onlyOffset ? {} : emptyProfile())
   if (!updated) throw notFound('We could not find your account.')
+  // A race time or a birth year changes the ranges the runner is shown from now on, and a race is checked against
+  // the range shown before it. The answers themselves are saved whether or not this works.
+  if (!onlyOffset) await savePredictions(ctx, updated, ctx.nowIso()).catch((error) => ctx.logError('predictions', error))
   return json({ profile: { ...emptyProfile(), ...updated.profile } })
 }
 
@@ -136,45 +141,81 @@ const withoutSecrets = (value) => {
   )
 }
 
-const exportAll = async ({ ctx, user }) => {
+// Runs are most of a download: ten years of them came to over 10 MB. They are read and sent this many at a time.
+const EXPORT_RUNS = 400
+
+/** A runner's runs, newest first, a page at a time, each run once. */
+async function* runPages(store, userId) {
+  let beforeIso
+  for (;;) {
+    const page = await store.listRuns(userId, { beforeIso, limit: EXPORT_RUNS })
+    if (page.length < EXPORT_RUNS) return void (yield page)
+    // Two brands' copies of one run can start in the same millisecond, on either side of the end of a page.
+    const edge = page.at(-1).startAt
+    const sameStart = await store.listRuns(userId, { sinceIso: edge, beforeIso: new Date(Date.parse(edge) + 1).toISOString() })
+    const sent = new Set(page.map((run) => run.id))
+    yield [...page, ...sameStart.filter((run) => !sent.has(run.id))]
+    beforeIso = edge
+  }
+}
+
+/** The download as JSON text, in parts. Everything but the runs comes first, so a failure there is still an error answer. */
+async function* exportParts({ ctx, user }, nowIso) {
   const { store } = ctx
-  const [connections, consents, runs, checkIns, sleep, predictions, visits, notices] = await Promise.all([
+  const [connections, consents, checkIns, sleep, predictions, visits, notices] = await Promise.all([
     store.listConnections(user.id, { includeUnlinked: true }),
     store.listConsents(user.id),
-    store.listRuns(user.id),
     store.listCheckIns(user.id),
     store.listSleep(user.id),
     store.listPredictions(user.id),
     store.listVisits(user.id),
     noticesFor(ctx, user),
   ])
-  const nowIso = ctx.nowIso()
-  return json(
-    {
-      exportedAt: nowIso,
-      user: { ...publicUser(user), createdAt: user.createdAt, loggedOutAt: user.sessionsValidFrom },
-      connections: connections.map((item) => ({
-        provider: item.provider,
-        providerUserId: item.providerUserId,
-        status: item.status,
-        meta: withoutSecrets(item.meta),
-        createdAt: item.createdAt,
-        lastSyncAt: item.lastSyncAt,
-        lastSyncStartedAt: item.syncClaimedAt,
-        fetchedUpTo: item.syncedTo,
-        runIdsWithoutFullDetail: item.coarseIds,
-      })),
-      consents: consents.map(({ kind, granted, version, at }) => ({ kind, granted, version, at })),
-      runs,
-      checkIns,
-      sleep: sleep.map(({ provider, date, minutes }) => ({ provider, date, minutes })),
-      predictions,
-      visits,
-      notices: notices.map(({ title, body, at, readAt }) => ({ title, body, at, readAt })),
-      receivers: listReceivers({ env: ctx.env, connections, consents }),
+  const pages = runPages(store, user.id)
+  const firstPage = await pages.next()
+  const head = {
+    exportedAt: nowIso,
+    user: { ...publicUser(user), createdAt: user.createdAt, loggedOutAt: user.sessionsValidFrom },
+    connections: connections.map((item) => ({
+      provider: item.provider,
+      providerUserId: item.providerUserId,
+      status: item.status,
+      meta: withoutSecrets(item.meta),
+      createdAt: item.createdAt,
+      lastSyncAt: item.lastSyncAt,
+      lastSyncStartedAt: item.syncClaimedAt,
+      fetchedUpTo: item.syncedTo,
+      failedSyncsInARow: item.syncFailures,
+      nextNightlyTryAt: item.syncRetryAt,
+      nightlyDoneAt: item.caughtUpAt,
+      runIdsWithoutFullDetail: item.coarseIds,
+    })),
+    consents: consents.map(({ kind, granted, version, at }) => ({ kind, granted, version, at })),
+    checkIns,
+    sleep: sleep.map(({ provider, date, minutes }) => ({ provider, date, minutes })),
+    predictions,
+    visits,
+    notices: notices.map(({ title, body, at, readAt }) => ({ title, body, at, readAt })),
+    receivers: listReceivers({ env: ctx.env, connections, consents }),
+  }
+  // `runs` goes last, so the object can be closed after the last page.
+  yield `${JSON.stringify(head).slice(0, -1)},"runs":[`
+  let isFirst = true
+  for (let page = firstPage; !page.done; page = await pages.next()) {
+    if (!page.value.length) continue
+    yield `${isFirst ? '' : ','}${page.value.map((run) => JSON.stringify(run)).join(',')}`
+    isFirst = false
+  }
+  yield ']}'
+}
+
+const exportAll = async (request) => {
+  const nowIso = request.ctx.nowIso()
+  return jsonParts(exportParts(request, nowIso), {
+    headers: {
+      'Content-Disposition': `attachment; filename="stride-circle-${nowIso.slice(0, 10)}.json"`,
     },
-    { headers: { 'Content-Disposition': `attachment; filename="stride-circle-${nowIso.slice(0, 10)}.json"` } },
-  )
+  })
 }
 
 const removeAccount = async ({ ctx, user, readBody }) => {

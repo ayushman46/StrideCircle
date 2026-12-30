@@ -6,6 +6,7 @@ import { createMemoryStore } from '../../server/store/memory.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
 import { makeRun } from './helpers/data.js'
+import { FASTEST_KM_SEC } from '../../shared/engine/util.js'
 
 const NOW = '2026-12-30T10:00:00.000Z'
 const NOBODY = '00000000-0000-4000-8000-000000000000'
@@ -110,17 +111,69 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.equal(await store.claimSync(id, '2026-12-30T10:59:59.000Z', 3600), false)
       assert.equal(await store.claimSync(id, '2026-12-30T11:00:00.000Z', 3600), true)
       assert.equal(await store.claimSync(NOBODY, NOW, 3600), false)
+      const claimed = await store.getConnection(ann.id, id)
+      assert.deepEqual([claimed.syncClaimedAt, claimed.syncFreeAt], ['2026-12-30T11:00:00.000Z', '2026-12-30T12:00:00.000Z'])
     })
 
-    it('lists active connections, longest waiting first', async () => {
+    it('lets a sync that failed be tried again sooner, and a brand that asked for a pause later', async () => {
+      const { store, ann } = await setup()
+      const { id } = await link(store, ann)
+      assert.equal(await store.claimSync(id, NOW, 3600), true)
+      await store.updateConnection(id, { syncFreeAt: '2026-12-30T10:05:00.000Z', syncFailures: 1, syncRetryAt: '2026-12-30T11:00:00.000Z' })
+      assert.equal(await store.claimSync(id, '2026-12-30T10:04:59.000Z', 3600), false)
+      assert.equal(await store.claimSync(id, '2026-12-30T10:05:00.000Z', 3600), true)
+      await store.updateConnection(id, { syncFreeAt: '2026-12-31T10:00:00.000Z' })
+      assert.equal(await store.claimSync(id, '2026-12-30T20:00:00.000Z', 60), false)
+      const held = await store.getConnection(ann.id, id)
+      assert.deepEqual([held.syncFailures, held.syncRetryAt], [1, '2026-12-30T11:00:00.000Z'])
+    })
+
+    it('lines active connections up by when they were last brought up to date, whatever was tried since', async () => {
       const { store, ann, ben } = await setup()
+      const cat = await store.createUser({ displayName: 'Cat' })
       const a = await link(store, ann)
       const b = await link(store, ben)
       const c = await link(store, ben, { provider: 'polar' })
-      await store.claimSync(a.id, NOW, 60)
+      const d = await link(store, cat)
+      const ids = async (options) => (await store.listActiveConnections({ limit: 10, ...options })).map((item) => item.id)
+      const fresh = [a.id, b.id, d.id].sort()
       await store.updateConnection(c.id, { status: 'reconnect' })
-      assert.deepEqual((await store.listActiveConnections({ limit: 10 })).map((item) => item.id), [b.id, a.id])
+      assert.deepEqual(await ids(), fresh) // never brought up to date: all in front, in a steady order
+      // A sync that only started, or failed, moves nobody.
+      await store.claimSync(a.id, NOW, 60)
+      await store.updateConnection(b.id, { syncFailures: 2, syncRetryAt: '2026-12-30T12:00:00.000Z', syncFreeAt: '2026-12-30T10:05:00.000Z' })
+      assert.deepEqual(await ids(), fresh)
+      await store.updateConnection(a.id, { caughtUpAt: '2026-12-30T10:00:00.000Z' })
+      await store.updateConnection(d.id, { caughtUpAt: '2026-12-29T10:00:00.000Z' })
+      assert.deepEqual(await ids(), [b.id, d.id, a.id])
+      // The nightly job leaves a link that failed alone until its wait is over.
+      assert.deepEqual(await ids({ dueAt: '2026-12-30T11:59:59.000Z' }), [d.id, a.id])
+      assert.deepEqual(await ids({ dueAt: '2026-12-30T12:00:00.000Z' }), [b.id, d.id, a.id])
       assert.equal((await store.listActiveConnections({ limit: 1 })).length, 1)
+      // No tokens in the line: whoever syncs a link reads it again after claiming it.
+      const [first] = await store.listActiveConnections({ limit: 1 })
+      assert.deepEqual(Object.keys(first).sort(), [
+        'caughtUpAt', 'id', 'lastSyncAt', 'linkId', 'provider', 'providerUserId', 'status', 'syncClaimedAt', 'syncFailures', 'syncFreeAt',
+        'syncRetryAt', 'syncedTo', 'userId',
+      ])
+    })
+
+    it('starts a link that is made again with a clean slate', async () => {
+      const { store, ann } = await setup()
+      const { id } = await link(store, ann)
+      await store.claimSync(id, NOW, 3600)
+      await store.updateConnection(id, {
+        status: 'reconnect', syncFailures: 3, syncRetryAt: '2027-01-02T10:00:00.000Z', caughtUpAt: NOW, lastSyncAt: NOW, syncedTo: NOW,
+      })
+      assert.equal(await store.claimSync(id, '2026-12-30T10:01:00.000Z', 3600), false)
+      const again = await link(store, ann)
+      assert.equal(again.id, id)
+      assert.deepEqual(
+        [again.status, again.syncClaimedAt, again.syncFreeAt, again.syncFailures, again.syncRetryAt, again.caughtUpAt],
+        ['active', null, null, 0, null, null],
+      )
+      assert.deepEqual([again.lastSyncAt, again.syncedTo], [NOW, NOW]) // what was fetched stays fetched
+      assert.equal(await store.claimSync(id, '2026-12-30T10:01:00.000Z', 3600), true)
     })
 
     it('adds runs once, and never touches what the runner set', async () => {
@@ -229,7 +282,8 @@ for (const [name, create] of Object.entries(drivers)) {
       const [left] = await store.listConnections(ann.id, { includeUnlinked: true })
       assert.deepEqual(left, {
         id: linked.id, userId: ann.id, provider: 'coros', providerUserId: 'c-Ann', status: 'unlinked', tokens: null, meta: {},
-        linkId: left.linkId, coarseIds: [], syncClaimedAt: null, lastSyncAt: null, syncedTo: null, createdAt: NOW,
+        linkId: left.linkId, coarseIds: [], syncClaimedAt: null, syncFreeAt: null, syncFailures: 0, syncRetryAt: null,
+        lastSyncAt: null, syncedTo: null, caughtUpAt: null, createdAt: NOW,
       })
       await assert.rejects(link(store, ben, { providerUserId: 'c-Ann' }), { code: 'already_linked' })
       const again = await link(store, ann)
@@ -294,20 +348,229 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.equal(await store.deleteCheckIn(ann.id, checkIn.id), true)
     })
 
-    it('keeps the first prediction of a day', async () => {
+    it('lists the runs of a period, a page of them, or all of them in outline', async () => {
+      const { store, ann, ben } = await setup()
+      const day = (n) => `2026-12-${String(n).padStart(2, '0')}T06:00:00.000Z`
+      const splits = [{ km: 1, sec: 330, pausedSec: 0, avgHr: 140 }, { km: 2, sec: 124.9 }, { km: 3, sec: 125 }, { km: 4, sec: 90, avgHr: 150 }]
+      await store.upsertRuns(ann.id, [1, 2, 3, 4, 5, 6].map((n) => makeRun({ providerRunId: `r${n}`, startAt: day(n), splits })))
+      await store.upsertRuns(ben.id, [makeRun({ providerRunId: 'b1', startAt: day(3) })])
+      const ids = async (options) => (await store.listRuns(ann.id, options)).map((run) => run.providerRunId)
+      assert.deepEqual(await ids({ sinceIso: day(2), beforeIso: day(5) }), ['r4', 'r3', 'r2']) // from, and up to but not with
+      assert.deepEqual(await ids({ beforeIso: day(3) }), ['r2', 'r1'])
+      assert.deepEqual(await ids({ beforeIso: day(5), limit: 2 }), ['r4', 'r3'])
+      assert.deepEqual(await ids({ limit: 0 }), [])
+      assert.deepEqual(await ids({ sinceIso: day(7) }), [])
+      const [full] = await store.listRuns(ann.id, { limit: 1 })
+      const [outline] = await store.listRuns(ann.id, { limit: 1, outline: true })
+      // The outline has what tells a run from a bike ride and one copy of a run from another, and the fastest stretches.
+      assert.deepEqual(outline.splits, [{ km: 2, sec: 124.9 }, { km: 4, sec: 90, avgHr: 150 }])
+      const { name, pauseCount, maxHr, startLat, startLon, weather, sleepMin, splits: all, ...kept } = full
+      assert.deepEqual({ ...outline, splits: null }, { ...kept, splits: null })
+      assert.equal(all.length, 4)
+      assert.deepEqual([name, pauseCount, maxHr, startLat, startLon, weather, sleepMin].length, 7)
+      assert.equal((await store.listRuns(ann.id, { outline: true })).length, 6)
+    })
+
+    it('uses the same 125 seconds for a kilometre nobody can run as the engine does', async () => {
       const { store, ann } = await setup()
-      const save = (madeAt, midSec, distanceM = 5000) =>
-        store.savePrediction({ userId: ann.id, distanceM, madeAt, lowSec: midSec - 20, midSec, highSec: midSec + 30, basis: { kind: 'effort' } })
+      const splits = Array.from({ length: 40 }, (_, i) => ({ km: i + 1, sec: 105 + i }))
+      await store.upsertRuns(ann.id, [makeRun({ splits })])
+      const [outline] = await store.listRuns(ann.id, { outline: true })
+      assert.deepEqual(outline.splits, splits.filter((split) => split.sec < FASTEST_KM_SEC))
+      assert.equal(outline.splits.length, 20)
+    })
+
+    it('lists the races with the other brand\'s copy of each, and no other run', async () => {
+      const { store, ann, ben } = await setup()
+      const at = (time) => `2026-12-${time}.000Z`
+      await store.upsertRuns(ann.id, [
+        makeRun({ providerRunId: 'race', startAt: at('10T06:00:00') }),
+        makeRun({ providerRunId: 'copy', provider: 'polar', startAt: at('10T06:02:00') }),
+        makeRun({ providerRunId: 'edge', provider: 'polar', startAt: at('10T05:54:00') }),
+        makeRun({ providerRunId: 'far', provider: 'polar', startAt: at('10T06:06:01') }),
+        makeRun({ providerRunId: 'easy', startAt: at('12T06:00:00') }),
+        makeRun({ providerRunId: 'race2', provider: 'polar', startAt: at('20T06:00:00') }),
+      ])
+      await store.upsertRuns(ben.id, [makeRun({ providerRunId: 'bens', startAt: at('10T06:01:00') })])
+      assert.deepEqual(await store.listRaceRuns(ann.id), [])
+      const runs = await store.listRuns(ann.id)
+      for (const name of ['race', 'race2']) {
+        await store.updateRun(ann.id, runs.find((run) => run.providerRunId === name).id, { isRace: true, raceDistanceM: 5000, officialTimeSec: 1500 })
+      }
+      const found = await store.listRaceRuns(ann.id)
+      assert.deepEqual(found.map((run) => run.providerRunId), ['race2', 'copy', 'race', 'edge'])
+      assert.deepEqual(found[2], (await store.listRuns(ann.id)).find((run) => run.providerRunId === 'race'))
+      assert.deepEqual(await store.listRaceRuns(ben.id), [])
+    })
+
+    it('gives the check-in that is there when the same one comes again within a minute', async () => {
+      let clock = NOW
+      const { store, ann, ben } = await setup(() => new Date(clock))
+      await store.upsertRuns(ann.id, [makeRun()])
+      const [run] = await store.listRuns(ann.id)
+      const answers = { userId: ann.id, runId: run.id, at: NOW, pain: 2, area: 'shin', side: 'left', effort: 6, note: 'Tight' }
+      const first = await store.addCheckIn(answers)
+      assert.deepEqual(await store.addCheckIn(answers), first)
+      // A phone that sends its own clock, a few seconds on.
+      assert.deepEqual(await store.addCheckIn({ ...answers, at: '2026-12-30T10:00:40.000Z' }), first)
+      const count = async (user = ann) => (await store.listCheckIns(user.id)).length
+      assert.equal(await count(), 1)
+      // Anything that differs is another check-in.
+      const others = [
+        { pain: 1 }, { area: 'calf' }, { side: 'right' }, { effort: 7 }, { note: 'Tighter' }, { note: null }, { runId: null },
+        { at: '2026-12-30T09:58:59.000Z' }, { userId: ben.id, runId: null },
+      ]
+      for (const change of others) assert.notEqual((await store.addCheckIn({ ...answers, ...change })).id, first.id)
+      assert.deepEqual([await count(), await count(ben)], [9, 1])
+      // After a minute the same answers are a new check-in: a runner can feel the same two days running.
+      clock = '2026-12-30T10:00:59.000Z'
+      assert.equal((await store.addCheckIn(answers)).id, first.id)
+      clock = '2026-12-30T10:01:00.000Z'
+      const second = await store.addCheckIn(answers)
+      assert.notEqual(second.id, first.id)
+      assert.equal(await count(), 10)
+      // A deleted one does not come back as an answer.
+      await store.deleteCheckIn(ann.id, second.id)
+      await store.deleteCheckIn(ann.id, first.id)
+      assert.notEqual((await store.addCheckIn(answers)).id, second.id)
+      assert.equal(await count(), 9)
+    })
+
+    it('saves one check-in when the same one arrives several times at once', async () => {
+      const { store, ann } = await setup()
+      const answers = { userId: ann.id, at: NOW, pain: 1, area: 'knee', side: 'both', effort: 3, note: null }
+      const saved = await Promise.all(Array.from({ length: 6 }, () => store.addCheckIn(answers)))
+      assert.equal(new Set(saved.map((item) => item.id)).size, 1)
+      assert.equal((await store.listCheckIns(ann.id)).length, 1)
+    })
+
+    it('stops at the most check-ins a runner may keep, for that runner only', async () => {
+      let clock = Date.parse(NOW)
+      const { store, ann, ben } = await setup(() => new Date(clock))
+      const add = (user, pain, options) => store.addCheckIn({ userId: user.id, at: new Date(clock).toISOString(), pain }, options)
+      const first = await add(ann, 0, { max: 3 })
+      await add(ann, 1, { max: 3 })
+      const third = await add(ann, 2, { max: 3 })
+      await assert.rejects(add(ann, 3, { max: 3 }), { code: 'full' })
+      assert.deepEqual(await add(ann, 2, { max: 3 }), third) // sent again, it is still answered
+      assert.ok(await add(ben, 3, { max: 3 }))
+      assert.ok(await add(ann, 3, { max: 4 }))
+      await store.deleteCheckIn(ann.id, first.id)
+      clock += 120_000
+      assert.ok(await add(ann, 3, { max: 4 }))
+      assert.equal((await store.listCheckIns(ann.id)).length, 4)
+      await assert.rejects(store.addCheckIn({ userId: NOBODY, at: NOW, pain: 0 }, { max: 3 }), { code: 'missing_user' })
+    })
+
+    it('lists the check-ins of a period, or those made on certain runs', async () => {
+      const { store, ann, ben } = await setup()
+      await store.upsertRuns(ann.id, [makeRun({ providerRunId: 'r1' }), makeRun({ providerRunId: 'r2', startAt: '2026-12-20T06:00:00.000Z' })])
+      const [r1, r2] = await store.listRuns(ann.id)
+      const day = (n) => `2026-12-${String(n).padStart(2, '0')}T08:00:00.000Z`
+      for (const [n, runId] of [[1, r2.id], [5, null], [10, r1.id], [15, r1.id], [20, null]]) {
+        await store.addCheckIn({ userId: ann.id, runId, at: day(n), pain: 0, effort: Math.ceil(n / 5) + 1 })
+      }
+      await store.addCheckIn({ userId: ben.id, at: day(10), pain: 0 })
+      const days = async (options) => (await store.listCheckIns(ann.id, options)).map((item) => Number(item.at.slice(8, 10)))
+      assert.deepEqual(await days({ sinceIso: day(5), beforeIso: day(15) }), [10, 5])
+      assert.deepEqual(await days({ beforeIso: day(5) }), [1])
+      assert.deepEqual(await days({ runIds: [r1.id] }), [15, 10])
+      assert.deepEqual(await days({ runIds: [r1.id, r2.id, NOBODY] }), [15, 10, 1])
+      assert.deepEqual(await days({ runIds: [r1.id, r2.id], sinceIso: day(10) }), [15, 10])
+      assert.deepEqual(await days({ runIds: [] }), [])
+      const many = Array.from({ length: 250 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
+      assert.deepEqual(await days({ runIds: [r2.id, ...many, r1.id] }), [15, 10, 1])
+    })
+
+    it('counts several at once, and looks at a count without starting one', async () => {
+      let clock = NOW
+      const store = create(() => new Date(clock))
+      assert.equal(await store.getHits(['files-1', 'files-2'], clock), 0)
+      assert.equal(await store.deleteLimitsBefore('2027-12-30T10:00:00.000Z'), 0) // looking left nothing behind
+      assert.equal(await store.countHit('files-1', 3600, 7), 7)
+      assert.equal(await store.countHit('files-1', 3600, 5), 12)
+      assert.equal(await store.countHit('files-2', 7200, 30), 30)
+      assert.equal(await store.countHit('other', 7200), 1)
+      assert.equal(await store.getHits(['files-1', 'files-2', 'files-3'], clock), 42)
+      clock = '2026-12-30T11:00:00.000Z'
+      assert.equal(await store.getHits(['files-1', 'files-2'], clock), 30) // the first hour is over
+      assert.equal(await store.countHit('files-1', 3600, 4), 4)
+      assert.equal(await store.getHits(['files-1'], clock), 4)
+    })
+
+    it('saves a race range only when it differs from the one saved last, however often that is', async () => {
+      const { store, ann } = await setup()
+      const save = (madeAt, midSec, { distanceM = 5000, basis = { kind: 'effort', sec: 1500.5 }, confidence = 'low', ...more } = {}) =>
+        store.savePrediction({ userId: ann.id, distanceM, madeAt, lowSec: midSec - 20, midSec, highSec: midSec + 30, basis, confidence, ...more })
       assert.equal(await save('2026-12-30T06:00:00.000Z', 1500), true)
-      assert.equal(await save('2026-12-30T18:00:00.000Z', 1400), false)
-      assert.equal(await save('2026-12-30T18:00:00.000Z', 3100, 10000), true)
-      await save('2026-12-31T06:00:00.000Z', 1450)
+      assert.equal(await save('2026-12-30T07:00:00.000Z', 1500), false) // the same again
+      assert.equal(await save('2026-12-30T08:00:00.000Z', 1500, { basis: { sec: 1500.5, kind: 'effort' } }), false) // key order is no difference
+      assert.equal(await save('2026-12-30T18:00:00.000Z', 1400), true) // a second one on the same day
+      assert.equal(await save('2026-12-30T18:00:00.000Z', 3100, { distanceM: 10000 }), true)
+      assert.equal(await save('2026-12-30T19:00:00.000Z', 1400, { confidence: 'medium' }), true)
+      assert.equal(await save('2026-12-30T20:00:00.000Z', 1400, { confidence: 'medium', basis: { kind: 'race' } }), true)
+      assert.equal(await save('2026-12-30T21:00:00.000Z', 1400, { confidence: 'medium', basis: { kind: 'race' }, highSec: 1431 }), true)
+      assert.equal(await save('2026-12-30T22:00:00.000Z', 1500), true) // back to an earlier range is a change too
+      assert.equal(await save('2026-12-30T23:00:00.000Z', 1500, { confidence: null, basis: null }), true)
+      assert.equal(await save('2026-12-30T23:30:00.000Z', 1500, { confidence: null, basis: null }), false)
       const list = await store.listPredictions(ann.id)
-      assert.equal(list.length, 3)
-      const morning = list.find((item) => item.day === '2026-12-30' && item.distanceM === 5000)
-      assert.equal(morning.midSec, 1500)
-      assert.equal(morning.madeAt, '2026-12-30T06:00:00.000Z')
-      assert.deepEqual(morning.basis, { kind: 'effort' })
+      assert.deepEqual(list.filter((item) => item.distanceM === 5000).map((item) => item.madeAt.slice(11, 13)), ['23', '22', '21', '20', '19', '18', '06'])
+      const first = list.at(-1)
+      assert.deepEqual(first, {
+        id: first.id, userId: ann.id, distanceM: 5000, madeAt: '2026-12-30T06:00:00.000Z', lowSec: 1480, midSec: 1500, highSec: 1530,
+        confidence: 'low', basis: { kind: 'effort', sec: 1500.5 },
+      })
+    })
+
+    it('lets a range nobody saw move a little without a new row, and saves any change in one that was seen', async () => {
+      const { store, ann } = await setup()
+      const save = (hour, [lowSec, midSec, highSec], slack, basis = { kind: 'effort' }) =>
+        store.savePrediction(
+          { userId: ann.id, distanceM: 5000, madeAt: `2026-12-30T${hour}:00:00.000Z`, lowSec, midSec, highSec, basis, confidence: 'low' },
+          slack === undefined ? undefined : { slack },
+        )
+      assert.equal(await save('01', [1400, 1500, 1600], 0.005), true)
+      // Half a percent of 1500 is 7.5 seconds: 7 is within it, 8 is not. Measured from the row that is saved, so
+      // a second a night cannot creep past it unnoticed.
+      assert.equal(await save('02', [1393, 1500, 1607], 0.005), false)
+      assert.equal(await save('03', [1400, 1493, 1600], 0.005), false)
+      assert.equal(await save('04', [1392, 1500, 1600], 0.005), true)
+      assert.equal(await save('05', [1392, 1500, 1608], 0.005), true)
+      assert.equal(await save('06', [1392, 1508, 1608], 0.005), true)
+      assert.equal(await save('07', [1392, 1508, 1608], 0.005, { kind: 'race' }), true) // what it rests on is never "a little"
+      assert.equal(await save('08', [1392, 1508, 1609], 0), true)
+      assert.equal(await save('09', [1392, 1508, 1610]), true) // no slack unless asked for
+      assert.equal(await save('10', [1392, 1508, 1610], 0), false)
+      assert.equal((await store.listPredictions(ann.id)).length, 7)
+    })
+
+    it('finds the last range saved before each race, and nothing else', async () => {
+      const { store, ann, ben } = await setup()
+      const save = (userId, day, midSec, distanceM = 5000) =>
+        store.savePrediction({ userId, distanceM, madeAt: `2026-12-${day}T06:00:00.000Z`, lowSec: midSec - 20, midSec, highSec: midSec + 30, basis: null })
+      for (const [day, midSec] of [['01', 1500], ['05', 1510], ['10', 1520], ['20', 1530]]) await save(ann.id, day, midSec)
+      await save(ann.id, '03', 3100, 10000)
+      await save(ann.id, '04', 1600, 5040) // within 1% of 5 km
+      await save(ann.id, '06', 1700, 5060) // not within 1%
+      await save(ben.id, '09', 1900)
+      const before = async (...races) => (await store.listRangesBefore(ann.id, races)).map((item) => item.midSec)
+      assert.deepEqual(await before({ startAt: '2026-12-10T05:59:59.000Z', distanceM: 5000 }), [1510])
+      assert.deepEqual(await before({ startAt: '2026-12-10T06:00:00.000Z', distanceM: 5000 }), [1510]) // made at the start is not before it
+      assert.deepEqual(await before({ startAt: '2026-12-10T06:00:00.001Z', distanceM: 5000 }), [1520])
+      assert.deepEqual(await before({ startAt: '2026-12-04T12:00:00.000Z', distanceM: 5000 }), [1600])
+      assert.deepEqual(await before({ startAt: '2026-12-01T06:00:00.000Z', distanceM: 5000 }), [])
+      assert.deepEqual(await before({ startAt: '2026-12-25T06:00:00.000Z', distanceM: 21097.5 }), [])
+      assert.deepEqual(await before({ startAt: '2026-12-25T06:00:00.000Z', distanceM: 0 }), [])
+      assert.deepEqual(await before(), [])
+      // Newest first, and one row once however many races it is the last range for.
+      const races = [
+        { startAt: '2026-12-25T06:00:00.000Z', distanceM: 5000 }, { startAt: '2026-12-26T06:00:00.000Z', distanceM: 5010 },
+        { startAt: '2026-12-02T06:00:00.000Z', distanceM: 5000 }, { startAt: '2026-12-25T06:00:00.000Z', distanceM: 10000 },
+      ]
+      assert.deepEqual(await before(...races), [1530, 3100, 1500])
+      const many = Array.from({ length: 250 }, (_, i) => ({ startAt: `2026-12-${String(2 + (i % 27)).padStart(2, '0')}T12:00:00.000Z`, distanceM: 5000 }))
+      assert.deepEqual(await before(...many), [1530, 1520, 1510, 1600, 1500])
+      assert.deepEqual(Object.keys((await store.listRangesBefore(ann.id, races))[0]).sort(), Object.keys((await store.listPredictions(ann.id))[0]).sort())
     })
 
     it('removes a race range with the run it was worked out from, and keeps the others', async () => {
@@ -500,7 +763,8 @@ describe('supabase driver', () => {
     const store = createSupabaseStore({ getClient: () => client })
     assert.equal(await store.claimSync(NOBODY, NOW, 3600), false)
     assert.equal(sent[0].method, 'PATCH')
-    assert.match(sent[0].url, /or=\(sync_claimed_at\.is\.null,sync_claimed_at\.lte\."2026-12-30T09:00:00\.000Z"\)/)
+    assert.match(sent[0].url, /or=\(sync_free_at\.is\.null,sync_free_at\.lte\."2026-12-30T10:00:00\.000Z"\)/)
+    assert.deepEqual(JSON.parse(sent[0].body), { sync_claimed_at: NOW, sync_free_at: '2026-12-30T11:00:00.000Z' })
     await store.upsertRuns(NOBODY, [makeRun({ providerRunId: 'r1' })])
     const write = sent.findLast((item) => item.method === 'POST')
     assert.match(write.headers.get('prefer'), /resolution=(merge|ignore)-duplicates/)

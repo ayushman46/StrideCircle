@@ -2,17 +2,19 @@ import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { eachLimit } from '../lib/time.js'
 import { StoreError } from './errors.js'
-import { countAccuracy } from './accuracy.js'
-import { importableRun, mergeStoredRun, uniqueByKey, RACE_FIELDS, RUN_FIELDS } from './run-merge.js'
+import { LINE_FIELDS } from './memory.js'
+import { importableRun, mergeStoredRun, uniqueByKey, OUTLINE_FIELDS, RACE_FIELDS, RUN_FIELDS } from './run-merge.js'
 
 const PAGE = 1000 // PostgREST returns at most 1000 rows unless asked for more pages.
 const CHUNK = 100
 const MAX_PASSES = 6 // each extra pass means that somebody else saved the same run in between
 const ANSWER_MS = 8000
+const MAX_INTEGER = 2_147_483_647
 
 const COLUMN = {
   userId: 'user_id', displayName: 'display_name', sessionsValidFrom: 'sessions_valid_from', isDemo: 'is_demo', createdAt: 'created_at',
   providerUserId: 'provider_user_id', syncClaimedAt: 'sync_claimed_at', lastSyncAt: 'last_sync_at', syncedTo: 'synced_to',
+  syncFreeAt: 'sync_free_at', syncFailures: 'sync_failures', syncRetryAt: 'sync_retry_at', caughtUpAt: 'caught_up_at',
   providerRunId: 'provider_run_id', startAt: 'start_at', utcOffsetMin: 'utc_offset_min', distanceM: 'distance_m',
   elapsedSec: 'elapsed_sec', timerSec: 'timer_sec', pausedSec: 'paused_sec', pauseCount: 'pause_count',
   elevationGainM: 'elevation_gain_m', avgHr: 'avg_hr', maxHr: 'max_hr', startLat: 'start_lat', startLon: 'start_lon',
@@ -23,7 +25,10 @@ const column = (field) => COLUMN[field] ?? field
 const toRow = (source, fields) =>
   Object.fromEntries(fields.filter((field) => source[field] !== undefined).map((field) => [column(field), source[field]]))
 
-const TIME_FIELDS = new Set(['createdAt', 'sessionsValidFrom', 'syncClaimedAt', 'lastSyncAt', 'syncedTo', 'startAt', 'madeAt', 'at'])
+const TIME_FIELDS = new Set([
+  'createdAt', 'sessionsValidFrom', 'syncClaimedAt', 'syncFreeAt', 'syncRetryAt', 'lastSyncAt', 'syncedTo', 'caughtUpAt', 'startAt',
+  'madeAt', 'at',
+])
 const fromRow = (row, fields) =>
   Object.fromEntries(
     fields.map((field) => {
@@ -35,13 +40,18 @@ const fromRow = (row, fields) =>
 const USER = ['id', 'displayName', 'isDemo', 'profile', 'sessionsValidFrom', 'createdAt']
 const CONNECTION = [
   'id', 'userId', 'provider', 'providerUserId', 'tokens', 'meta', 'status', 'linkId', 'coarseIds',
-  'syncClaimedAt', 'lastSyncAt', 'syncedTo', 'createdAt',
+  'syncClaimedAt', 'syncFreeAt', 'syncFailures', 'syncRetryAt', 'lastSyncAt', 'syncedTo', 'caughtUpAt', 'createdAt',
 ]
+const NOT_SYNCED = { sync_claimed_at: null, sync_free_at: null, sync_failures: 0, sync_retry_at: null, caught_up_at: null }
 const LINKED = ['active', 'reconnect']
 const RUN = ['id', 'userId', 'provider', 'providerRunId', ...RUN_FIELDS, ...RACE_FIELDS]
+const OUTLINE = ['id', 'userId', 'provider', 'providerRunId', ...OUTLINE_FIELDS]
+// The same run with `fast_splits` in the place of `splits`, which is most of what a stored run weighs.
+const OUTLINE_COLUMNS = OUTLINE.map((field) => (field === 'splits' ? 'splits:fast_splits' : column(field))).join(',')
+const LINE_COLUMNS = LINE_FIELDS.map(column).join(',')
 const CHECK_IN = ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note']
 const NIGHT = ['id', 'provider', 'date', 'minutes']
-const PREDICTION = ['id', 'userId', 'distanceM', 'day', 'madeAt', 'lowSec', 'midSec', 'highSec', 'confidence', 'basis']
+const PREDICTION = ['id', 'userId', 'distanceM', 'madeAt', 'lowSec', 'midSec', 'highSec', 'confidence', 'basis']
 const CONSENT = ['userId', 'kind', 'granted', 'version', 'at']
 
 const toNotice = (row, readAt = null) => ({
@@ -132,7 +142,8 @@ export const createSupabaseStore = ({ getClient }) => {
       const mine = () =>
         one(
           from('sc_connections')
-            .update({ tokens, meta, status: 'active', link_id: randomUUID(), coarse_ids: [] })
+            // A link made again starts with a clean slate, so its first sync is not held up by one that failed before.
+            .update({ tokens, meta, status: 'active', link_id: randomUUID(), coarse_ids: [], ...NOT_SYNCED })
             .eq('provider', provider)
             .eq('provider_user_id', providerUserId)
             .eq('user_id', userId)
@@ -171,14 +182,16 @@ export const createSupabaseStore = ({ getClient }) => {
       )
     },
     async updateConnection(id, patch, { linkId } = {}) {
-      const row = toRow(patch, ['tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds'])
+      const row = toRow(patch, [
+        'tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds', 'syncFreeAt', 'syncFailures', 'syncRetryAt', 'caughtUpAt',
+      ])
       const query = from('sc_connections').update(row).eq('id', id).in('status', LINKED)
       return one((linkId ? query.eq('link_id', linkId) : query).select(), CONNECTION)
     },
     async unlinkConnection(userId, id) {
       const row = {
-        status: 'unlinked', tokens: null, meta: {}, link_id: randomUUID(), coarse_ids: [],
-        sync_claimed_at: null, last_sync_at: null, synced_to: null,
+        status: 'unlinked', tokens: null, meta: {}, link_id: randomUUID(), coarse_ids: [], ...NOT_SYNCED,
+        last_sync_at: null, synced_to: null,
       }
       const query = from('sc_connections').update(row).eq('user_id', userId).eq('id', id).in('status', LINKED)
       return (await run(query.select('id'))).length === 1
@@ -186,27 +199,26 @@ export const createSupabaseStore = ({ getClient }) => {
     async deleteConnection(userId, id) {
       return (await removed(from('sc_connections').delete().eq('user_id', userId).eq('id', id))) > 0
     },
-    async listActiveConnections({ limit = 100 } = {}) {
-      const rows = await readAll(
-        () =>
-          from('sc_connections')
-            .select('*')
-            .eq('status', 'active')
-            .order('sync_claimed_at', { ascending: true, nullsFirst: true })
-            .order('id'),
-        limit,
-      )
-      return rows.map((row) => fromRow(row, CONNECTION))
+    /** The nightly line: whoever was brought up to date longest ago comes first. `dueAt` leaves out links that failed and are still waiting. */
+    async listActiveConnections({ limit = 100, dueAt = null } = {}) {
+      const rows = await readAll(() => {
+        const query = from('sc_connections').select(LINE_COLUMNS).eq('status', 'active')
+        return (dueAt ? query.or(`sync_retry_at.is.null,sync_retry_at.lte."${dueAt}"`) : query)
+          .order('caught_up_at', { ascending: true, nullsFirst: true })
+          .order('id')
+      }, limit)
+      return rows.map((row) => fromRow(row, LINE_FIELDS))
     },
     // One conditional update: Postgres locks the row, so only one caller can match it.
     async claimSync(connectionId, nowIso, minIntervalSec) {
-      const cutoff = new Date(Date.parse(nowIso) - minIntervalSec * 1000).toISOString()
+      const at = new Date(nowIso).toISOString()
+      const freeAt = new Date(Date.parse(at) + minIntervalSec * 1000).toISOString()
       const rows = await run(
         from('sc_connections')
-          .update({ sync_claimed_at: nowIso })
+          .update({ sync_claimed_at: at, sync_free_at: freeAt })
           .eq('id', connectionId)
           .in('status', LINKED)
-          .or(`sync_claimed_at.is.null,sync_claimed_at.lte."${cutoff}"`)
+          .or(`sync_free_at.is.null,sync_free_at.lte."${at}"`)
           .select('id'),
       )
       return rows.length === 1
@@ -269,11 +281,19 @@ export const createSupabaseStore = ({ getClient }) => {
       }
       return result
     },
-    async listRuns(userId, { sinceIso, limit } = {}) {
+    /** Newest first. `sinceIso` is the earliest start that counts, `beforeIso` the first that no longer does. */
+    async listRuns(userId, { sinceIso, beforeIso, limit, outline = false } = {}) {
       const rows = await readAll(() => {
-        const query = from('sc_runs').select('*').eq('user_id', userId)
-        return (sinceIso ? query.gte('start_at', sinceIso) : query).order('start_at', { ascending: false }).order('id')
+        let query = from('sc_runs').select(outline ? OUTLINE_COLUMNS : '*').eq('user_id', userId)
+        if (sinceIso) query = query.gte('start_at', sinceIso)
+        if (beforeIso) query = query.lt('start_at', beforeIso)
+        return query.order('start_at', { ascending: false }).order('id')
       }, limit)
+      return rows.map((row) => fromRow(row, outline ? OUTLINE : RUN))
+    },
+    /** Every race, with any other run that began within 6 minutes of it: a second brand's copy of the same run. */
+    async listRaceRuns(userId) {
+      const rows = await readAll(() => call('sc_race_runs', { p_user_id: userId }).order('start_at', { ascending: false }).order('id'))
       return rows.map((row) => fromRow(row, RUN))
     },
     async getRun(userId, id) {
@@ -294,41 +314,50 @@ export const createSupabaseStore = ({ getClient }) => {
       return removed(from('sc_runs').delete().eq('user_id', userId).eq('provider', provider))
     },
 
-    async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }) {
-      const row = await run(
-        from('sc_check_ins').insert({ user_id: userId, run_id: runId, at, pain, area, side, effort, note }).select().single(),
+    /**
+     * The same answers again within a minute give the check-in that is already there: a double tap, or a request
+     * sent twice. Fails with `full` when the runner already holds `max`. One function in the database does all three.
+     */
+    async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }, { max = MAX_INTEGER } = {}) {
+      const [row] = await run(
+        call('sc_add_check_in', {
+          p_user_id: userId, p_run_id: runId, p_at: at, p_pain: pain, p_area: area, p_side: side, p_effort: effort, p_note: note,
+          p_max: Math.min(max, MAX_INTEGER),
+        }),
       )
+      if (!row) throw new StoreError('full')
       return fromRow(row, CHECK_IN)
     },
-    async listCheckIns(userId, { sinceIso } = {}) {
-      const rows = await readAll(() => {
-        const query = from('sc_check_ins').select('*').eq('user_id', userId)
-        return (sinceIso ? query.gte('at', sinceIso) : query).order('at', { ascending: false }).order('id')
-      })
-      return rows.map((row) => fromRow(row, CHECK_IN))
+    /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made. */
+    async listCheckIns(userId, { sinceIso, beforeIso, runIds } = {}) {
+      const read = (ids) =>
+        readAll(() => {
+          let query = from('sc_check_ins').select('*').eq('user_id', userId)
+          if (sinceIso) query = query.gte('at', sinceIso)
+          if (beforeIso) query = query.lt('at', beforeIso)
+          if (ids) query = query.in('run_id', ids)
+          return query.order('at', { ascending: false }).order('id')
+        })
+      const pages = runIds ? await Promise.all(chunks(runIds, CHUNK).map(read)) : [await read()]
+      const rows = pages.flat().map((row) => fromRow(row, CHECK_IN))
+      return pages.length > 1 ? rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? -1 : 1)) : rows
     },
     async deleteCheckIn(userId, id) {
       return (await removed(from('sc_check_ins').delete().eq('user_id', userId).eq('id', id))) > 0
     },
 
-    // The first prediction of a day stays. Replacing it could swap a prediction made before
-    // a race for one made after it.
-    async savePrediction({ userId, distanceM, madeAt, lowSec, midSec, highSec, confidence = null, basis = null }) {
-      const basisRunId = basis?.runId ?? null
-      const save = from('sc_predictions')
-        .upsert(
-          {
-            user_id: userId, distance_m: distanceM, day: new Date(madeAt).toISOString().slice(0, 10), made_at: madeAt,
-            low_sec: lowSec, mid_sec: midSec, high_sec: highSec, confidence, basis, basis_run_id: basisRunId,
-          },
-          { onConflict: 'user_id,distance_m,day', ignoreDuplicates: true },
-        )
-        .select('id')
+    // A range is saved when it differs from the one saved last for that distance. Nothing is ever replaced: a race
+    // is checked against the last range from before it. `slack` lets a range nobody saw move a little without a new row.
+    async savePrediction({ userId, distanceM, madeAt, lowSec, midSec, highSec, confidence = null, basis = null }, { slack = 0 } = {}) {
+      const save = call('sc_save_prediction', {
+        p_user_id: userId, p_distance_m: distanceM, p_made_at: madeAt, p_low_sec: lowSec, p_mid_sec: midSec, p_high_sec: highSec,
+        p_confidence: confidence, p_basis: basis, p_slack: slack,
+      })
       try {
-        return (await run(save)).length === 1
+        return (await run(save)) === true
       } catch (error) {
         // The run it rests on was deleted a moment ago, so there is nothing to save. Not so if the runner is gone.
-        if (error.code === 'missing_user' && basisRunId && (await this.getUser(userId))) return false
+        if (error.code === 'missing_user' && basis?.runId && (await this.getUser(userId))) return false
         throw error
       }
     },
@@ -337,6 +366,15 @@ export const createSupabaseStore = ({ getClient }) => {
         from('sc_predictions').select('*').eq('user_id', userId).order('made_at', { ascending: false }).order('id'),
       )
       return rows.map((row) => fromRow(row, PREDICTION))
+    },
+    /** For each of `races` ({ startAt, distanceM }), the last range saved before it started. */
+    async listRangesBefore(userId, races) {
+      const found = new Map()
+      for (const group of chunks(races, CHUNK)) {
+        const rows = await run(call('sc_ranges_before', { p_user_id: userId, p_races: group }))
+        for (const row of rows) found.set(row.id, fromRow(row, PREDICTION))
+      }
+      return [...found.values()].sort((a, b) => (a.madeAt < b.madeAt ? 1 : a.madeAt > b.madeAt ? -1 : a.id < b.id ? -1 : 1))
     },
 
     async addConsent({ userId, kind, granted, version, at }) {
@@ -406,8 +444,13 @@ export const createSupabaseStore = ({ getClient }) => {
       await run(from('sc_provider_clients').upsert({ key, value }, { onConflict: 'key' }))
     },
 
-    async countHit(key, windowSec) {
-      return run(call('sc_count_hit', { p_key: key, p_window_sec: windowSec }))
+    async countHit(key, windowSec, by = 1) {
+      return run(call('sc_count_hit', { p_key: key, p_window_sec: windowSec, p_by: by }))
+    },
+    /** How many were counted under these keys, in windows that are still open. Looking does not start a window. */
+    async getHits(keys, nowIso) {
+      const rows = await run(from('sc_limits').select('hits,resets_at').in('key', keys))
+      return rows.filter((row) => Date.parse(row.resets_at) > Date.parse(nowIso)).reduce((sum, row) => sum + row.hits, 0)
     },
     async setWait(key, untilIso) {
       await run(from('sc_limits').upsert({ key, hits: 0, resets_at: untilIso }, { onConflict: 'key' }))
@@ -420,18 +463,11 @@ export const createSupabaseStore = ({ getClient }) => {
       return (await run(from('sc_limits').delete().lt('resets_at', iso).select('key'))).length
     },
 
+    // One function in the database, which looks up the last range before each race. Reading every range of every
+    // runner here did not finish once a hundred runners had two years of them.
     async accuracySummary() {
-      const races = await readAll(() =>
-        from('sc_runs').select('*, sc_users!inner(is_demo)').eq('is_race', true).eq('sc_users.is_demo', false).order('id'),
-      )
-      const racesByUser = groupBy(races.map((row) => fromRow(row, RUN)), (race) => race.userId)
-      const runners = []
-      for (const ids of chunks([...racesByUser.keys()], CHUNK)) {
-        const rows = await readAll(() => from('sc_predictions').select('*').in('user_id', ids).order('id'))
-        const predictions = groupBy(rows.map((row) => fromRow(row, PREDICTION)), (item) => item.userId)
-        for (const id of ids) runners.push({ races: racesByUser.get(id), predictions: predictions.get(id) ?? [] })
-      }
-      return countAccuracy(runners)
+      const [row] = await run(call('sc_accuracy', {}))
+      return { races: Number(row.races), inside: Number(row.inside), runners: Number(row.runners) }
     },
   }
 }

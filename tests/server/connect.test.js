@@ -106,7 +106,7 @@ describe('linking a watch', () => {
     assert.equal(me.onboarded, false)
     assert.deepEqual(me.consents, { storage: true, ai: false, adult: true })
     assert.equal(me.connections.length, 1)
-    assert.deepEqual(Object.keys(me.connections[0]).sort(), ['id', 'lastSyncAt', 'needsReconnect', 'provider', 'status'])
+    assert.deepEqual(Object.keys(me.connections[0]).sort(), ['id', 'lastSyncAt', 'moreToCome', 'needsReconnect', 'provider', 'status'])
     assert.equal(me.connections[0].lastSyncAt, NOW)
 
     const consents = await app.store.listConsents(me.user.id)
@@ -485,14 +485,17 @@ describe('unlinking', () => {
       assert.deepEqual(await sleepOf(), { 'run-1': 400, p1: 430, p2: 400, p3: 420 }) // two watches: the longest night counts
       const before = await app.store.listPredictions(user.id)
       const runs = new Map((await app.store.listRuns(user.id)).map((run) => [run.id, run.provider]))
-      assert.ok(before.length && before.every((item) => runs.get(item.basis.runId) === 'coros'))
+      const restsOn = (brand) => (item) => runs.get(item.basis.runId) === brand
+      assert.ok(before.some(restsOn('coros')) && before.every((item) => runs.has(item.basis.runId)))
       await app.store.savePrediction({ userId: user.id, distanceM: 5000, madeAt: '2026-12-29T08:00:00.000Z', lowSec: 1, midSec: 2, highSec: 3, basis: { kind: 'declared', runId: null } })
 
       const id = connections.find((item) => item.provider === 'coros').id
       assert.equal((await browser.delete(`/connections/${id}?runs=delete`)).status, 200)
       assert.deepEqual(await stored('listSleep'), ['polar', 'polar'])
       assert.deepEqual(await sleepOf(), { p1: null, p2: 300, p3: 420 })
-      assert.deepEqual((await app.store.listPredictions(user.id)).map((item) => item.basis.kind), ['declared'])
+      // Gone with the runs they were worked out from. Ranges from the other brand's runs, and from what the runner typed, stay.
+      const after = await app.store.listPredictions(user.id)
+      assert.deepEqual(after.map((item) => item.id).sort(), before.filter(restsOn('polar')).map((item) => item.id).concat(after.find((item) => item.basis.kind === 'declared').id).sort())
       const exported = (await browser.get('/export')).json
       assert.deepEqual(exported.sleep, [
         { provider: 'polar', date: '2026-12-20', minutes: 420 }, { provider: 'polar', date: '2026-12-29', minutes: 300 },

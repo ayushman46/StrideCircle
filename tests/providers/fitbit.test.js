@@ -182,6 +182,19 @@ test('failures map to our codes and a missing permission asks for a new link', a
   }
 })
 
+test('a slow-down part way keeps the runs already read, with the wait Google asked for', async () => {
+  let files = 0
+  const points = [1, 2, 3].map((n) => point(String(n)))
+  const { fitbit } = make(serve(points, () => ((files += 1) === 1
+    ? new Response(makeTcx({ seconds: 1620, pause: [600, 720] }))
+    : new Response('', { status: 429, headers: { 'Retry-After': '1200' } }))))
+  const { runs, partial, retryAfterSec } = await sync(fitbit)
+  assert.equal(runs.length, 1)
+  assert.equal(partial, true)
+  assert.equal(retryAfterSec, 1200) // before, the wait was dropped
+  assert.equal(files, 2)
+})
+
 test('disconnecting revokes at Google', async () => {
   const { fitbit, calls } = make(() => json({}, 400))
   await fitbit.revoke({ tokens: tokens(), meta: {} })

@@ -2,60 +2,93 @@ import {
   explainRun, honestRecords, painPattern, raceRange, safeDistance, scorePredictions, simplePlan, weeklyAction,
 } from '../../shared/engine/index.js'
 import { clientIp, tooMany } from '../lib/guards.js'
-import { json } from '../lib/http.js'
-import { loadRunner } from '../lib/runner.js'
+import { badRequest, json } from '../lib/http.js'
+import { isInWindow, loadOutline, loadRaces, loadRun, loadRunner } from '../lib/runner.js'
+import { saveRange, savedDistances } from '../lib/sync.js'
 import { parsePlannedKm, parseRaceDistance } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
 
 const MIN_RACES_TO_PUBLISH = 20
 const MIN_RUNNERS_TO_PUBLISH = 10
+// The figure moves when somebody marks a race, a few times a day at most. One sum per server instance and ten
+// minutes is plenty, whatever the caches in front of us do.
+const ACCURACY_MS = 10 * 60_000
 
 const today = async ({ ctx, user, query }) => {
   const plannedKm = parsePlannedKm(query)
   const nowIso = ctx.nowIso()
-  const [{ runs, checkIns, profile }, connections] = await Promise.all([
-    loadRunner(ctx.store, user),
+  const [loaded, connections] = await Promise.all([
+    loadRunner(ctx.store, user, nowIso),
     ctx.store.listConnections(user.id),
     countVisit(ctx, user),
   ])
-  const run = runs.reduce((latest, item) => (!latest || item.startAt > latest.startAt ? item : latest), null)
+  const { runs, checkIns, profile } = loaded
+  const latest = runs.reduce((newest, item) => (!newest || item.startAt > newest.startAt ? item : newest), null)
+  // A last run from weeks ago is compared with months this page has not read, so those are read for it alone.
+  const last = latest && ((isInWindow(latest, nowIso) ? null : await loadRun(ctx.store, user, latest.id)) ?? { ...loaded, run: latest })
   return json({
     safe: safeDistance({ runs, profile, checkIns, nowIso, plannedKm }),
     weekly: weeklyAction({ runs, profile, checkIns, nowIso }),
     pain: painPattern({ checkIns, runs, nowIso }),
-    lastRun: run && {
-      run,
-      explanation: explainRun({ run, runs, checkIns }),
-      checkedIn: checkIns.some((item) => item.runId === run.id),
+    lastRun: last && {
+      run: last.run,
+      explanation: explainRun(last),
+      checkedIn: last.checkIns.some((item) => item.runId === last.run.id),
     },
     sync: { lastSyncAt: connections.map((item) => item.lastSyncAt).filter(Boolean).sort().at(-1) ?? null },
   })
 }
 
-const records = async ({ ctx, user }) => {
-  const { runs } = await loadRunner(ctx.store, user)
-  return json({ records: honestRecords({ runs }).records })
-}
+// The one page that needs every run there ever was. It reads them in outline: about half their size.
+const records = async ({ ctx, user }) => json({ records: honestRecords({ runs: await loadOutline(ctx.store, user) }).records })
 
 const race = async ({ ctx, user, query }) => {
-  const { runs, profile } = await loadRunner(ctx.store, user)
+  const nowIso = ctx.nowIso()
+  const [{ runs, profile }, races] = await Promise.all([loadRunner(ctx.store, user, nowIso), loadRaces(ctx.store, user)])
   const distanceM = parseRaceDistance(query, profile.goalDistanceM ?? 5000)
-  const predictions = await ctx.store.listPredictions(user.id)
-  return json({
-    race: raceRange({ runs, profile, distanceM, nowIso: ctx.nowIso() }),
-    history: scorePredictions({ predictions, races: runs.filter((run) => run.isRace) }),
-  })
+  const range = raceRange({ runs, profile, distanceM, nowIso })
+  // A race is checked against the range the runner was shown before it, so what this page shows is saved, here as
+  // after every sync. Only when it differs from the one saved last, so reloading all day adds nothing, and only for
+  // the distances we keep, so trying every distance adds nothing either. The page comes whether or not it worked.
+  if (savedDistances(profile).includes(distanceM)) {
+    await saveRange(ctx, user, range, nowIso, { seen: true }).catch((error) => ctx.logError('predictions', error))
+  }
+  const wanted = races.map((run) => ({ startAt: run.startAt, distanceM: run.raceDistanceM > 0 ? run.raceDistanceM : run.distanceM }))
+  const predictions = wanted.length ? await ctx.store.listRangesBefore(user.id, wanted) : []
+  return json({ race: range, history: scorePredictions({ predictions, races }) })
 }
 
 const plan = async ({ ctx, user }) => {
-  const { runs, profile, checkIns } = await loadRunner(ctx.store, user)
-  return json({ plan: simplePlan({ runs, profile, checkIns, nowIso: ctx.nowIso() }) })
+  const nowIso = ctx.nowIso()
+  const { runs, profile, checkIns } = await loadRunner(ctx.store, user, nowIso)
+  return json({ plan: simplePlan({ runs, profile, checkIns, nowIso }) })
 }
 
-const accuracy = async ({ ctx, req }) => {
-  // It reads every race, and adding anything to the address gets past the shared cache.
+/** One sum for everybody who asks within ten minutes, and one at a time. A failure is not kept. */
+const createAccuracy = () => {
+  const held = new WeakMap() // per store, so two sites in one process (the tests) do not share a figure
+  const read = (ctx) => {
+    const now = ctx.nowMs()
+    const known = held.get(ctx.store)
+    if (known && now >= known.at && now - known.at < ACCURACY_MS) return known.sum
+    const sum = ctx.store.accuracySummary()
+    held.set(ctx.store, { at: now, sum })
+    sum.catch(() => held.get(ctx.store)?.sum === sum && held.delete(ctx.store))
+    return sum
+  }
+  read.forget = (ctx) => held.delete(ctx.store)
+  return read
+}
+const readAccuracy = createAccuracy()
+/** After a race was marked here, so the runner who marked it sees it counted. Other instances catch up in ten minutes. */
+export const forgetAccuracy = (ctx) => readAccuracy.forget(ctx)
+
+const accuracy = async ({ ctx, req, query }) => {
+  // Anything added to the address would be a new entry in the shared cache, and a way round it. There is nothing
+  // to ask for here, so such a request is refused before it costs anything, and its answer is not cached.
+  if ([...query.keys()].length) throw badRequest('This address takes no extras.')
   if (!(await ctx.limiter.allow('accuracy', clientIp(req, ctx.env)))) throw tooMany()
-  const { races, inside, runners } = await ctx.store.accuracySummary()
+  const { races, inside, runners } = await readAccuracy(ctx)
   const ready = races >= MIN_RACES_TO_PUBLISH && runners >= MIN_RUNNERS_TO_PUBLISH
   return json(
     { races: ready ? races : null, inside: ready ? inside : null, ready },

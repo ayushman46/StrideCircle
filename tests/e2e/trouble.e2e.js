@@ -1,6 +1,5 @@
 import { DAY, HOUR, run } from './support/runner.js'
 import { expect, test } from './support/fixtures.js'
-import { knownBug } from './support/known-bug.js'
 import { agree, arrive, checkForRuns, givePast, heading, link, nav, openBrand, skipQuestions } from './support/steps.js'
 
 const alert = (page) => page.getByRole('alert').filter({ hasText: 'Your watch is not linked' })
@@ -48,7 +47,7 @@ test('a brand that is down during a sync keeps the runs we have', async ({ page,
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(11)
 })
 
-test('KNOWN BUG: after a first sync that failed, trying again ten minutes later brings the runs in', async ({ page, brands, skip, expected }) => {
+test('after a first sync that failed, trying again ten minutes later brings the runs in', async ({ page, brands, skip, expected }) => {
   expected.server.push(/sync coros/)
   givePast(brands)
   await openBrand(page)
@@ -61,7 +60,6 @@ test('KNOWN BUG: after a first sync that failed, trying again ten minutes later 
   brands.state.breaks = () => false
   await skip(HOUR / 6)
   await checkForRuns(page)
-  knownBug('A failed sync keeps its claim, so for an hour the answer is "Synced a short while ago" and nothing is fetched')
   await expect(page.getByText('COROS: 11 new runs.')).toBeVisible()
 })
 
@@ -111,11 +109,10 @@ test('a link the brand ended asks to link again, and linking again keeps the run
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(12)
 })
 
-test('KNOWN BUG: linking again after the brand ended the link brings the missed run at once', async ({ page, brands, site, skip }) => {
+test('linking again after the brand ended the link brings the missed run at once', async ({ page, brands, site, skip }) => {
   await linkAgain({ page, brands, site, skip })
   await nav(page, 'Runs').click()
   await expect(page.getByRole('main').getByRole('listitem').first()).toBeVisible()
-  knownBug('Linking again does not clear the claim of the sync that failed, so the sync after linking is skipped as "too soon"')
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(12)
 })
 
