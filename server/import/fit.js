@@ -163,6 +163,11 @@ export function parseFit(input) {
     const trackEnd = points.length ? points.at(-1).t : sessionElapsed
     const hidden = Math.min(sessionElapsed, trackEnd) - timerSec - explicit
     if (hidden >= 10) pauses = null
+  } else if (!pauses && sessionElapsed && timerSec && Math.abs(sessionElapsed - timerSec) < 1 &&
+    points.every((point, i) => i === 0 || point.t - points[i - 1].t < 10)) {
+    // No timer events, but both clocks agree and the watch never stopped recording. Standing at a
+    // traffic light is then part of the time on the watch, not a pause.
+    pauses = []
   }
 
   const position = records.find((record) => finite(record.position_lat) !== null && finite(record.position_long) !== null)

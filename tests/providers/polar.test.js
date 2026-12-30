@@ -146,3 +146,33 @@ test('reads are tried twice, dead tokens ask for a new link, and the token stays
     assert.ok(calls.every((call) => call.host === 'www.polaraccesslink.com'))
   }
 })
+
+test('standing still in the samples stays on the clock the watch shows', async () => {
+  const data = Array.from({ length: 301 }, (_, i) => (i <= 100 ? i : Math.max(100, i - 20)) * 15).join(',')
+  const { polar } = make(serve([exercise({ distance: 4200, samples: [{ 'recording-rate': 5, 'sample-type': '10', data }] })]))
+  const [run] = (await sync(polar)).runs
+  assert.equal(run.timerSec, 1500)
+  assert.equal(run.pausedSec, null)
+  assert.equal(effort(run, 1000).nonstopSec, null)
+})
+
+test('a run stored while Polar could not serve its file is marked as less than complete', async () => {
+  const samples = [{ 'recording-rate': 5, 'sample-type': '10', data: Array.from({ length: 301 }, (_, i) => i * 15).join(',') }]
+  const detail = async (status) => (await sync(make(serve([exercise({ samples })], { fit: () => new Response('', { status }) })).polar)).runs[0].detail
+  assert.equal(await detail(503), 'splits')
+  assert.equal(await detail(404), 'samples')
+})
+
+test('a run uploaded late is not missed', async () => {
+  const late = exercise({ id: 'late', start_time: '2026-12-05T07:00:00', upload_time: '2026-12-29T10:00:00.000Z' })
+  const old = exercise({ id: 'old', start_time: '2026-12-05T07:00:00', upload_time: '2026-12-05T09:00:00.000Z' })
+  const { polar } = make(serve([late, old]))
+  assert.deepEqual((await sync(polar)).runs.map((run) => run.providerRunId), ['late'])
+})
+
+test('without an offset from Polar the usual offset of the runner places the run', async () => {
+  const { polar } = make(serve([exercise({ start_time_utc_offset: undefined })]))
+  const [run] = (await sync(polar, { utcOffsetMin: 330 })).runs
+  assert.equal(run.startAt, '2026-12-20T06:00:00.000Z')
+  assert.equal(run.utcOffsetMin, 330)
+})

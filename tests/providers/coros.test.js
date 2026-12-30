@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createProviders } from '../../server/providers/index.js'
+import { weekWindows } from '../../server/providers/coros.js'
 import { readActivities, readLinks, readSleep } from '../../server/providers/coros-parse.js'
 import { ALLOWED_TOOLS, createMcpClient } from '../../server/providers/mcp.js'
 import { createHttp } from '../../server/providers/http.js'
@@ -136,7 +137,7 @@ test('connecting follows the regional redirect, registers once and uses PKCE', a
   assert.equal(server.calls.filter((call) => call.path === '/connect/register').length, 1)
 
   const account = await coros.finishAuth({ code: 'code-1', redirectUri: REDIRECT, secret: started.secret, store })
-  assert.equal(account.providerUserId, '900123')
+  assert.equal(account.providerUserId, 'mcpeu.coros.com:900123')
   assert.equal(account.tokens.accessToken, 'access-secret')
   assert.equal(account.tokens.refreshToken, 'refresh-secret')
   assert.equal(account.meta.mcpUrl, `${EU}/mcp`)
@@ -156,7 +157,7 @@ test('an email address as account id is stored as a fingerprint, and no id is an
     return coros.finishAuth({ code: 'c', redirectUri: REDIRECT, secret })
   }
   const { providerUserId } = await finish({ iss: US, aud: 'client-1', sub: 'runner@example.org' })
-  assert.match(providerUserId, /^[0-9a-f]{32}$/)
+  assert.match(providerUserId, /^mcpus\.coros\.com:[0-9a-f]{32}$/)
   await assert.rejects(finish(null), { code: 'denied' })
   await assert.rejects(finish({ iss: 'https://evil.example', aud: 'client-1', sub: '1' }), { code: 'denied' })
 })
@@ -428,4 +429,101 @@ test('a server without initialize still works', async () => {
       : null),
   })
   assert.equal((await sync(server)).runs.length, 1)
+})
+
+test('without a local time in the file the usual offset of the runner is used', async () => {
+  const server = corosServer({ activities: [{ id: 'run-1', type: 100, start: daysAgo(1), fit: { offsetMin: null } }] })
+  assert.equal((await sync(server)).runs[0].utcOffsetMin, 300)
+  assert.equal((await sync(server, { utcOffsetMin: 330 })).runs[0].utcOffsetMin, 330)
+})
+
+test('every date from the day before the start is asked for', () => {
+  const minute = 60_000
+  for (const back of [6 * 86_400_000 - minute, 6 * 86_400_000, 13 * 86_400_000 - minute, 3 * 86_400_000]) {
+    const windows = weekWindows(new Date(NOW - back).toISOString(), NOW_ISO)
+    const wanted = new Date(NOW - back - 86_400_000).toISOString().slice(0, 10).replaceAll('-', '')
+    assert.equal(windows.at(-1).args.startDate, wanted)
+    for (const { args } of windows.slice(1)) assert.ok(args.startDate <= args.endDate)
+  }
+})
+
+test('activities without a file never block the runs behind them', async () => {
+  const activities = [1, 2, 3, 4, 5].map((n) => ({ id: `run-${n}`, type: 100, start: daysAgo(n) }))
+  const refuse = (ids) => corosServer({
+    activities,
+    tools: {
+      queryActivityFitFileDownloadUrls: ({ labelId }) => (ids.includes(labelId)
+        ? text('No file for this activity', { isError: true })
+        : text(`https://files.coros-cdn.com/${labelId}.fit`)),
+    },
+  })
+  const some = await sync(refuse(['run-1', 'run-2', 'run-3']))
+  assert.deepEqual(some.runs.map((run) => run.providerRunId), ['run-4', 'run-5'])
+  assert.equal(some.partial, false)
+  // When every file is refused the tool itself may have changed, so nothing is marked as done.
+  assert.deepEqual(await sync(refuse(activities.map((a) => a.id))), { runs: [], partial: true })
+})
+
+test('a busy or misdirected file host costs one run, not the sync', async () => {
+  const server = (answer) => corosServer({
+    activities: [{ id: 'good-1', type: 100, start: daysAgo(1) }, { id: 'bad-1', type: 100, start: daysAgo(2) }, { id: 'good-2', type: 100, start: daysAgo(3) }],
+    onRequest: (call) => (call.path === '/bad-1.fit' ? answer() : null),
+  })
+  const lost = await sync(server(() => new Response(null, { status: 302, headers: { Location: 'https://' } })))
+  assert.deepEqual(lost.runs.map((run) => run.providerRunId), ['good-1', 'good-2'])
+  const busy = await sync(server(() => new Response('', { status: 429 })))
+  assert.equal(busy.partial, true, 'the run is asked for again next time')
+})
+
+test('sleep has no missing night when it is already tomorrow for the runner', async () => {
+  const server = corosServer()
+  await provider(server).fetchSleep({ tokens: TOKENS, meta: META, sinceIso: SINCE_ISO, nowIso: '2026-12-29T20:00:00.000Z' })
+  assert.deepEqual(server.toolCalls[0].args, { days: 8 })
+  assert.equal(server.toolCalls[1].args.endDate, '20261222')
+})
+
+test('an unreadable redirect from COROS is a passing fault, not a reason to connect again', async () => {
+  const broken = corosServer({ onRequest: (call) => (call.path === '/mcp' ? new Response(null, { status: 307, headers: { Location: 'https://' } }) : null) })
+  await assert.rejects(sync(broken), { name: 'ProviderError', code: 'temporary' })
+})
+
+test('the same subject from two regional sign-in servers is two different accounts', async () => {
+  const connect = async (redirectTo, sub) => {
+    const server = corosServer({
+      redirectTo,
+      onRequest: (call) => (call.path === '/oauth2/token'
+        ? json({ access_token: 'access-secret', expires_in: 60, id_token: idToken({ iss: `https://${call.host}`, aud: 'client-1', sub }) })
+        : null),
+    })
+    const coros = provider(server)
+    const { secret } = await coros.startAuth({ redirectUri: REDIRECT, state: 's', store: memoryStore() })
+    return (await coros.finishAuth({ code: 'c', redirectUri: REDIRECT, secret })).providerUserId
+  }
+  assert.equal(await connect(US, '900123'), 'mcpus.coros.com:900123')
+  assert.equal(await connect(EU, '900123'), 'mcpeu.coros.com:900123')
+  assert.equal(await connect(EU, '900123'), await connect(EU, '900123'), 'signing in again finds the same account')
+  assert.notEqual(await connect(US, 'runner@example.org'), await connect(EU, 'runner@example.org'))
+})
+
+test('an id token from another server or for another app is refused, even when user info would answer', async () => {
+  let asked = 0
+  const finish = async (claims) => {
+    const server = corosServer({
+      onRequest: (call) => {
+        if (call.path === '/oauth2/token') return json({ access_token: 'access-secret', expires_in: 60, ...(claims && { id_token: idToken(claims) }) })
+        if (call.path === '/userinfo') return (asked += 1) && json({ sub: '900123' })
+        return null
+      },
+    })
+    const coros = provider(server)
+    const { secret } = await coros.startAuth({ redirectUri: REDIRECT, state: 's', store: memoryStore() })
+    const session = { ...JSON.parse(secret), userinfoEndpoint: `${US}/userinfo` }
+    return coros.finishAuth({ code: 'c', redirectUri: REDIRECT, secret: JSON.stringify(session) })
+  }
+  for (const claims of [
+    { iss: EU, aud: 'client-1', sub: '1' }, { iss: US, aud: 'client-2', sub: '1' }, { iss: US, aud: ['client-1', 'client-2'], azp: 'client-2', sub: '1' },
+  ]) await assert.rejects(finish(claims), { code: 'denied' })
+  assert.equal(asked, 0)
+  assert.equal((await finish(null)).providerUserId, 'mcpus.coros.com:900123')
+  assert.equal((await finish({ iss: US, aud: ['client-1', 'client-2'], azp: 'client-1', sub: '7' })).providerUserId, 'mcpus.coros.com:7')
 })

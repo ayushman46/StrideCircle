@@ -39,8 +39,8 @@ export function isoDurationSec(text) {
 }
 
 /** start_time is the runner's local time without an offset. The offset is in minutes. */
-function startOf(exercise) {
-  const offset = toNumber(exercise.start_time_utc_offset) ?? 0
+function startOf(exercise, fallbackOffsetMin) {
+  const offset = toNumber(exercise.start_time_utc_offset) ?? fallbackOffsetMin ?? 0
   const local = Date.parse(`${String(exercise.start_time).replace(/Z$/, '')}Z`)
   return Number.isFinite(local) ? { startAt: new Date(local - offset * 60_000).toISOString(), utcOffsetMin: offset } : null
 }
@@ -68,7 +68,8 @@ function trackFromSamples(samples) {
   return usableTrack(cleanPoints(distance.values.map((d, i) => {
     const t = i * distance.rate
     return { t, d, alt: at(altitude, t), hr: at(heartRate, t) }
-  })), null)
+    // The samples are the watch's own clock. Time spent standing is on it, so none of it may be hidden.
+  })), [])
 }
 
 /** Polar samples have no clock of their own, so they cannot show whether the watch was paused. */
@@ -94,25 +95,31 @@ export function createPolar({ http, env, now }) {
     maxBytes: options.maxBytes,
   })
 
-  /** FIT first because it can hold timer events, then TCX. Null when neither is available. */
+  /**
+   * FIT first because it can hold timer events, then TCX. `parsed` is null when neither is available, and
+   * `later` is true when that is only because Polar was not answering.
+   */
   async function readFile(exercise, tokens) {
     const id = encodeURIComponent(exercise.id)
     const kinds = [
       ['fit', (bytes) => parseFit(gunzipIfNeeded(bytes))],
       ['tcx', (bytes) => parseTcx(gunzipIfNeeded(bytes).toString('utf8'))],
     ]
+    let later = false
     for (const [kind, parse] of kinds) {
       try {
         const result = await read(`/exercises/${id}/${kind}`, tokens, { maxBytes: MAX_FILE_BYTES, headers: { Accept: '*/*' } })
         if (result.status === 401 || result.status === 429) throw failFor(result, BRAND)
+        if (result.status >= 500) later = true
         if (!isOk(result)) continue
         const parsed = parse(result.body)
-        if (parsed.track) return parsed
+        if (parsed.track) return { parsed, later: false }
       } catch (error) {
         if (error.code === 'reconnect' || error.code === 'rate_limited') throw error
+        if (error.code === 'temporary') later = true
       }
     }
-    return null
+    return { parsed: null, later }
   }
 
   return {
@@ -143,7 +150,7 @@ export function createPolar({ http, env, now }) {
         },
         body: formBody({ grant_type: 'authorization_code', code, redirect_uri: redirectUri }),
       })
-      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor)
+      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor, { ownSecret: true })
       const json = parseJson(result, BRAND)
       if (!json.x_user_id) throw new ProviderError('temporary', 'Polar did not say which account this is')
       const providerUserId = String(json.x_user_id)
@@ -169,7 +176,7 @@ export function createPolar({ http, env, now }) {
       return null
     },
 
-    async fetchRuns({ tokens, sinceIso, nowIso, knownIds = [], deadlineAt }) {
+    async fetchRuns({ tokens, sinceIso, nowIso, knownIds = [], deadlineAt, utcOffsetMin = null }) {
       const known = new Set(knownIds)
       const budget = timeBudget(now, deadlineAt)
       const result = await budget.guard(
@@ -178,10 +185,13 @@ export function createPolar({ http, env, now }) {
       if (result.status === 204) return { runs: [], partial: false }
       if (!isOk(result)) throw failFor(result, BRAND)
       const listed = parseJson(result, BRAND)
+      const since = new Date(sinceIso).toISOString()
+      // A watch that was offline for days uploads old runs. Those count by when they reached Polar.
+      const isNew = (exercise, start) => start.startAt >= since || Date.parse(exercise.upload_time) >= Date.parse(since)
       const exercises = (Array.isArray(listed) ? listed : [])
-        .map((exercise) => ({ exercise, sport: exercise?.id ? polarSport(exercise) : null, start: startOf(exercise ?? {}) }))
+        .map((exercise) => ({ exercise, sport: exercise?.id ? polarSport(exercise) : null, start: startOf(exercise ?? {}, utcOffsetMin) }))
         .filter(({ exercise, sport, start }) => sport && start && !known.has(String(exercise.id)) &&
-          start.startAt >= new Date(sinceIso).toISOString() && start.startAt <= new Date(nowIso).toISOString())
+          isNew(exercise, start) && start.startAt <= new Date(nowIso).toISOString())
         .sort((a, b) => b.start.startAt.localeCompare(a.start.startAt))
 
       const runs = []
@@ -196,10 +206,13 @@ export function createPolar({ http, env, now }) {
           maxHr: toNumber(exercise.heart_rate?.maximum),
         }
         try {
-          const parsed = await budget.guard(readFile(exercise, tokens))
+          const { parsed, later } = await budget.guard(readFile(exercise, tokens))
           const run = parsed
             ? toRun({ ...common, parsed })
-            : withoutPauses(toRun({ ...common, parsed: { track: trackFromSamples(exercise.samples), summary } }))
+            // 'splits' leaves room for the file, which knows about pauses, to replace this copy later.
+            : withoutPauses(toRun({
+              ...common, parsed: { track: trackFromSamples(exercise.samples), summary }, detail: later ? 'splits' : 'samples',
+            }))
           if (run) runs.push(run)
         } catch (error) {
           if (error.code === 'reconnect') throw error

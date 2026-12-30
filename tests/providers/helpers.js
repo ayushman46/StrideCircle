@@ -12,16 +12,19 @@ export const SUB = { treadmill: 1, trail: 3 }
 
 /**
  * Builds a FIT file: steady running, one record a second. `pauses` are [startSec, endSec] on the wall
- * clock, with no records and no movement inside. `events: false` leaves the pause events out.
+ * clock, with no records and no movement inside. `events: false` leaves the pause events out, `timer: false`
+ * leaves out every timer event. `still` is [startSec, endSec] of standing while the watch records on.
+ * `hrApart` writes heart rate in a record of its own, before the rest of that second.
  */
 export function makeFit({
   start = '2026-12-20T06:00:00Z', seconds = 1500, speed = 3, pauses = [], sport = SPORT.running, subSport = 0,
   offsetMin = 330, events = true, lat = 12.9716, lon = 77.5946, hr = 150, distance = true, sessionTotals = true,
+  timer = true, still = null, hrApart = false,
 } = {}) {
   const t0 = FitEncoder.toFitTimestamp(new Date(start))
   const encoder = new FitEncoder()
   const semicircles = (degrees) => Math.round((degrees * 2 ** 31) / 180)
-  const event = (sec, type) => encoder.writeMessage(21, [u32(253, t0 + sec), enumeration(0, 0), enumeration(1, type)], 1)
+  const event = (sec, type) => timer && encoder.writeMessage(21, [u32(253, t0 + sec), enumeration(0, 0), enumeration(1, type)], 1)
   encoder.writeMessage(0, [enumeration(0, 4), u32(4, t0)], 0)
   event(0, 0)
   if (events) {
@@ -33,7 +36,8 @@ export function makeFit({
   let metres = 0
   for (let sec = 0; sec <= seconds; sec += 1) {
     if (pauses.some(([from, to]) => sec > from && sec < to)) continue
-    if (sec > 0 && !pauses.some(([, to]) => sec === to)) metres += speed
+    if (sec > 0 && !pauses.some(([, to]) => sec === to) && !(still && sec > still[0] && sec <= still[1])) metres += speed
+    if (hrApart) encoder.writeMessage(20, [u32(253, t0 + sec), { number: 3, size: 1, baseType: B.Uint8, value: hr }], 5)
     const fields = [
       u32(253, t0 + sec),
       { number: 0, size: 4, baseType: B.Sint32, value: semicircles(lat) },

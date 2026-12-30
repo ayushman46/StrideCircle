@@ -1,5 +1,6 @@
 import { ProviderError } from './errors.js'
 import { failFor, isOk, readLimited } from './http.js'
+import { resolveUrl } from './util.js'
 
 /** The only COROS tools this app may call. mcp.tools also covers writes, so this list is the guard. */
 export const ALLOWED_TOOLS = Object.freeze([
@@ -110,7 +111,8 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
       })
       if (result.status !== 307 && result.status !== 308) return result
       const location = result.headers.get('location')
-      const target = location ? new URL(location, currentUrl).toString() : ''
+      const target = location ? resolveUrl(location, currentUrl) : ''
+      if (target === null) throw new ProviderError('temporary', 'COROS sent us to an address we could not read')
       // Checked before anything is sent: the token only ever goes to coros.com over https.
       if (!isCorosUrl(target)) throw new ProviderError('denied', 'COROS sent us to an address we do not trust')
       currentUrl = target

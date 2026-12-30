@@ -130,3 +130,14 @@ test('slow, huge and unreachable brands end as a temporary error', async () => {
   const down = createHttp({ fetchImpl: async () => { throw new TypeError('connect ECONNREFUSED token=abc') } })
   await assert.rejects(down.request('https://example.org/'), (error) => error.code === 'temporary' && !/abc/.test(error.message))
 })
+
+test('clocks that round differently do not add up to a pause', () => {
+  const samples = Array.from({ length: 1201 }, (_, i) => {
+    const hidden = i > 600 ? 60 : 0
+    return { clockDurationInSeconds: i + hidden, timerDurationInSeconds: i - (i % 2), totalDistanceInMeters: i * 3 }
+  })
+  const summary = { activityType: 'RUNNING', startTimeInSeconds: 1_790_000_000, distanceInMeters: 3600, durationInSeconds: 1200 }
+  const { runs: [{ run }] } = createProviders({ env: {} }).getProvider('garmin')
+    .parseWebhook({ activityDetails: [{ userId: 'u1', activityId: 5, summary, samples }] })
+  assert.ok(run.pausedSec >= 60 && run.pausedSec <= 62, `paused ${run.pausedSec}`)
+})

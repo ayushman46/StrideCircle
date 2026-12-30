@@ -40,11 +40,37 @@ export function readTokens(json, nowMs, brand, previous = {}) {
 export const expiresWithin = (tokens, nowMs, marginMs) =>
   Boolean(tokens.expiresAt) && Date.parse(tokens.expiresAt) - nowMs <= marginMs
 
-/** Fails on 400/401 as "connect again": that is how OAuth servers report a dead refresh token. */
-export function refreshFailure(result, brand, failFor) {
+/** OAuth error codes that blame this app's own keys. */
+const OUR_FAULT = new Set(['invalid_client', 'unauthorized_client'])
+
+function oauthError(result) {
+  try {
+    return JSON.parse(result.body.toString('utf8')).error
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Fails on 400/401 as "connect again": that is how OAuth servers report a dead refresh token.
+ * With `ownSecret`, a rejected client secret is our mistake. Runners must not lose their link over it.
+ */
+export function refreshFailure(result, brand, failFor, { ownSecret = false } = {}) {
+  if (ownSecret && OUR_FAULT.has(oauthError(result))) {
+    return new ProviderError('temporary', `${brand} did not accept this app's own keys`)
+  }
   return result.status === 400 || result.status === 401
     ? new ProviderError('reconnect', `${brand} needs you to connect again`)
     : failFor(result, brand)
+}
+
+/** A redirect target as a full address, or null when it is not one. */
+export function resolveUrl(location, base) {
+  try {
+    return new URL(location, base).toString()
+  } catch {
+    return null
+  }
 }
 
 /** Hosts that must never be fetched from a link someone else supplied. */

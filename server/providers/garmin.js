@@ -47,11 +47,14 @@ function trackFrom(samples, startSec) {
     .sort((a, b) => a.t - b.t)
   let pauses = rows.length && rows.every((row) => row.timer !== null) ? [] : null
   if (pauses) {
-    let before = { t: 0, timer: 0 }
+    // Only a new largest gap between the clocks is a pause. Both are whole seconds, so rounding can
+    // make the gap flicker by one second, and those flickers must not add up.
+    let hidden = 0
     for (const row of rows) {
-      const paused = (row.t - before.t) - (row.timer - before.timer)
-      if (paused >= 1) pauses.push({ startSec: row.t - paused, endSec: row.t })
-      before = row
+      const paused = row.t - row.timer - hidden
+      if (paused < 1) continue
+      pauses.push({ startSec: row.t - paused, endSec: row.t })
+      hidden += paused
     }
     // Pauses only make sense while both clocks move forward.
     if (rows.some((row) => row.timer > row.t + 1)) pauses = null
@@ -176,7 +179,7 @@ export function createGarmin({ http, env, now }) {
 
     async finishAuth({ code, redirectUri, secret }) {
       const result = await token({ grant_type: 'authorization_code', code, code_verifier: secret, redirect_uri: redirectUri })
-      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor)
+      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor, { ownSecret: true })
       const tokens = readTokens(parseJson(result, BRAND), now(), BRAND)
       const user = await http.request(`${API}/id`, { headers: auth(tokens), retry: true })
       if (!isOk(user)) throw failFor(user, BRAND)
@@ -189,7 +192,7 @@ export function createGarmin({ http, env, now }) {
       if (!expiresWithin(tokens, now(), 10 * 60_000)) return null
       if (!tokens.refreshToken) throw new ProviderError('reconnect', 'Garmin needs you to connect again')
       const result = await token({ grant_type: 'refresh_token', refresh_token: tokens.refreshToken })
-      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor)
+      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor, { ownSecret: true })
       return readTokens(parseJson(result, BRAND), now(), BRAND, tokens)
     },
 

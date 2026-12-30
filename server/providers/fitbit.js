@@ -165,7 +165,7 @@ export function createFitbit({ http, env, now }) {
     }
   }
 
-  async function buildRun({ id, exercise, sport }, tokens) {
+  async function buildRun({ id, exercise, sport }, tokens, fallbackOffsetMin) {
     const startMs = ms(exercise.interval.startTime)
     const endMs = ms(exercise.interval.endTime)
     if (startMs === null || endMs === null || endMs <= startMs) return null
@@ -185,7 +185,7 @@ export function createFitbit({ http, env, now }) {
       avgHr: toNumber(metrics.averageHeartRateBeatsPerMinute),
       maxHr: null,
     }
-    const common = { provider: 'fitbit', providerRunId: id, known }
+    const common = { provider: 'fitbit', providerRunId: id, known, fallbackOffsetMin }
 
     if (hasScope(tokens, LOCATION)) {
       const parsed = await readTcx(id, tokens)
@@ -249,7 +249,7 @@ export function createFitbit({ http, env, now }) {
 
     async finishAuth({ code, redirectUri, secret }) {
       const result = await token({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: secret })
-      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor)
+      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor, { ownSecret: true })
       const tokens = readTokens(parseJson(result, BRAND), now(), BRAND)
       if (!hasScope(tokens, ACTIVITY)) {
         throw new ProviderError('denied', 'We need permission to read your activities. Connect again and leave that box ticked')
@@ -270,11 +270,11 @@ export function createFitbit({ http, env, now }) {
       if (!expiresWithin(tokens, now(), 5 * 60_000)) return null
       if (!tokens.refreshToken) throw new ProviderError('reconnect', 'Fitbit needs you to connect again')
       const result = await token({ grant_type: 'refresh_token', refresh_token: tokens.refreshToken })
-      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor)
+      if (!isOk(result)) throw refreshFailure(result, BRAND, failFor, { ownSecret: true })
       return readTokens(parseJson(result, BRAND), now(), BRAND, tokens)
     },
 
-    async fetchRuns({ tokens, sinceIso, nowIso, knownIds = [], deadlineAt }) {
+    async fetchRuns({ tokens, sinceIso, nowIso, knownIds = [], deadlineAt, utcOffsetMin = null }) {
       const known = new Set(knownIds)
       const budget = timeBudget(now, deadlineAt)
       const sinceMs = Date.parse(sinceIso)
@@ -300,7 +300,7 @@ export function createFitbit({ http, env, now }) {
       for (const item of found) {
         if (budget.spent()) return { runs, partial: true }
         try {
-          const run = await budget.guard(buildRun(item, tokens))
+          const run = await budget.guard(buildRun(item, tokens, utcOffsetMin))
           if (run) runs.push(run)
         } catch (error) {
           if (error.code === 'reconnect') throw error

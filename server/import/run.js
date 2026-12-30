@@ -6,17 +6,31 @@ const NAMES = { run: 'Run', trail: 'Trail run', treadmill: 'Treadmill run' }
 
 const whole = (value) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null)
 
-/** Rough hour from longitude, used only when neither the brand nor the file gives the local time. */
-export function guessOffsetMin(startLon) {
-  return typeof startLon === 'number' ? Math.round(startLon / 15) * 60 : 0
+const DAY_MIN = 24 * 60
+const MAX_OFFSET_MIN = 14 * 60
+
+/**
+ * Used only when neither the brand nor the file gives the local time. Longitude gives a rough hour, which
+ * is wrong for places such as India (+5:30). `fallbackMin` is the runner's usual offset: it wins when it is
+ * less than 90 minutes from the rough hour, and loses when the run was clearly somewhere else.
+ */
+export function guessOffsetMin(startLon, fallbackMin = null) {
+  const usual = Number.isInteger(fallbackMin) && Math.abs(fallbackMin) <= MAX_OFFSET_MIN ? fallbackMin : null
+  if (typeof startLon !== 'number') return usual ?? 0
+  const rough = Math.round(startLon / 15) * 60 + 0 // + 0 turns -0 into 0
+  if (usual === null) return rough
+  // Measured around the clock: near the date line +13:00 and -12:00 are neighbours.
+  const apart = Math.abs(usual - rough) % DAY_MIN
+  return Math.min(apart, DAY_MIN - apart) < 90 ? usual : rough
 }
 
 /**
  * Builds the contract Run from a parsed file. `known` holds values the brand states directly
  * (startAt, utcOffsetMin, sport), which win over the file. Returns null when it is not a run
- * or has no distance. `detail` is 'samples', 'splits' or 'summary'.
+ * or has no distance. `detail` is 'samples', 'splits' or 'summary'. `fallbackOffsetMin` is the runner's
+ * usual UTC offset, see guessOffsetMin.
  */
-export function toRun({ provider, providerRunId, parsed, known = {}, detail = 'samples' }) {
+export function toRun({ provider, providerRunId, parsed, known = {}, detail = 'samples', fallbackOffsetMin = null }) {
   const sport = known.sport ?? parsed.sport
   if (!sport || !NAMES[sport]) return null
   const { summary } = parsed
@@ -24,7 +38,7 @@ export function toRun({ provider, providerRunId, parsed, known = {}, detail = 's
     provider,
     providerRunId: String(providerRunId),
     startAt: known.startAt ?? parsed.startAt,
-    utcOffsetMin: known.utcOffsetMin ?? parsed.utcOffsetMin ?? guessOffsetMin(summary.startLon),
+    utcOffsetMin: known.utcOffsetMin ?? parsed.utcOffsetMin ?? guessOffsetMin(summary.startLon, fallbackOffsetMin),
     name: NAMES[sport],
     sport,
     startLat: summary.startLat ?? null,

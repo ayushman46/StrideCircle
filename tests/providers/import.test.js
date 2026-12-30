@@ -126,3 +126,33 @@ test('a TCX that restarts its distance every lap is joined up', () => {
   const text = `<TrainingCenterDatabase><Activities><Activity Sport="Running"><Id>2026-12-20T06:00:00Z</Id>${lap(0, '2026-12-20T06:00:00Z')}${lap(401, '2026-12-20T06:06:41Z')}</Activity></Activities></TrainingCenterDatabase>`
   assert.equal(run(parseTcx(text)).distanceM, 2400)
 })
+
+test('the usual offset of the runner beats the rough hour nearby, and loses far away', () => {
+  const offset = (fit, fallbackOffsetMin, extra = {}) => run(parseFit(makeFit({ offsetMin: null, seconds: 60, ...fit })), { fallbackOffsetMin, ...extra }).utcOffsetMin
+  assert.equal(offset({}, 330), 330)
+  assert.equal(offset({ lon: 88.4 }, 330), 330, 'Kolkata, where the rough hour is +6:00')
+  assert.equal(offset({ lon: 100.5 }, 330), 420, 'on holiday in Bangkok')
+  assert.equal(offset({ lon: -0.1 }, 330), 0, 'on holiday in London')
+  assert.equal(offset({ lon: -175.2 }, 780), 780, 'Tonga: the other side of the date line')
+  assert.equal(offset({ lat: 0, lon: 0 }, 330), 330, 'a treadmill has no position')
+  for (const bad of [null, undefined, NaN, 5000, '330']) assert.equal(offset({}, bad), 300)
+  assert.equal(offset({}, 330, { known: { utcOffsetMin: 345 } }), 345)
+  assert.equal(run(parseFit(makeFit({ offsetMin: 60 })), { fallbackOffsetMin: 330 }).utcOffsetMin, 60, 'the file knows best')
+})
+
+test('a second spread over two FIT records keeps its distance', () => {
+  const result = run(parseFit(makeFit({ hrApart: true })))
+  assert.equal(result.detail, 'samples')
+  assert.equal(result.distanceM, 4500)
+  assert.equal(result.avgHr, 150)
+})
+
+test('standing still while the watch runs on is not called a pause', () => {
+  const result = run(parseFit(makeFit({ timer: false, still: [600, 660] })))
+  assert.equal(result.timerSec, 1500, 'the watch shows 25:00')
+  assert.equal(result.pausedSec, 0)
+  // The same file with a hole in the recording is still searched for pauses.
+  const hole = parseFit(makeFit({ timer: false, pauses: [[600, 660]] }))
+  assert.equal(hole.track.pauses, null)
+  assert.equal(run(hole).pausedSec, 60)
+})

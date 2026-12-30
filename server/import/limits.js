@@ -51,16 +51,22 @@ export function cleanPoints(raw) {
   let lastT = -Infinity
   for (const point of raw) {
     const t = finite(point.t)
-    if (t === null || t < 0 || t <= lastT) continue
+    if (t === null || t < 0 || t < lastT) continue
+    const distance = finite(point.d)
+    const d = distance !== null && distance >= 0 ? distance : null
+    const alt = finite(point.alt)
+    const heart = positive(point.hr)
+    const hr = heart !== null && heart < 260 ? heart : null
+    if (t === lastT) {
+      // Some files spread one second over two records, such as heart rate in one and distance in the other.
+      const last = points.at(-1)
+      last.d ??= d
+      last.alt ??= alt
+      last.hr ??= hr
+      continue
+    }
     lastT = t
-    const d = finite(point.d)
-    const hr = positive(point.hr)
-    points.push({
-      t,
-      d: d !== null && d >= 0 ? d : null,
-      alt: finite(point.alt),
-      hr: hr !== null && hr < 260 ? hr : null,
-    })
+    points.push({ t, d, alt, hr })
     if (points.length > MAX_POINTS) throw new ImportError('File has too many points')
   }
   return points

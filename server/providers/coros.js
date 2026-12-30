@@ -8,7 +8,7 @@ import { FORM_HEADERS, failFor, formBody, isOk, parseJson } from './http.js'
 import { createMcpClient, isCorosUrl } from './mcp.js'
 import {
   DAY_MS, buildUrl, createPkce, emptyWebhook, expiresWithin, isPublicHttpsUrl, readTokens, refreshFailure,
-  timeBudget,
+  resolveUrl, timeBudget,
 } from './util.js'
 
 const MCP_URL = 'https://mcp.coros.com/mcp'
@@ -33,8 +33,9 @@ export function weekWindows(sinceIso, nowIso) {
   const windows = []
   let end = Date.parse(nowIso)
   let first = true
-  while (end >= since || first) {
-    const start = Math.max(end - 6 * DAY_MS, since)
+  // Compared as dates, because that is all COROS is asked for. Comparing times could skip the oldest date.
+  while (first || day(end) >= day(since)) {
+    const start = Math.max(end - 6 * DAY_MS, Math.min(since, end))
     windows.push({ startMs: start, endMs: end, args: first ? { startDate: day(start) } : { startDate: day(start), endDate: day(end) } })
     end = start - DAY_MS
     first = false
@@ -102,14 +103,19 @@ export function createCoros({ http, now }) {
     try {
       const claims = JSON.parse(Buffer.from(String(idToken).split('.')[1], 'base64url').toString('utf8'))
       const audience = [claims.aud].flat()
-      return claims.iss === issuer && audience.includes(clientId) ? claims : null
+      const forUs = audience.includes(clientId) && (audience.length === 1 || claims.azp === clientId)
+      return claims.iss === issuer && forUs ? claims : null
     } catch {
       return null
     }
   }
 
+  /** `<issuer host>:<subject>`. A subject is only unique at the server that issued it, and COROS runs one per region. */
   async function findUserId(json, tokens, session) {
-    let subject = readClaims(json.id_token, session)?.sub
+    const claims = json.id_token ? readClaims(json.id_token, session) : null
+    // A token made by another server or for another app is a refusal, not a reason to ask elsewhere.
+    if (json.id_token && !claims) throw new ProviderError('denied', 'COROS sign-in details do not match')
+    let subject = claims?.sub
     if (!subject && session.userinfoEndpoint) {
       const result = await http.request(trusted(session.userinfoEndpoint), {
         headers: { Authorization: `Bearer ${tokens.accessToken}`, Accept: 'application/json' }, retry: true,
@@ -120,7 +126,10 @@ export function createCoros({ http, now }) {
     if (!subject) throw new ProviderError('denied', 'COROS did not say which account this is')
     subject = String(subject)
     // The subject could be an email address. Keep a fingerprint instead of the address.
-    return subject.includes('@') ? createHash('sha256').update(`coros:${subject.toLowerCase()}`).digest('hex').slice(0, 32) : subject
+    const id = subject.includes('@')
+      ? createHash('sha256').update(`coros:${subject.toLowerCase()}`).digest('hex').slice(0, 32)
+      : subject
+    return `${new URL(trusted(session.issuer)).host}:${id}`
   }
 
   async function downloadFit(link) {
@@ -130,10 +139,11 @@ export function createCoros({ http, now }) {
       // No Authorization header: the link itself is the permission.
       const result = await http.request(url, { headers: { Accept: '*/*' }, retry: true, maxBytes: MAX_FILE_BYTES })
       if (isOk(result)) return result.body
-      if (result.status >= 500) throw failFor(result, BRAND)
+      // Busy is not the same as missing: the run must be asked for again.
+      if (result.status >= 500 || result.status === 429) throw failFor(result, BRAND)
       const location = result.headers.get('location')
       if (result.status < 300 || result.status >= 400 || !location) return null
-      url = new URL(location, url).toString()
+      url = resolveUrl(location, url)
     }
     return null
   }
@@ -255,7 +265,7 @@ export function createCoros({ http, now }) {
       return readTokens(parseJson(result, BRAND), now(), BRAND, tokens)
     },
 
-    async fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds = [], deadlineAt }) {
+    async fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds = [], deadlineAt, utcOffsetMin = null }) {
       const client = connect({ tokens, meta })
       const known = new Set(knownIds)
       const budget = timeBudget(now, deadlineAt)
@@ -267,6 +277,8 @@ export function createCoros({ http, now }) {
       const otherTypes = new Set()
       let partial = false
       let failures = 0
+      let refused = 0
+      let filesRead = 0
 
       try {
         for (const window of weekWindows(sinceIso, nowIso)) {
@@ -289,17 +301,23 @@ export function createCoros({ http, now }) {
               file = await budget.guard(getFit(client, activity, quota))
               failures = 0
             } catch (error) {
-              failures += 1
-              // One activity without a file must not block every run behind it.
-              if (error.code !== 'temporary' || error.outOfTime || failures >= 3) throw error
-              partial ||= !error.refusedByTool
+              if (error.code !== 'temporary' || error.outOfTime) throw error
+              // COROS answered that this activity has no file. However many of those there are,
+              // they must not block the runs behind them.
+              if (error.refusedByTool) refused += 1
+              else {
+                failures += 1
+                if (failures >= 3) throw error
+                partial = true
+              }
             }
             if (!file) continue
+            filesRead += 1
             let run
             try {
               const parsed = parseFit(gunzipIfNeeded(file))
               ;(parsed.sport ? runTypes : otherTypes).add(sportType)
-              run = toRun({ provider: 'coros', providerRunId: labelId, parsed })
+              run = toRun({ provider: 'coros', providerRunId: labelId, parsed, fallbackOffsetMin: utcOffsetMin })
             } catch {
               continue // one broken file must not stop the rest
             }
@@ -311,7 +329,8 @@ export function createCoros({ http, now }) {
         if (!runs.length || error.code === 'reconnect' || error.code === 'denied') throw error
         return { runs, partial: true }
       }
-      return { runs, partial }
+      // Nothing but refusals looks like a changed tool, so this period is asked for again next time.
+      return { runs, partial: partial || (refused >= 3 && filesRead === 0) }
     },
 
     async fetchSleep({ tokens, meta, sinceIso, nowIso, deadlineAt }) {
@@ -319,12 +338,15 @@ export function createCoros({ http, now }) {
       // Sleep is a bonus: it gets a few seconds, newest nights first.
       const budget = timeBudget(now, Math.min(deadlineAt ?? Infinity, now() + SLEEP_BUDGET_MS))
       const nights = new Map()
+      // From 10:00 UTC on it can already be tomorrow where the runner is, up to 14 hours ahead. `days`
+      // then has to reach one day further back to meet the next window.
+      const recentDays = Date.parse(nowIso) % DAY_MS > 10 * 3_600_000 ? 8 : 7
       for (const { args } of weekWindows(sinceIso, nowIso)) {
         if (budget.spent()) break
         // Unlike activities, a lone startDate means that single day here. `days` counts back
         // from today in the runner's own time zone.
         try {
-          const reply = await budget.guard(client.callTool('querySleepOverview', args.endDate ? args : { days: 7 }))
+          const reply = await budget.guard(client.callTool('querySleepOverview', args.endDate ? args : { days: recentDays }))
           for (const night of readSleep(reply)) nights.set(night.date, night)
         } catch (error) {
           if (!nights.size) throw error

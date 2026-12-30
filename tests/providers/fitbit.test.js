@@ -185,3 +185,11 @@ test('disconnecting revokes at Google', async () => {
   assert.equal(calls[0].url, 'https://oauth2.googleapis.com/revoke')
   assert.deepEqual(calls[0].form(), { token: 'google-refresh' })
 })
+
+test('a rejected client secret is our problem and does not cut the link', async () => {
+  const old = { ...tokens(), expiresAt: new Date(NOW + 60_000).toISOString() }
+  const refresh = (error, status) => make(() => json({ error }, status)).fitbit.refresh({ tokens: old, meta: {} })
+  await assert.rejects(refresh('invalid_client', 401), { code: 'temporary' })
+  await assert.rejects(refresh('unauthorized_client', 400), { code: 'temporary' })
+  await assert.rejects(refresh('invalid_grant', 400), { code: 'reconnect' })
+})
