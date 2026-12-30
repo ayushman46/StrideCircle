@@ -1,29 +1,48 @@
+import { lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
-import Navbar from './components/Navbar'
-import Landing from './pages/Landing'
-import Login from './pages/Login'
-import Dashboard from './pages/Dashboard'
-import GroupPage from './pages/GroupPage'
-import ComparePage from './pages/ComparePage'
-import ProfilePage from './pages/ProfilePage'
+import RequireRunner from './components/RequireRunner.jsx'
+import Shell from './components/Shell.jsx'
 
-function App() {
-  return (
-    <div className="app-shell">
-      <Navbar />
-      <main id="main">
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/groups/:groupId" element={<GroupPage />} />
-          <Route path="/compare/:groupId" element={<ComparePage />} />
-          <Route path="/compare" element={<ComparePage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-        </Routes>
-      </main>
-    </div>
-  )
-}
+const Landing = lazy(() => import('./pages/Landing.jsx'))
+const Connect = lazy(() => import('./pages/Connect.jsx'))
+const Welcome = lazy(() => import('./pages/Welcome.jsx'))
+const Today = lazy(() => import('./pages/Today.jsx'))
+const Runs = lazy(() => import('./pages/Runs.jsx'))
+const Run = lazy(() => import('./pages/Run.jsx'))
+const CheckIn = lazy(() => import('./pages/CheckIn.jsx'))
+const Race = lazy(() => import('./pages/Race.jsx'))
+const Records = lazy(() => import('./pages/Records.jsx'))
+const Plan = lazy(() => import('./pages/Plan.jsx'))
+const More = lazy(() => import('./pages/More.jsx'))
+const Settings = lazy(() => import('./pages/Settings.jsx'))
+const Accuracy = lazy(() => import('./pages/Accuracy.jsx'))
+const Privacy = lazy(() => import('./pages/Privacy.jsx'))
+const Terms = lazy(() => import('./pages/Terms.jsx'))
+const NotFound = lazy(() => import('./pages/NotFound.jsx'))
+
+const App = () => (
+  <Routes>
+    <Route element={<Shell />}>
+      <Route index element={<Landing />} />
+      <Route path="connect" element={<Connect />} />
+      <Route path="accuracy" element={<Accuracy />} />
+      <Route path="privacy" element={<Privacy />} />
+      <Route path="terms" element={<Terms />} />
+      <Route element={<RequireRunner />}>
+        <Route path="welcome" element={<Welcome />} />
+        <Route path="today" element={<Today />} />
+        <Route path="runs" element={<Runs />} />
+        <Route path="runs/:id" element={<Run />} />
+        <Route path="check-in" element={<CheckIn />} />
+        <Route path="race" element={<Race />} />
+        <Route path="records" element={<Records />} />
+        <Route path="plan" element={<Plan />} />
+        <Route path="more" element={<More />} />
+        <Route path="settings" element={<Settings />} />
+      </Route>
+      <Route path="*" element={<NotFound />} />
+    </Route>
+  </Routes>
+)
 
 export default App

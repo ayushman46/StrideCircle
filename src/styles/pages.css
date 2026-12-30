@@ -1,0 +1,249 @@
+/* Landing */
+.landing > * {
+  max-width: none;
+}
+
+.landing .measure {
+  max-width: var(--column);
+}
+
+.landing h1 {
+  font-size: clamp(2.875rem, 13vw, 6.25rem);
+  line-height: 0.95;
+  max-width: 14ch;
+}
+
+.hero .actions {
+  margin-top: var(--s5);
+}
+
+.start-note {
+  margin-top: var(--s3);
+}
+
+.example-note {
+  border-top: 2px solid var(--ink);
+  margin-top: var(--s7);
+  padding-top: var(--s3);
+  font-weight: 600;
+}
+
+.example {
+  margin-top: var(--s7);
+}
+
+.example:first-of-type {
+  margin-top: var(--s5);
+}
+
+.landing .plan-input {
+  margin-top: var(--s4);
+}
+
+.split-columns {
+  display: grid;
+  gap: var(--s6);
+}
+
+@media (min-width: 50rem) {
+  .split-columns {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--s7);
+  }
+
+  .split-columns > .section {
+    margin-top: var(--s7);
+  }
+}
+
+.plain-list > li {
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Today */
+.plan-input {
+  margin-top: var(--s5);
+}
+
+.plan-result {
+  /* Three lines, the most it needs on a phone, so the page holds still while somebody types. */
+  min-height: 4.5em;
+  margin-top: var(--s3);
+  font-size: var(--size-lead);
+}
+
+.plan-words.over {
+  border-left: 6px solid var(--brick);
+  padding-left: var(--s4);
+}
+
+.sync-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--s4);
+}
+
+/* Run page */
+.clock {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+}
+
+.clock dt {
+  color: var(--muted);
+}
+
+.clock dd {
+  font-family: var(--bib);
+  font-weight: 700;
+  font-size: 2.25rem;
+  line-height: 1.1;
+}
+
+.reasons li + li {
+  margin-top: var(--s4);
+}
+
+.strength {
+  font-weight: 700;
+}
+
+/* Check-in */
+.checkin fieldset + *,
+.checkin .field + * {
+  margin-top: var(--s5);
+}
+
+.checkin legend {
+  font-weight: 600;
+  font-size: var(--size-lead);
+  margin-bottom: var(--s2);
+}
+
+.scale-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--size-small);
+  margin-top: var(--s1);
+}
+
+.checkin-save {
+  position: sticky;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  padding: var(--s3) 0;
+  background: var(--ground);
+  /* Hides the hairline some browsers draw around a pinned layer. */
+  box-shadow: 0 0 0 2px var(--ground);
+}
+
+.checkin-save .button {
+  width: 100%;
+}
+
+@media (min-width: 50rem) {
+  .checkin-save {
+    position: static;
+  }
+
+  .checkin-save .button {
+    width: auto;
+  }
+}
+
+/* Records */
+.record-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+}
+
+.record-times dt {
+  color: var(--muted);
+  font-size: var(--size-small);
+}
+
+/* The date is the only way to that run from here, so it gets a full-size target. */
+.date-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-size: var(--size-small);
+}
+
+.record-times .row-figure {
+  font-size: 2rem;
+}
+
+/* Plan */
+.plan-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--s4);
+}
+
+.plan-day > span {
+  flex: 0 0 6.5rem;
+}
+
+.plan-day > div {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.plan-day > * + * {
+  margin-top: 0;
+}
+
+/* Words: privacy and terms */
+.words h2 {
+  margin-top: var(--s6);
+}
+
+.words p,
+.words ul {
+  margin-top: var(--s3);
+}
+
+.words li {
+  position: relative;
+  padding-left: var(--s5);
+}
+
+.words li + li {
+  margin-top: var(--s2);
+}
+
+.words li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.72em;
+  width: 0.75rem;
+  height: 2px;
+  background: var(--teal);
+}
+
+/* Brand list */
+.brand-status {
+  color: var(--muted);
+}
+
+.step-count {
+  color: var(--muted);
+  font-weight: 500;
+  margin-bottom: var(--s2);
+}
+
+.landing h1 mark {
+  display: inline-block;
+  max-width: 100%;
+  background: linear-gradient(var(--yellow), var(--yellow)) 0 60% / 100% calc(100% - 0.1em) no-repeat;
+  color: var(--on-yellow);
+  padding: 0 0.12em;
+}

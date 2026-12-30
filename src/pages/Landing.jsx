@@ -1,113 +1,182 @@
-import DistanceChart from '../components/charts/DistanceChart'
-import PaceTrendChart from '../components/charts/PaceTrendChart'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { explainRun } from '../../shared/engine/explain.js'
+import { raceRange } from '../../shared/engine/race.js'
+import { safeDistance } from '../../shared/engine/safe.js'
+import Answer from '../components/Answer.jsx'
+import DistanceLane from '../components/DistanceLane.jsx'
+import FormError from '../components/FormError.jsx'
+import PlanInput from '../components/PlanInput.jsx'
+import RangeLane from '../components/RangeLane.jsx'
+import SampleButton from '../components/SampleButton.jsx'
+import Unconfirmed from '../components/Unconfirmed.jsx'
+import { wantsInvite } from '../lib/account.js'
+import { waysIn } from '../lib/access.js'
+import { parseKm } from '../lib/format.js'
+import { useTitle } from '../lib/hooks.js'
+import { readPlan } from '../lib/plan.js'
+import { useMe, useProviders } from '../lib/queries.js'
+import { SAMPLE_NOW, sampleRuns } from '../sample/sampleRunner.js'
 
-const landingTrend = [
-  { label: 'Mar 3', distanceKm: 18.2, avgPaceMinPerKm: 5.9 },
-  { label: 'Mar 10', distanceKm: 22.5, avgPaceMinPerKm: 5.7 },
-  { label: 'Mar 17', distanceKm: 26.4, avgPaceMinPerKm: 5.55 },
-  { label: 'Mar 24', distanceKm: 30.2, avgPaceMinPerKm: 5.38 },
-  { label: 'Mar 31', distanceKm: 34.1, avgPaceMinPerKm: 5.3 },
-  { label: 'Apr 7', distanceKm: 28.9, avgPaceMinPerKm: 5.25 },
-]
+const START_KM = '14'
 
-const landingStats = [
-  { label: 'RunDNA analysis', value: 'Per run pacing and drift' },
-  { label: 'FairPlay leaderboard', value: 'Improvement over raw volume' },
-  { label: 'Run compare', value: 'Two or three runs at once' },
-]
+// Worked out here by the same engine that answers real runners, from fixed made-up runs.
+const sample = { runs: sampleRuns, profile: {}, checkIns: [], nowIso: SAMPLE_NOW }
+const safe = safeDistance(sample)
+const why = explainRun({ ...sample, run: sampleRuns[0] })
+const race = raceRange({ ...sample, distanceM: 10000 })
 
-const Landing = () => (
-  <div className="page landing-page">
-    <section className="landing-hero">
-      <div className="hero-grid">
-        <div className="hero-copy">
-          <p className="eyebrow">StrideCircle</p>
-          <h1>
-            A cleaner way to read your running.
-          </h1>
-          <p className="lead">
-            StrideCircle turns Strava history into a calm weekly view with meaningful pace analysis,
-            smarter comparisons, and coaching that is easy to trust.
-          </p>
-          <div className="actions">
-            <a className="button" href="/api/strava">
-              Connect with Strava
-            </a>
-            <a className="button secondary" href="/dashboard">
-              Open dashboard
-            </a>
-          </div>
-          <div className="hero-badges" aria-label="Highlights">
-            {landingStats.map((item) => (
-              <div key={item.label}>
-                <div className="pill">{item.label}</div>
-                <div className="muted" style={{ marginTop: 4 }}>
-                  {item.value}
-                </div>
-              </div>
-            ))}
-          </div>
+const Watches = () => {
+  const { data, isPending, isError, error, refetch } = useProviders()
+  if (isPending) return <p className="muted">Loading the list of watches</p>
+  if (isError && !data) {
+    return (
+      <>
+        <FormError error={error} />
+        <button type="button" className="link-button" onClick={() => refetch()}>
+          Try again
+        </button>
+      </>
+    )
+  }
+  const ready = data.providers.filter((provider) => provider.status === 'ready')
+  const waiting = data.providers.filter((provider) => provider.status !== 'ready')
+  return (
+    <>
+      {ready.length ? (
+        <ul className="plain-list">
+          {ready.map((provider) => (
+            <li key={provider.id}>
+              <strong>{provider.name}</strong>
+              {!provider.sendsHistory && ', new runs only. It does not send past ones.'}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>None yet. We are still setting up the links.</p>
+      )}
+      {waiting.length > 0 && (
+        <p className="muted">Not ready yet: {waiting.map((provider) => provider.name).join(', ')}.</p>
+      )}
+    </>
+  )
+}
+
+const Way = ({ to, main = false }) => {
+  const look = main ? 'button' : 'button plain'
+  if (to === 'sample') return <SampleButton main={main} />
+  if (to === 'today') return <Link className={look} to="/today">Open Today</Link>
+  return <Link className={look} to="/connect">Link your watch</Link>
+}
+
+// Which button leads depends on the account, which arrives a moment later. Until then the usual pair holds the space
+// without being seen or pressed, so nothing jumps and no button changes under a thumb.
+const Start = ({ me, waiting }) => {
+  const { main, other } = waysIn(waiting ? { demoAvailable: true } : me)
+  return (
+    <div className={waiting ? 'actions waiting' : 'actions'}>
+      <Way to={main} main />
+      {other && <Way to={other} />}
+    </div>
+  )
+}
+
+const Landing = () => {
+  useTitle(null)
+  const [typed, setTyped] = useState(START_KM)
+  const [params] = useSearchParams()
+  const { data: me, isPending: waiting } = useMe()
+  const { linkingOpen } = waysIn(me)
+
+  const plannedKm = parseKm(typed)
+  const { invalid } = readPlan({ typed, settled: typed, safe: null })
+  const checked = plannedKm ? safeDistance({ ...sample, plannedKm }) : null
+
+  return (
+    <div className="page landing">
+      {params.has('deleted') && !me?.user && (
+        <div className="notice" role="status">
+          <p>Everything we held about you has been deleted.</p>
+          <Unconfirmed brands={params.get('remove')?.split(',')} />
         </div>
+      )}
+      <section className="hero">
+        <h1>
+          Your plan says <mark>{plannedKm ?? START_KM} km</mark>. Is that too far today?
+        </h1>
+        <p className="lead measure">
+          Link your running watch once and get three plain answers: how far is safe today, why a run went the way it
+          did, and what time you can honestly race. It works beside Runna, Garmin Coach or any other plan.
+        </p>
+        <Start me={me} waiting={waiting} />
+        {!linkingOpen && !me.user && (
+          <p className="start-note muted">Linking a watch is not open yet. The sample runner shows every answer.</p>
+        )}
+        {wantsInvite(me) && <p className="start-note muted">For now, a new account needs an invite code.</p>}
+      </section>
 
-        <div className="hero-panels">
-          <div className="card">
-            <div className="panel-title">
-              <h3>Distance over time</h3>
-              <span className="badge">Recent weeks</span>
-            </div>
-            <DistanceChart data={landingTrend} variant="plain" />
-          </div>
-          <div className="card">
-            <div className="panel-title">
-              <h3>Pace trend</h3>
-              <span className="badge">Weighted pace</span>
-            </div>
-            <PaceTrendChart data={landingTrend} variant="plain" />
-          </div>
-        </div>
+      <p className="example-note">
+        An example with a made-up runner. Your own answers come from the same code.
+      </p>
+
+      <div className="example">
+        <Answer question="How far is safe today?" answer={safe} level={2} brief>
+          <DistanceLane
+            longestKm={safe.longestKm}
+            limitKm={safe.limitKm}
+            plannedKm={plannedKm}
+            over={Boolean(checked) && checked.planned.level !== 'within'}
+          />
+          <PlanInput value={typed} onChange={setTyped} answer={checked} invalid={invalid} />
+        </Answer>
       </div>
-    </section>
 
-    <section className="section">
-      <div className="section-head">
-        <div>
-          <h2>Why it feels different</h2>
-          <p className="muted">Less noise. More signal. A faster read on how training is actually going.</p>
-        </div>
+      <div className="example">
+        <Answer question="Why did yesterday’s run go that way?" answer={why} level={2} brief />
       </div>
 
-      <div className="grid three-col">
-        <div className="feature-card">
-          <h3>Weekly rhythm</h3>
-          <p className="muted">
-            Pick an active day, see only the week that matters, and read the pattern without empty space.
-          </p>
-        </div>
-        <div className="feature-card">
-          <h3>Run compare</h3>
-          <p className="muted">
-            Compare every useful field side by side, then let the AI score explain what each run did well.
-          </p>
-        </div>
-        <div className="feature-card">
-          <h3>Runner profile</h3>
-          <p className="muted">
-            Your cumulative totals, photo, and history live in one calm place that feels built for athletes.
-          </p>
-        </div>
+      <div className="example">
+        <Answer question="What time can you honestly race?" answer={race} level={2} brief>
+          <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />
+        </Answer>
       </div>
-    </section>
 
-    <footer className="section footer">
-      <div className="footer-inner">
-        <p className="muted">© {new Date().getFullYear()} StrideCircle</p>
-        <div className="footer-links">
-          <a href="/dashboard">Dashboard</a>
-          <a href="/profile">Profile</a>
-        </div>
+      <div className="split-columns">
+        <section className="section">
+          <h2>What it does not do</h2>
+          <ul className="plain-list">
+            <li>It does not replace your plan or your coach.</li>
+            <li>It does not diagnose pain, and it cannot promise you will not get hurt.</li>
+            <li>It does not let AI work out a number. Code does that, and every answer shows its numbers.</li>
+            <li>It does not keep your GPS route.</li>
+          </ul>
+        </section>
+        <section className="section">
+          {linkingOpen ? (
+            <>
+              <h2>Watches that work now</h2>
+              <Watches />
+            </>
+          ) : (
+            <>
+              <h2>Which watches work?</h2>
+              <p>None yet. Linking a watch is not open, so there is nothing to sign up for.</p>
+            </>
+          )}
+        </section>
       </div>
-    </footer>
-  </div>
-)
+
+      <section className="section">
+        <h2>{linkingOpen ? 'Check your own next run' : 'See it with a sample runner'}</h2>
+        <p className="measure">
+          {linkingOpen
+            ? 'You sign in on your watch brand’s page, so we never see your password. You can delete everything at any time.'
+            : 'Made-up runs, worked out by the real code. You do not need an account.'}
+        </p>
+        <Start me={me} waiting={waiting} />
+      </section>
+    </div>
+  )
+}
 
 export default Landing

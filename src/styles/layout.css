@@ -1,0 +1,192 @@
+.shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--gutter);
+  top: 0;
+  z-index: 3;
+  padding: var(--s3) var(--s4);
+  background: var(--ink);
+  color: var(--ground);
+  transform: translateY(-110%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.top {
+  width: 100%;
+  max-width: calc(var(--wide) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: var(--s3) var(--gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s5);
+  min-height: 3.75rem;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--target);
+  font-family: var(--bib);
+  font-weight: 700;
+  font-size: 1.4375rem;
+  line-height: 1;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.wordmark img {
+  width: 1.625rem;
+  height: 1.625rem;
+}
+
+.top-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 600;
+}
+
+main {
+  /* Keeps the footer below the first screen, so it does not jump down when an answer arrives. */
+  flex: 1 0 auto;
+  min-height: calc(100dvh - 3.75rem);
+  width: 100%;
+  max-width: calc(var(--wide) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: var(--s4) var(--gutter) var(--s8);
+}
+
+.foot {
+  width: 100%;
+  max-width: calc(var(--wide) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: var(--s5) var(--gutter) var(--s6);
+  font-size: var(--size-small);
+  color: var(--muted);
+}
+
+.foot ul {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--s5);
+  margin-top: var(--s2);
+}
+
+.foot a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--target);
+  min-height: var(--target);
+}
+
+/* Phone: fixed at the bottom, within reach of a thumb. */
+.nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 2;
+  background: var(--ground);
+  border-top: 2px solid var(--ink);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.nav ul {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--nav-height);
+  font-weight: 500;
+  /* Five words have to fit side by side, however large the text setting. */
+  font-size: min(var(--size-small), 4.6vw);
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.nav a:focus-visible {
+  outline-offset: -5px;
+}
+
+.nav a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.nav a[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 6px;
+  background: var(--teal);
+}
+
+.has-nav .foot {
+  padding-bottom: calc(var(--nav-height) + var(--s6) + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 50rem) {
+  .top {
+    padding-block: var(--s4);
+  }
+
+  .top.with-nav {
+    padding-right: calc(var(--gutter) + 30rem);
+  }
+
+  .nav {
+    position: absolute;
+    inset: 0 0 auto;
+    background: none;
+    border: 0;
+    padding: 0;
+    pointer-events: none;
+  }
+
+  .nav ul {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--s5);
+    max-width: calc(var(--wide) + 2 * var(--gutter));
+    margin-inline: auto;
+    padding: var(--s4) var(--gutter);
+    width: 100%;
+    pointer-events: none;
+  }
+
+  .nav li {
+    pointer-events: auto;
+  }
+
+  .nav a {
+    min-width: var(--target);
+    height: var(--target);
+    font-size: var(--size-body);
+  }
+
+  .nav a[aria-current='page']::before {
+    inset: auto 0 2px;
+    height: 4px;
+  }
+
+  main {
+    padding-top: var(--s6);
+  }
+
+  .has-nav .foot {
+    padding-bottom: var(--s6);
+  }
+}

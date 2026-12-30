@@ -1,0 +1,182 @@
+import { formatDay, formatKm } from './format.js'
+import { recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
+import { painPattern, recentPain } from './pain.js'
+import { credibleRuns, DAY_MS, latestOffset, localDay, longestBetween, num, positive, runId, toMs, wholePct } from './util.js'
+
+const GUIDE_CAVEAT =
+  'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
+
+/** Longest recent run plus 10%, in km, rounded down to 0.1. Whole-number maths, so 8 km gives exactly 8.8. */
+function limitFrom(distanceM) {
+  return Math.floor((Math.round(distanceM * 10) * 11) / 10000) / 10
+}
+
+function planLevel(plannedM, longestM) {
+  const ratio = plannedM / longestM
+  if (ratio <= 1.1 + 1e-9) return 'within'
+  if (ratio <= 1.3 + 1e-9) return 'over'
+  return ratio <= 2 + 1e-9 ? 'far_over' : 'double'
+}
+
+export function safeDistance({ runs, profile, checkIns, nowIso, plannedKm } = {}) {
+  const nowMs = toMs(nowIso)
+  const { usable, leftOut } = nowMs === null ? { usable: [], leftOut: [] } : credibleRuns(runs, nowMs)
+  const offset = latestOffset(usable)
+  const longestRun = nowMs === null ? null : longestBetween(usable, nowMs - WINDOW_MS, nowMs)
+  const declared = nowMs === null ? null : declaredLongest(profile, nowMs)
+  const pain = recentPain({ checkIns, nowMs, days: 7 })
+
+  const needsPhysio = painPattern({ checkIns, runs, nowIso }).status === 'see_physio'
+  const painCaveat =
+    pain.max >= 2
+      ? 'You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see a physiotherapist.'
+      : needsPhysio
+        ? 'Your check-ins say to see a physiotherapist first. Until then, rest or keep any run short and easy.'
+        : null
+
+  if (!longestRun && !declared) {
+    const returning = usable.length > 0
+    const skipped = leftOutText(leftOut, nowMs, 0)
+    return {
+      status: returning ? 'returning' : 'needs_input',
+      headline: returning
+        ? painCaveat
+          ? 'Rest today, and start short once the pain has gone.'
+          : 'Start short today: you have no runs from the last 30 days.'
+        : 'Tell us your longest run from the last 30 days.',
+      detail: returning
+        ? `Your last run we know of was on ${formatDay(usable[usable.length - 1].run.startAt, offset)}. After a break we cannot give a fair distance, so begin with a short, easy run and build from there.${skipped}`
+        : `We have no recent runs to work from. One number from you is enough to start.${skipped}`,
+      confidence: 'low',
+      numbers: [],
+      caveat: painCaveat ?? (returning ? 'After time off, how you feel matters more than any number here.' : null),
+      limitKm: null,
+      longestKm: null,
+      longestRunId: null,
+      longestAt: null,
+      basis: 'none',
+      planned: null,
+      rest: painCaveat !== null,
+    }
+  }
+
+  const useDeclared = declared !== null && (!longestRun || declared.distanceM > longestRun.distanceM)
+  const longestM = useDeclared ? declared.distanceM : longestRun.distanceM
+  const longestAt = useDeclared ? declared.at : longestRun.run.startAt
+  const limitKm = limitFrom(longestM)
+  const limitText = formatKm(limitKm * 1000)
+  const longestText = formatKm(longestM)
+  const dayText = formatDay(longestAt, useDeclared ? 0 : num(longestRun.run.utcOffsetMin) ?? 0)
+  const recentCount = usable.filter((r) => r.startMs >= nowMs - WINDOW_MS).length
+  const confidence = useDeclared ? 'low' : recentCount >= 4 ? 'high' : 'medium'
+
+  const planned = plan(plannedKm, longestM)
+  const numbers = [
+    { label: 'Longest run in the last 30 days', value: longestText },
+    { label: 'Date of that run', value: dayText },
+    { label: 'Added on top', value: '10%' },
+    { label: painCaveat ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
+  ]
+  if (planned) {
+    numbers.push({ label: 'Your plan', value: planText(planned.km) })
+    numbers.push({ label: 'Compared with your longest run', value: jumpText(planned.jumpPct) })
+  }
+
+  const sure = {
+    high: `This uses ${recentCount} runs from the last 30 days, so we are fairly sure of the starting point.`,
+    medium: `This uses only ${recentCount} ${recentCount === 1 ? 'run' : 'runs'} from the last 30 days, so we are only moderately sure.`,
+    low: 'This uses the distance you told us, not a recorded run, so take it as a rough guide.',
+  }[confidence]
+
+  const gap = recentBreak(usable, nowMs)
+  const today = localDay(nowMs, offset)
+  const ranTodayM = usable.filter((r) => localDay(r.startMs, offset) === today).reduce((sum, r) => sum + r.distanceM, 0)
+
+  return {
+    status: 'ok',
+    headline: headline({ limitText, limitKm, planned, painful: painCaveat !== null, ranTodayM, isBack: gap !== null }),
+    detail: `Your longest run in the last 30 days was ${longestText} on ${dayText}. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${sure}${leftOutText(leftOut, nowMs, longestM)}`,
+    confidence,
+    numbers,
+    caveat: [painCaveat ?? careText({ gap, runs, checkIns, nowMs, pain }) ?? pastInjuryText(profile), GUIDE_CAVEAT].filter(Boolean).join(' '),
+    limitKm,
+    longestKm: Math.round(longestM / 10) / 100,
+    longestRunId: useDeclared ? null : runId(longestRun.run),
+    longestAt,
+    basis: useDeclared ? 'declared' : 'runs',
+    planned,
+    rest: painCaveat !== null,
+  }
+}
+
+/** Names recent recordings we did not believe, when one would have set the limit. */
+function leftOutText(leftOut, nowMs, longestM) {
+  const skipped = leftOut.filter((r) => r.startMs >= nowMs - WINDOW_MS && r.distanceM > longestM)
+  if (!skipped.length) return ''
+  const { run, distanceM } = skipped[skipped.length - 1]
+  const more = skipped.length - 1
+  const others = more ? ` and ${more} other ${more === 1 ? 'recording' : 'recordings'}` : ''
+  return ` We left out your ${formatKm(distanceM)} recording from ${formatDay(run.startAt, run.utcOffsetMin)}${others}, because the speed or length does not look like one of your runs.`
+}
+
+/** A reason to stay well inside the limit, even though the sum allows it. */
+function careText({ gap, runs, checkIns, nowMs, pain }) {
+  if (pain.active) return 'You reported a niggle in the last 7 days, so stay well inside this and keep it easy.'
+  if (recentPain({ checkIns, nowMs, days: 14 }).active) {
+    return 'You reported a sore spot in the last 14 days, so stay well inside this and keep it easy.'
+  }
+  if (gap) return `You are just back from a break of ${gap.days} days, so stay well inside this for a few weeks.`
+  const jump = recentJumps({ runs, nowMs, days: 7 }).pop()
+  if (!jump) return null
+  return `Your ${formatKm(jump.distanceM)} run on ${formatDay(jump.run.startAt, jump.run.utcOffsetMin)} was already a big step, so keep the next few days easy.`
+}
+
+/** Changes the advice, never the number: the evidence is one study of 224 runners. */
+function pastInjuryText(profile) {
+  if (!Array.isArray(profile?.pastInjuries) || !profile.pastInjuries.length) return null
+  return 'You told us about a past injury. In one study, runners who had been injured before were about twice as likely to be injured again, so leave some room below this.'
+}
+
+/** The plan as typed: 8.85 must not turn into 8.9, which would sit on the wrong side of the limit. */
+function planText(km) {
+  const exact = Math.round(km * 100) / 100
+  return Number.isInteger(Math.round(exact * 100) / 10) ? formatKm(exact * 1000) : `${exact.toFixed(2)} km`
+}
+
+function headline({ limitText, limitKm, planned, painful, ranTodayM, isBack }) {
+  if (painful) return 'Rest today, or keep any run short and easy.'
+  if (!planned) {
+    if (ranTodayM > 0) return `You already ran ${formatKm(ranTodayM)} today. For one whole run the limit is ${limitText}.`
+    if (isBack) return `You are just back from a break. Keep it short, and stay well under ${limitText}.`
+    return `Up to ${limitText} is a sensible limit today.`
+  }
+  const km = planText(planned.km)
+  if (planned.level === 'within' && planned.km > limitKm + 1e-9) {
+    return `${km} is right at the limit: no more than 10% past your longest recent run.`
+  }
+  if (planned.level === 'within') return `${km} fits: it is no more than 10% past your longest recent run.`
+  if (planned.level === 'over') return `${km} is a bit far today. Up to ${limitText} is a sensible limit.`
+  if (planned.level === 'far_over') return `${km} is a big jump today. Up to ${limitText} is a sensible limit.`
+  return `${km} is more than double your longest recent run. Up to ${limitText} is a sensible limit.`
+}
+
+function jumpText(jumpPct) {
+  if (jumpPct === 0) return 'the same'
+  return `${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'}`
+}
+
+function plan(plannedKm, longestM) {
+  const km = positive(plannedKm)
+  if (km === null) return null
+  return { km, jumpPct: wholePct((km * 1000) / longestM), level: planLevel(km * 1000, longestM) }
+}
+
+/** What the runner told us, while it is still less than 30 days old. */
+function declaredLongest(profile, nowMs) {
+  const km = positive(profile?.declaredLongestKm)
+  const atMs = toMs(profile?.declaredLongestAt)
+  if (km === null || atMs === null) return null
+  // A plain date can look a few hours ahead of UTC for runners in the east.
+  if (atMs < nowMs - WINDOW_MS || atMs > nowMs + DAY_MS) return null
+  return { distanceM: km * 1000, at: profile.declaredLongestAt }
+}
