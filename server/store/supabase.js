@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
+import { eachLimit } from '../lib/time.js'
 import { StoreError } from './errors.js'
 import { countAccuracy } from './accuracy.js'
 import { importableRun, mergeStoredRun, uniqueByKey, RACE_FIELDS, RUN_FIELDS } from './run-merge.js'
@@ -13,7 +15,7 @@ const COLUMN = {
   elapsedSec: 'elapsed_sec', timerSec: 'timer_sec', pausedSec: 'paused_sec', pauseCount: 'pause_count',
   elevationGainM: 'elevation_gain_m', avgHr: 'avg_hr', maxHr: 'max_hr', startLat: 'start_lat', startLon: 'start_lon',
   sleepMin: 'sleep_min', isRace: 'is_race', raceDistanceM: 'race_distance_m', officialTimeSec: 'official_time_sec',
-  runId: 'run_id', madeAt: 'made_at', lowSec: 'low_sec', midSec: 'mid_sec', highSec: 'high_sec',
+  linkId: 'link_id', coarseIds: 'coarse_ids', runId: 'run_id', madeAt: 'made_at', lowSec: 'low_sec', midSec: 'mid_sec', highSec: 'high_sec',
 }
 const column = (field) => COLUMN[field] ?? field
 const toRow = (source, fields) =>
@@ -30,8 +32,10 @@ const fromRow = (row, fields) =>
 
 const USER = ['id', 'displayName', 'isDemo', 'profile', 'createdAt']
 const CONNECTION = [
-  'id', 'userId', 'provider', 'providerUserId', 'tokens', 'meta', 'status', 'syncClaimedAt', 'lastSyncAt', 'syncedTo', 'createdAt',
+  'id', 'userId', 'provider', 'providerUserId', 'tokens', 'meta', 'status', 'linkId', 'coarseIds',
+  'syncClaimedAt', 'lastSyncAt', 'syncedTo', 'createdAt',
 ]
+const LINKED = ['active', 'reconnect']
 const RUN = ['id', 'userId', 'provider', 'providerRunId', ...RUN_FIELDS, ...RACE_FIELDS]
 const CHECK_IN = ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note']
 const PREDICTION = ['id', 'userId', 'distanceM', 'day', 'madeAt', 'lowSec', 'midSec', 'highSec', 'confidence', 'basis']
@@ -108,7 +112,7 @@ export const createSupabaseStore = ({ getClient }) => {
       const mine = () =>
         one(
           from('sc_connections')
-            .update({ tokens, meta, status: 'active' })
+            .update({ tokens, meta, status: 'active', link_id: randomUUID(), coarse_ids: [] })
             .eq('provider', provider)
             .eq('provider_user_id', providerUserId)
             .eq('user_id', userId)
@@ -130,12 +134,15 @@ export const createSupabaseStore = ({ getClient }) => {
       }
       throw new StoreError(error.code === '23503' ? 'missing_user' : 'database', error.code || 'unknown')
     },
-    async listConnections(userId) {
-      const rows = await readAll(() => from('sc_connections').select('*').eq('user_id', userId).order('created_at').order('id'))
+    async listConnections(userId, { includeUnlinked = false } = {}) {
+      const rows = await readAll(() => {
+        const query = from('sc_connections').select('*').eq('user_id', userId)
+        return (includeUnlinked ? query : query.in('status', LINKED)).order('created_at').order('id')
+      })
       return rows.map((row) => fromRow(row, CONNECTION))
     },
     async getConnection(userId, id) {
-      return one(from('sc_connections').select('*').eq('user_id', userId).eq('id', id), CONNECTION)
+      return one(from('sc_connections').select('*').eq('user_id', userId).eq('id', id).in('status', LINKED), CONNECTION)
     },
     async findConnection(provider, providerUserId) {
       return one(
@@ -143,9 +150,18 @@ export const createSupabaseStore = ({ getClient }) => {
         CONNECTION,
       )
     },
-    async updateConnection(id, patch) {
-      const row = toRow(patch, ['tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo'])
-      return one(from('sc_connections').update(row).eq('id', id).select(), CONNECTION)
+    async updateConnection(id, patch, { linkId } = {}) {
+      const row = toRow(patch, ['tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds'])
+      const query = from('sc_connections').update(row).eq('id', id).in('status', LINKED)
+      return one((linkId ? query.eq('link_id', linkId) : query).select(), CONNECTION)
+    },
+    async unlinkConnection(userId, id) {
+      const row = {
+        status: 'unlinked', tokens: null, meta: {}, link_id: randomUUID(), coarse_ids: [],
+        sync_claimed_at: null, last_sync_at: null, synced_to: null,
+      }
+      const query = from('sc_connections').update(row).eq('user_id', userId).eq('id', id).in('status', LINKED)
+      return (await run(query.select('id'))).length === 1
     },
     async deleteConnection(userId, id) {
       return (await removed(from('sc_connections').delete().eq('user_id', userId).eq('id', id))) > 0
@@ -169,6 +185,7 @@ export const createSupabaseStore = ({ getClient }) => {
         from('sc_connections')
           .update({ sync_claimed_at: nowIso })
           .eq('id', connectionId)
+          .in('status', LINKED)
           .or(`sync_claimed_at.is.null,sync_claimed_at.lte."${cutoff}"`)
           .select('id'),
       )
@@ -183,24 +200,49 @@ export const createSupabaseStore = ({ getClient }) => {
       )
       for (const [provider, all] of byProvider) {
         for (const group of chunks(all, CHUNK)) {
-          const known = await run(
-            from('sc_runs')
-              .select('*')
-              .eq('user_id', userId)
-              .eq('provider', provider)
-              .in('provider_run_id', group.map((item) => item.providerRunId)),
-          )
-          const existing = new Map(known.map((row) => [row.provider_run_id, fromRow(row, RUN)]))
-          const rows = []
-          for (const item of group) {
-            const stored = existing.get(item.providerRunId)
-            const fields = stored ? mergeStoredRun(stored, item) : importableRun(item)
-            if (!fields) continue
-            result[stored ? 'updated' : 'added'] += 1
-            // Race columns are left out on purpose: on conflict Postgres then leaves them as the runner set them.
-            rows.push({ user_id: userId, provider, provider_run_id: item.providerRunId, ...toRow(fields, RUN_FIELDS) })
+          let waiting = group
+          // The second pass only sees runs that another import wrote between our read and our write.
+          for (let pass = 0; pass < 2 && waiting.length; pass += 1) {
+            const known = await run(
+              from('sc_runs')
+                .select('*')
+                .eq('user_id', userId)
+                .eq('provider', provider)
+                .in('provider_run_id', waiting.map((item) => item.providerRunId)),
+            )
+            const existing = new Map(known.map((row) => [row.provider_run_id, fromRow(row, RUN)]))
+            const again = []
+            // Race columns are never part of an import, so they stay as the runner set them.
+            const fresh = waiting.filter((item) => !existing.has(item.providerRunId))
+            const inserted = fresh.length
+              ? await run(
+                  from('sc_runs')
+                    .upsert(
+                      fresh.map((item) => ({
+                        user_id: userId, provider, provider_run_id: item.providerRunId, ...toRow(importableRun(item), RUN_FIELDS),
+                      })),
+                      { onConflict: 'user_id,provider,provider_run_id', ignoreDuplicates: true },
+                    )
+                    .select('provider_run_id'),
+                )
+              : []
+            result.added += inserted.length
+            const done = new Set(inserted.map((row) => row.provider_run_id))
+            again.push(...fresh.filter((item) => !done.has(item.providerRunId)))
+
+            const changed = waiting.flatMap((item) => {
+              const stored = existing.get(item.providerRunId)
+              const fields = stored && mergeStoredRun(stored, item)
+              return fields ? [{ item, stored, fields }] : []
+            })
+            await eachLimit(changed, 8, async ({ item, stored, fields }) => {
+              // Only while the detail is what we merged with, so a poorer copy cannot replace a richer one.
+              const query = from('sc_runs').update(toRow(fields, RUN_FIELDS)).eq('id', stored.id).eq('detail', stored.detail)
+              if ((await run(query.select('id'))).length) result.updated += 1
+              else again.push(item)
+            })
+            waiting = again
           }
-          if (rows.length) await run(from('sc_runs').upsert(rows, { onConflict: 'user_id,provider,provider_run_id' }))
         }
       }
       return result
@@ -218,6 +260,13 @@ export const createSupabaseStore = ({ getClient }) => {
     async updateRun(userId, id, patch) {
       const row = toRow(patch, [...RUN_FIELDS, ...RACE_FIELDS])
       return one(from('sc_runs').update(row).eq('user_id', userId).eq('id', id).select(), RUN)
+    },
+    async deleteRuns(userId, ids) {
+      let count = 0
+      for (const group of chunks(ids, CHUNK)) {
+        count += await removed(from('sc_runs').delete().eq('user_id', userId).in('id', group))
+      }
+      return count
     },
     async deleteRunsByProvider(userId, provider) {
       return removed(from('sc_runs').delete().eq('user_id', userId).eq('provider', provider))

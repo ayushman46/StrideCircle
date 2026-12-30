@@ -1,8 +1,8 @@
 import { HttpError } from './http.js'
 
-const hostOf = (value) => {
+const parseOrigin = (value) => {
   try {
-    return new URL(value).host
+    return new URL(value)
   } catch {
     return null
   }
@@ -12,8 +12,10 @@ const hostOf = (value) => {
 export const assertSameOrigin = (req, baseUrl) => {
   const origin = req.headers.origin
   if (origin) {
-    const host = hostOf(origin)
-    if (host && (host === baseUrl?.host || host === req.headers.host)) return
+    const url = parseOrigin(origin)
+    // On an https site a page loaded over plain http is not ours: anyone on the network could have written it.
+    const secureEnough = baseUrl?.protocol !== 'https:' || url?.protocol === 'https:'
+    if (url?.host && secureEnough && (url.host === baseUrl?.host || url.host === req.headers.host)) return
   } else if (req.headers['sec-fetch-site'] === 'same-origin') {
     return
   }

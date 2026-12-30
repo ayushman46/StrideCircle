@@ -1,15 +1,22 @@
 import { raceRange } from '../../shared/engine/index.js'
 import { sealTokens, unsealTokens, providerClientStore } from './crypto.js'
+import { endLink } from './links.js'
 import { cleanNights, cleanRun } from './run-shape.js'
 import { loadRunner } from './runner.js'
 import { DAY_MS, eachLimit, isoMinusDays, localDay, withTimeout } from './time.js'
 import { addWeather } from './weather.js'
 
 const FIRST_DAYS = 90
-const OVERLAP_DAYS = 3
+// A watch that was offline for days uploads old runs late, so every sync looks back this far.
+const OVERLAP_DAYS = 14
+// Runs without full detail are asked for again only while they are this recent.
+const RETRY_DAYS = 3
 // No two syncs of one connection may overlap, and one call can run for most of a minute.
 const MIN_INTERVAL_SEC = 60
 const SLEEP_MS = 8000
+// Longer than one call to a brand can take, so a token refresh that has begun is always waited for.
+export const REFRESH_MS = 13_000
+const MAX_COARSE_IDS = 1000
 const PREDICTED_DISTANCES = [5000, 10000, 21097.5, 42195]
 
 const MESSAGES = {
@@ -61,7 +68,20 @@ export const enrichRuns = async (ctx, userId, { sinceIso, deadlineAt }) => {
     deadlineAt,
   })
   const changed = complete.filter((run, i) => run.sleepMin !== runs[i].sleepMin || run.weather !== runs[i].weather)
-  if (changed.length) await ctx.store.upsertRuns(userId, changed)
+  // Only these two fields, and only on runs that still exist: the runner may have deleted some while we waited.
+  await eachLimit(changed, 8, ({ id, sleepMin, weather }) => ctx.store.updateRun(userId, id, { sleepMin, weather }))
+}
+
+/** Losing a renewed token means the runner has to link again, so a short database hiccup is ridden out. */
+const saveTokens = async (ctx, { id, linkId, provider, providerUserId }, renewed) => {
+  const tokens = sealTokens(renewed, ctx.config.encryptionKey, provider, providerUserId)
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await ctx.store.updateConnection(id, { tokens }, { linkId })
+    } catch (error) {
+      if (attempt === 3) throw error
+    }
+  }
 }
 
 /**
@@ -74,28 +94,55 @@ const freshTokens = async (ctx, provider, connection) => {
   const client = providerClientStore(ctx.store, ctx.config.encryptionKey)
   const renewed = await provider.refresh({ tokens, meta: connection.meta, store: client })
   if (!renewed) return tokens
-  await ctx.store.updateConnection(connection.id, {
-    tokens: sealTokens(renewed, ctx.config.encryptionKey, connection.provider, connection.providerUserId),
-  })
+  await saveTokens(ctx, connection, renewed)
   return renewed
+}
+
+/**
+ * Stores what a brand sent, then `patch` on the link. Returns null when the runner unlinked in the
+ * meantime. Runs this call added are then taken out again, because "delete its runs" may already have run.
+ */
+const storeFetched = async (ctx, connection, { runs, nights, patch }) => {
+  const { store } = ctx
+  const { id, userId, linkId, provider } = connection
+  const sinceIso = runs.map((run) => run.startAt).sort()[0]
+  const before = new Set(runs.length ? (await store.listRuns(userId, { sinceIso })).map((run) => run.id) : [])
+  if (!(await store.getConnection(userId, id))) return null
+  const result = await store.upsertRuns(userId, runs)
+  await store.upsertSleep(userId, nights)
+  if ((await store.updateConnection(id, patch, { linkId })) || (await store.getConnection(userId, id))) return result
+  const sent = new Set(runs.map((run) => run.providerRunId))
+  const late = runs.length ? await store.listRuns(userId, { sinceIso }) : []
+  const added = late.filter((run) => run.provider === provider && sent.has(run.providerRunId) && !before.has(run.id))
+  await store.deleteRuns(userId, added.map((run) => run.id))
+  return null
 }
 
 const fetchAndStore = async (ctx, provider, connection, { nowIso, deadlineAt }) => {
   const timeLeft = () => deadlineAt - Date.now()
   const { userId, meta } = connection
-  const tokens = await withTimeout(freshTokens(ctx, provider, connection), timeLeft())
+  // Giving up on a refresh halfway would lose the new token while the old one is already used up.
+  const tokens = await withTimeout(freshTokens(ctx, provider, connection), Math.max(REFRESH_MS, timeLeft()))
   const sinceIso = isoMinusDays(connection.syncedTo ?? nowIso, connection.syncedTo ? OVERLAP_DAYS : FIRST_DAYS)
 
-  // A run stored without splits is offered again for a few days, in case its file is ready by now.
-  const retryFrom = isoMinusDays(nowIso, OVERLAP_DAYS)
-  const knownIds = (await ctx.store.listRuns(userId, { sinceIso: isoMinusDays(sinceIso, 1) }))
-    .filter((run) => run.provider === connection.provider && (run.detail !== 'summary' || run.startAt < retryFrom))
+  // Only full detail is finished. Anything less is asked for again while it is recent, in case its file
+  // is ready by now, and once after each new link, in case the runner now allows more. `coarseIds` holds
+  // what this link already tried, so later syncs do not download the same files over and over.
+  const retryFrom = isoMinusDays(nowIso, RETRY_DAYS)
+  const tried = new Set(connection.coarseIds)
+  // Some brands list a run by when it was uploaded, so it can be older than the period we ask for.
+  const storedFrom = [isoMinusDays(sinceIso, 1), isoMinusDays(nowIso, FIRST_DAYS + 1)].sort()[0]
+  const [stored, user] = await Promise.all([ctx.store.listRuns(userId, { sinceIso: storedFrom }), ctx.store.getUser(userId)])
+  const knownIds = stored
+    .filter((run) => run.provider === connection.provider)
+    .filter((run) => run.detail === 'samples' || (tried.has(run.providerRunId) && run.startAt < retryFrom))
     .map((run) => run.providerRunId)
+  const utcOffsetMin = user?.profile?.utcOffsetMin ?? null
 
   // The brand module stops a little early and returns what it has, which leaves time to save it.
   const fetchBy = Date.now() + timeLeft() * 0.9
   const { runs, partial = false } = await withTimeout(
-    provider.fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds, deadlineAt: fetchBy }),
+    provider.fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds, deadlineAt: fetchBy, utcOffsetMin }),
     timeLeft(),
   )
   let nights = []
@@ -108,19 +155,20 @@ const fetchAndStore = async (ctx, provider, connection, { nowIso, deadlineAt }) 
     // Sleep is a bonus. Runs still count without it.
   }
 
-  // The runner may have disconnected while we were waiting on the brand.
-  if (!(await ctx.store.getConnection(userId, connection.id))) return { added: 0, partial: false }
-  const { added } = await ctx.store.upsertRuns(
-    userId,
-    (runs ?? []).map((run) => cleanRun(run, connection.provider)).filter(Boolean),
-  )
-  await ctx.store.upsertSleep(userId, cleanNights(nights))
-  await ctx.store.updateConnection(connection.id, {
-    status: 'active',
-    lastSyncAt: nowIso,
-    ...(partial ? {} : { syncedTo: nowIso }),
+  const fresh = (runs ?? []).map((run) => cleanRun(run, connection.provider)).filter(Boolean)
+  const coarse = fresh.filter((run) => run.detail !== 'samples').map((run) => run.providerRunId)
+  const saved = await storeFetched(ctx, connection, {
+    runs: fresh,
+    nights: cleanNights(nights),
+    patch: {
+      status: 'active',
+      lastSyncAt: nowIso,
+      coarseIds: [...new Set([...connection.coarseIds, ...coarse])].slice(-MAX_COARSE_IDS),
+      ...(partial ? {} : { syncedTo: nowIso }),
+    },
   })
-  return { added, partial: Boolean(partial), sinceIso }
+  if (!saved) return { added: 0, partial: false }
+  return { added: saved.added, partial: Boolean(partial), enrichFrom: [sinceIso, ...fresh.map((run) => run.startAt)].sort()[0] }
 }
 
 /** Syncs one brand. Never throws: a failure becomes a result, so other brands carry on. */
@@ -128,6 +176,7 @@ export const syncConnection = async (ctx, connection, { deadlineAt }) => {
   const result = (status, extra = {}) => ({
     provider: connection.provider, status, added: 0, message: MESSAGES[status], ...extra,
   })
+  let { linkId } = connection
   try {
     const provider = ctx.getProvider(connection.provider)
     if (!provider) return result('error')
@@ -140,14 +189,16 @@ export const syncConnection = async (ctx, connection, { deadlineAt }) => {
     // Read again after the claim: an earlier sync may have replaced the tokens.
     const current = await ctx.store.getConnection(connection.userId, connection.id)
     if (!current) return result('error')
-    const { added, partial, sinceIso } = await fetchAndStore(ctx, provider, current, { nowIso, deadlineAt })
-    if (sinceIso) {
-      await enrichRuns(ctx, connection.userId, { sinceIso, deadlineAt }).catch((error) => ctx.logError('enrich', error))
+    linkId = current.linkId
+    const { added, partial, enrichFrom } = await fetchAndStore(ctx, provider, current, { nowIso, deadlineAt })
+    if (enrichFrom) {
+      await enrichRuns(ctx, connection.userId, { sinceIso: enrichFrom, deadlineAt }).catch((error) => ctx.logError('enrich', error))
     }
     return result('ok', { added, message: partial ? MESSAGES.partial : MESSAGES.ok })
   } catch (error) {
     if (needsReconnect(error)) {
-      await ctx.store.updateConnection(connection.id, { status: 'reconnect' }).catch(() => {})
+      // Only the link that failed. If the runner linked again meanwhile, the new link is fine.
+      await ctx.store.updateConnection(connection.id, { status: 'reconnect' }, { linkId }).catch(() => {})
       return result('reconnect')
     }
     ctx.logError(`sync ${connection.provider}`, error)
@@ -172,7 +223,7 @@ export const syncDue = async (ctx, { budgetMs = ctx.limits.syncMs } = {}) => {
   const totals = { synced: 0, failed: 0, skipped: 0 }
   await eachLimit(await ctx.store.listActiveConnections({ limit: 300 }), 5, async (connection) => {
     // Leave room to finish: a sync started in the last seconds would only be cut off.
-    if (deadlineAt - Date.now() < Math.min(8000, budgetMs / 4)) {
+    if (deadlineAt - Date.now() < Math.min(REFRESH_MS, budgetMs / 3)) {
       totals.skipped += 1
       return
     }
@@ -207,29 +258,53 @@ export const storePushed = async (ctx, providerId, { runs = [], sleep = [], disc
   for (const { providerUserId, run } of runs) entry(providerUserId).runs.push(run)
   for (const { providerUserId, date, minutes } of sleep) entry(providerUserId).nights.push({ date, minutes })
 
-  const deadlineAt = Date.now() + ctx.limits.syncMs
-  for (const [providerUserId, pushed] of byRunner) {
+  const linkOf = async (providerUserId) => {
     const connection = await ctx.store.findConnection(providerId, providerUserId)
-    if (!connection) continue
-    const nowIso = ctx.nowIso()
-    const fresh = pushed.runs.map((run) => cleanRun(run, providerId)).filter(Boolean)
-    const nights = cleanNights(pushed.nights)
-    await ctx.store.upsertRuns(connection.userId, fresh)
-    await ctx.store.upsertSleep(connection.userId, nights)
-    await ctx.store.updateConnection(connection.id, { status: 'active', lastSyncAt: nowIso, syncedTo: nowIso })
+    return connection && connection.status !== 'unlinked' ? connection : null
+  }
+
+  // Everything is stored first, one runner at a time: a problem with one must not lose the others' runs.
+  const done = []
+  let failed = false
+  for (const [providerUserId, pushed] of byRunner) {
     try {
+      const connection = await linkOf(providerUserId)
+      if (!connection) continue
+      const nowIso = ctx.nowIso()
+      const fresh = pushed.runs.map((run) => cleanRun(run, providerId)).filter(Boolean)
+      const nights = cleanNights(pushed.nights)
+      const patch = { status: 'active', lastSyncAt: nowIso, syncedTo: nowIso }
+      if (!(await storeFetched(ctx, connection, { runs: fresh, nights, patch }))) continue
       const oldest = [...fresh.map((run) => run.startAt), ...nights.map((night) => `${night.date}T00:00:00.000Z`)].sort()[0]
-      if (oldest) await enrichRuns(ctx, connection.userId, { sinceIso: isoMinusDays(oldest, 1), deadlineAt })
-      const user = await ctx.store.getUser(connection.userId)
+      done.push({ userId: connection.userId, oldest, nowIso })
+    } catch (error) {
+      failed = true
+      ctx.logError(`push ${providerId}`, error)
+    }
+  }
+  for (const providerUserId of disconnected) {
+    try {
+      const connection = await linkOf(providerUserId)
+      if (connection) await endLink(ctx.store, connection, { keepIdentity: true })
+    } catch (error) {
+      failed = true
+      ctx.logError(`push ${providerId}`, error)
+    }
+  }
+
+  const deadlineAt = Date.now() + ctx.limits.pushMs
+  for (const { userId, oldest, nowIso } of done) {
+    if (Date.now() >= deadlineAt) break // The nightly job saves predictions, and the next push fills in the rest.
+    try {
+      if (oldest) await enrichRuns(ctx, userId, { sinceIso: isoMinusDays(oldest, 1), deadlineAt })
+      const user = await ctx.store.getUser(userId)
       if (user) await savePredictions(ctx, user, nowIso)
     } catch (error) {
       ctx.logError(`push ${providerId}`, error)
     }
   }
-  for (const providerUserId of disconnected) {
-    const connection = await ctx.store.findConnection(providerId, providerUserId)
-    if (connection) await ctx.store.deleteConnection(connection.userId, connection.id)
-  }
+  // An error answer makes the brand send the push again. Storing it twice changes nothing.
+  if (failed) throw Object.assign(new Error('Part of a push was not stored'), { code: 'push_incomplete' })
 }
 
 /** Ends our access at the brand. Best effort: a brand that is down must not block the runner. */

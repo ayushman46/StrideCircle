@@ -17,12 +17,13 @@ export const codeText = (answer) => [answer.headline, answer.detail].filter(Bool
 /**
  * Asks the model to reword a finished answer. Always resolves: whenever the model is off, slow,
  * or says something the facts do not support, the runner gets the text written by code.
- * reason: null | 'demo' | 'no_consent' | 'not_set_up' | 'busy' | 'failed' | 'check_failed'
+ * reason: null | 'demo' | 'no_consent' | 'brand_rules' | 'not_set_up' | 'busy' | 'failed' | 'check_failed'
  */
-export const wordAnswer = async (kind, answer, { isDemo, aiConsent, allowed, env, fetchImpl }) => {
+export const wordAnswer = async (kind, answer, { isDemo, aiConsent, brandAllows, allowed, env, fetchImpl }) => {
   const byCode = (reason) => ({ text: codeText(answer), source: 'code', reason })
   if (isDemo) return byCode('demo')
   if (!aiConsent) return byCode('no_consent')
+  if (!brandAllows) return byCode('brand_rules')
   if (!env.GROQ_API_KEY) return byCode('not_set_up')
   if (!allowed()) return byCode('busy')
 

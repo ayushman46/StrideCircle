@@ -1,8 +1,10 @@
 import { badRequest, json, notFound } from '../lib/http.js'
 import { CONSENT_VERSION, currentConsents } from '../lib/consents.js'
 import { clearOauthCookie, clearSessionCookie } from '../lib/session.js'
+import { endLink } from '../lib/links.js'
 import { revokeAtBrand } from '../lib/sync.js'
-import { emptyProfile, isUuid, parseProfilePatch } from '../lib/validate.js'
+import { emptyProfile, isOnboarded, isUuid, parseProfilePatch } from '../lib/validate.js'
+import { countVisit } from '../lib/visits.js'
 
 const publicUser = (user) => ({
   id: user.id,
@@ -16,23 +18,30 @@ const me = async ({ ctx, user }) => {
   if (!user) {
     return json({ user: null, connections: [], consents: currentConsents([]), onboarded: false, demoAvailable })
   }
-  const [connections, consents] = await Promise.all([ctx.store.listConnections(user.id), ctx.store.listConsents(user.id)])
+  const [connections, consents] = await Promise.all([
+    ctx.store.listConnections(user.id),
+    ctx.store.listConsents(user.id),
+    countVisit(ctx, user),
+  ])
   return json({
     user: publicUser(user),
     connections: connections.map(({ id, provider, status, lastSyncAt }) => ({
       id, provider, status, lastSyncAt, needsReconnect: status === 'reconnect',
     })),
     consents: currentConsents(consents),
-    // The sign-up questions count as done once they were saved, even if every answer was skipped.
-    onboarded: user.profile !== null,
+    onboarded: isOnboarded(user.profile),
     demoAvailable,
   })
 }
 
 const updateProfile = async ({ ctx, user, readBody }) => {
   const patch = parseProfilePatch(await readBody(), ctx.nowIso())
-  const updated = await ctx.store.updateUser(user.id, { profile: { ...emptyProfile(), ...user.profile, ...patch } })
-  return json({ profile: updated.profile })
+  // The site sends the time zone by itself. That alone must not count as having answered the questions.
+  const onlyOffset = Object.keys(patch).length === 1 && patch.utcOffsetMin !== undefined
+  const base = onlyOffset && !isOnboarded(user.profile) ? {} : emptyProfile()
+  const updated = await ctx.store.updateUser(user.id, { profile: { ...base, ...user.profile, ...patch } })
+  if (!updated) throw notFound('We could not find your account.')
+  return json({ profile: { ...emptyProfile(), ...updated.profile } })
 }
 
 const updateConsents = async ({ ctx, user, readBody }) => {
@@ -55,8 +64,13 @@ const removeConnection = async ({ ctx, user, params, query }) => {
   const connection = isUuid(params.id) ? await ctx.store.getConnection(user.id, params.id) : null
   if (!connection) throw notFound('We could not find that watch link.')
   await revokeAtBrand(ctx, connection)
-  await ctx.store.deleteConnection(user.id, connection.id)
-  if (runs === 'delete') await ctx.store.deleteRunsByProvider(user.id, connection.provider)
+  await endLink(ctx.store, connection, { keepIdentity: runs === 'keep' })
+  if (runs === 'delete') {
+    await ctx.store.deleteRunsByProvider(user.id, connection.provider)
+    // Runs do not say which of two accounts at one brand they came from. The other account fetches its own again.
+    const others = (await ctx.store.listConnections(user.id)).filter((item) => item.provider === connection.provider)
+    for (const { id } of others) await ctx.store.updateConnection(id, { syncedTo: null })
+  }
   return json({ ok: true })
 }
 
@@ -72,7 +86,7 @@ const withoutSecrets = (value) => {
 const exportAll = async ({ ctx, user }) => {
   const { store } = ctx
   const [connections, consents, runs, checkIns, sleep, predictions, visits] = await Promise.all([
-    store.listConnections(user.id),
+    store.listConnections(user.id, { includeUnlinked: true }),
     store.listConsents(user.id),
     store.listRuns(user.id),
     store.listCheckIns(user.id),

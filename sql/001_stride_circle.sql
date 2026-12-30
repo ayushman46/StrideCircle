@@ -8,7 +8,7 @@ create table if not exists sc_users (
   id uuid primary key default gen_random_uuid(),
   display_name text,
   is_demo boolean not null default false,
-  profile jsonb,                                   -- null until the sign-up questions are saved once
+  profile jsonb,                                   -- null, or only a UTC offset, until the sign-up questions are saved once
   created_at timestamptz not null default now()
 );
 create index if not exists sc_users_demo_idx on sc_users (created_at) where is_demo;
@@ -19,9 +19,13 @@ create table if not exists sc_connections (
   user_id uuid not null references sc_users (id) on delete cascade,
   provider text not null check (provider in ('coros', 'polar', 'fitbit', 'garmin')),
   provider_user_id text not null,
-  tokens text not null,                            -- sealed with AES-256-GCM by the server, never plain
+  -- Sealed with AES-256-GCM by the server, never plain. An unlinked row keeps the account id and nothing else,
+  -- so signing in through that brand still finds the runner.
+  tokens text check ((tokens is null) = (status = 'unlinked')),
   meta jsonb not null default '{}'::jsonb,
-  status text not null default 'active' check (status in ('active', 'reconnect')),
+  status text not null default 'active' check (status in ('active', 'reconnect', 'unlinked')),
+  link_id uuid not null default gen_random_uuid(), -- new each time the runner links, so an old sync cannot write over a new link
+  coarse_ids jsonb not null default '[]'::jsonb,   -- runs this link already fetched that came without full detail
   sync_claimed_at timestamptz,                     -- when a sync last started
   last_sync_at timestamptz,                        -- when a sync last worked
   synced_to timestamptz,                           -- everything before this has been fetched

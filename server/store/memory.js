@@ -9,7 +9,8 @@ const pick = (source, fields) =>
   Object.fromEntries(fields.filter((field) => source[field] !== undefined).map((field) => [field, copy(source[field])]))
 
 const USER_FIELDS = ['displayName', 'profile']
-const CONNECTION_FIELDS = ['tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo']
+const CONNECTION_FIELDS = ['tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds']
+const isLinked = (row) => Boolean(row) && row.status !== 'unlinked'
 
 /** Keeps everything in this process. For local work and tests only. */
 export const createMemoryStore = ({ now = () => new Date() } = {}) => {
@@ -73,21 +74,26 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
       )
       if (existing) {
         if (existing.userId !== userId) throw new StoreError('already_linked')
-        Object.assign(existing, { tokens, meta: copy(meta), status: 'active' })
+        Object.assign(existing, { tokens, meta: copy(meta), status: 'active', linkId: randomUUID(), coarseIds: [] })
         return copy(existing)
       }
       const row = {
         id: randomUUID(), userId, provider, providerUserId, tokens, meta: copy(meta), status: 'active',
-        syncClaimedAt: null, lastSyncAt: null, syncedTo: null, createdAt: timestamp(),
+        linkId: randomUUID(), coarseIds: [], syncClaimedAt: null, lastSyncAt: null, syncedTo: null, createdAt: timestamp(),
       }
       connections.set(row.id, row)
       return copy(row)
     },
-    async listConnections(userId) {
-      return copy(ofUser(connections, userId).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)))
+    async listConnections(userId, { includeUnlinked = false } = {}) {
+      return copy(
+        ofUser(connections, userId)
+          .filter((row) => includeUnlinked || isLinked(row))
+          .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)),
+      )
     },
     async getConnection(userId, id) {
-      return copy(owned(connections, userId, id))
+      const row = owned(connections, userId, id)
+      return isLinked(row) ? copy(row) : null
     },
     async findConnection(provider, providerUserId) {
       const row = [...connections.values()].find(
@@ -95,11 +101,20 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
       )
       return copy(row) ?? null
     },
-    async updateConnection(id, patch) {
+    async updateConnection(id, patch, { linkId } = {}) {
       const row = connections.get(id)
-      if (!row) return null
+      if (!isLinked(row) || (linkId && row.linkId !== linkId)) return null
       Object.assign(row, pick(patch, CONNECTION_FIELDS))
       return copy(row)
+    },
+    async unlinkConnection(userId, id) {
+      const row = owned(connections, userId, id)
+      if (!isLinked(row)) return false
+      Object.assign(row, {
+        status: 'unlinked', tokens: null, meta: {}, linkId: randomUUID(), coarseIds: [],
+        syncClaimedAt: null, lastSyncAt: null, syncedTo: null,
+      })
+      return true
     },
     async deleteConnection(userId, id) {
       return owned(connections, userId, id) ? connections.delete(id) : false
@@ -114,7 +129,7 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
     },
     async claimSync(connectionId, nowIso, minIntervalSec) {
       const row = connections.get(connectionId)
-      if (!row) return false
+      if (!isLinked(row)) return false
       const cutoff = new Date(Date.parse(nowIso) - minIntervalSec * 1000).toISOString()
       if (row.syncClaimedAt !== null && row.syncClaimedAt > cutoff) return false
       row.syncClaimedAt = new Date(nowIso).toISOString()
@@ -156,6 +171,11 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
       if (!run) return null
       Object.assign(run, pick(patch, [...RUN_FIELDS, ...RACE_FIELDS]))
       return copy(run)
+    },
+    async deleteRuns(userId, ids) {
+      const gone = ids.filter((id) => owned(runs, userId, id))
+      for (const id of gone) removeRun(id)
+      return gone.length
     },
     async deleteRunsByProvider(userId, provider) {
       const gone = ofUser(runs, userId).filter((run) => run.provider === provider)

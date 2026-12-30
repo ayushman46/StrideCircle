@@ -7,10 +7,11 @@ export const AREAS = [
 export const SIDES = ['left', 'right', 'both']
 
 const PROFILE_FIELDS = [
-  'declaredLongestKm', 'declaredLongestAt', 'declaredRace', 'pastInjuries', 'goalDistanceM', 'planWanted',
+  'declaredLongestKm', 'declaredLongestAt', 'declaredRace', 'pastInjuries', 'goalDistanceM', 'planWanted', 'utcOffsetMin',
 ]
 const STANDARD_DISTANCES = [1000, 1609.34, 5000, 10000, 21097.5, 42195]
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/
 const FASTEST_SEC_PER_KM = 100
 
 export const isUuid = (value) => typeof value === 'string' && UUID.test(value)
@@ -22,6 +23,15 @@ export const emptyProfile = () => ({
   goalDistanceM: null,
   planWanted: false,
 })
+
+/** The sign-up questions count as done once they were saved, even if every answer was skipped. */
+export const isOnboarded = (profile) => Object.keys(profile ?? {}).some((field) => field !== 'utcOffsetMin')
+
+export const isUtcOffset = (value) => Number.isInteger(value) && value >= -720 && value <= 840
+
+/** Text Postgres will accept: it refuses a NUL character and half of an emoji. Empty becomes null. */
+export const cleanText = (value) =>
+  typeof value === 'string' ? value.replaceAll('\u0000', '').toWellFormed().trim() || null : null
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
@@ -37,7 +47,7 @@ const wholeIn = (value, min, max, message) => {
 
 /** Accepts YYYY-MM-DD or a full ISO time. Allows a day ahead of UTC for runners in the far east. */
 const pastDate = (value, nowIso, maxAgeDays, label) => {
-  const ms = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}(T.+)?$/.test(value) ? Date.parse(value) : NaN
+  const ms = typeof value === 'string' && ISO_DATE.test(value) ? Date.parse(value) : NaN
   const day = typeof value === 'string' ? value.slice(0, 10) : ''
   if (Number.isNaN(ms) || Number.isNaN(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) {
     throw badRequest(`${label} needs a real date, like 2026-05-31.`)
@@ -95,6 +105,10 @@ export const parseProfilePatch = (body, nowIso) => {
     if (typeof body.planWanted !== 'boolean') throw badRequest('Plan choice must be yes or no.')
     patch.planWanted = body.planWanted
   }
+  if (body.utcOffsetMin !== undefined) {
+    if (!isUtcOffset(body.utcOffsetMin)) throw badRequest('Time zone offset must be whole minutes from -720 to 840.')
+    patch.utcOffsetMin = body.utcOffsetMin
+  }
   return patch
 }
 
@@ -116,7 +130,7 @@ export const parseCheckIn = (body, nowIso) => {
     area: pain > 0 ? (body.area ?? null) : null,
     side: pain > 0 && body.area ? (body.side ?? null) : null,
     effort,
-    note: body.note?.trim() || null,
+    note: cleanText(body.note),
   }
 }
 
@@ -153,6 +167,12 @@ export const parsePlannedKm = (query) => {
 export const parseLimit = (query) => {
   const value = queryNumber(query, 'limit')
   return value === null ? 50 : wholeIn(value, 1, 500, 'Limit must be between 1 and 500.')
+}
+
+/** The device's UTC offset from the connect link. It only helps, so anything invalid is ignored. */
+export const readUtcOffset = (query) => {
+  const raw = query.get('utcOffsetMin') ?? ''
+  return /^-?\d{1,3}$/.test(raw) && isUtcOffset(Number(raw)) ? Number(raw) : null
 }
 
 export const parseRaceDistance = (query, fallback) => {

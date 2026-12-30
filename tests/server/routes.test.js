@@ -53,6 +53,27 @@ describe('today and the other answers', () => {
     assert.equal(runs[0].provider, 'coros')
   })
 
+  it('counts a visit on any page, once a day, and never breaks on it', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const { user } = await browser.me()
+    await browser.me()
+    assert.deepEqual(await app.store.listVisits(user.id), ['2026-12-30'])
+    app.clock.now = '2027-01-01T10:00:00.000Z'
+    assert.ok((await browser.get('/me')).headers['set-cookie'])
+    assert.deepEqual(await app.store.listVisits(user.id), ['2026-12-30', '2027-01-01'])
+    app.store.markVisit = async () => { throw new Error('database') }
+    assert.equal((await browser.me()).user.id, user.id)
+    assert.equal((await createBrowser(app).me()).user, null)
+  })
+
+  it('slows down somebody hammering the public figure', async () => {
+    const visitor = createBrowser(createTestApp())
+    for (let i = 0; i < 60; i += 1) assert.equal((await visitor.get(`/accuracy?x=${i}`)).status, 200)
+    const response = await visitor.get('/accuracy?x=60')
+    assert.deepEqual([response.status, response.headers['cache-control']], [429, 'no-store'])
+  })
+
   it('scores a race against the prediction saved before it', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)
@@ -135,6 +156,51 @@ describe('runs', () => {
   })
 })
 
+describe('one run from two brands', () => {
+  const setup = async () => {
+    const app = createTestApp()
+    const poor = { detail: 'summary', efforts: [], splits: [] }
+    const browser = await signedIn(app, { runs: [daysAgo(1, poor)] })
+    const [first] = (await browser.get('/runs')).json.runs
+    // Polar then sends the same run with full detail, so from now on Polar's copy is the one shown.
+    const addTwin = async () => {
+      app.brands.polar.state.runs = [daysAgo(1, { provider: 'polar', providerRunId: 'p1', distanceM: 8050 })]
+      await browser.link('polar')
+      const [kept, ...rest] = (await browser.get('/runs')).json.runs
+      assert.deepEqual([kept.provider, rest.length], ['polar', 0])
+      return kept
+    }
+    return { app, browser, first, addTwin }
+  }
+
+  it('finds the check-in and the page of the copy that was dropped', async () => {
+    const { browser, first, addTwin } = await setup()
+    const { checkIn } = (await browser.post('/checkins', { runId: first.id, pain: 1, area: 'knee' })).json
+    const kept = await addTwin()
+    assert.equal((await browser.get('/today')).json.lastRun.checkedIn, true)
+    assert.equal((await browser.get('/checkins')).json.checkIns[0].runId, kept.id)
+    for (const id of [kept.id, first.id]) {
+      const { json } = await browser.get(`/runs/${id}`)
+      assert.deepEqual([json.run.id, json.checkIn.id], [kept.id, checkIn.id])
+    }
+    assert.equal((await browser.get('/export')).json.checkIns[0].runId, first.id)
+  })
+
+  it('lets the runner change or take back a race marked on the dropped copy', async () => {
+    const { app, browser, first, addTwin } = await setup()
+    await browser.put(`/runs/${first.id}`, { isRace: true, raceDistanceM: 10000, officialTimeSec: 2700 })
+    const kept = await addTwin()
+    const { run } = (await browser.get(`/runs/${kept.id}`)).json
+    assert.deepEqual([run.isRace, run.raceDistanceM, run.officialTimeSec], [true, 10000, 2700])
+    const changed = (await browser.put(`/runs/${kept.id}`, { officialTimeSec: 2690 })).json.run
+    assert.deepEqual([changed.raceDistanceM, changed.officialTimeSec], [10000, 2690])
+    const { user } = await browser.me()
+    assert.equal((await app.store.listRuns(user.id)).filter((item) => item.isRace).length, 1)
+    await browser.put(`/runs/${kept.id}`, { isRace: false })
+    assert.equal((await browser.get('/runs')).json.runs[0].isRace, false)
+  })
+})
+
 describe('check-ins', () => {
   it('adds, lists and removes, and tells today about it', async () => {
     const app = createTestApp()
@@ -169,6 +235,9 @@ describe('check-ins', () => {
     }
     const clean = (await browser.post('/checkins', { pain: 0, area: 'knee', side: 'left', at: '2026-12-30T10:03:00Z' })).json.checkIn
     assert.deepEqual([clean.area, clean.side, clean.at], [null, null, NOW])
+    for (const [note, kept] of [['a\u0000b \ud83d', 'ab \ufffd'], [' \u0000 ', null], ['Fine \ud83d\ude00', 'Fine \ud83d\ude00']]) {
+      assert.equal((await browser.post('/checkins', { pain: 0, note })).json.checkIn.note, kept)
+    }
   })
 })
 
@@ -190,6 +259,17 @@ describe('profile', () => {
     assert.deepEqual([cleared.declaredLongestKm, cleared.declaredLongestAt], [null, null])
   })
 
+  it('takes the time zone without calling the sign-up questions answered', async () => {
+    const browser = await signedIn(createTestApp())
+    assert.equal((await browser.put('/profile', { utcOffsetMin: 330 })).json.profile.utcOffsetMin, 330)
+    assert.equal((await browser.me()).onboarded, false)
+    assert.deepEqual((await browser.me()).user.profile, { ...PROFILE, utcOffsetMin: 330 })
+    await browser.put('/profile', {})
+    assert.equal((await browser.me()).onboarded, true)
+    assert.equal((await browser.put('/profile', { utcOffsetMin: -720 })).json.profile.utcOffsetMin, -720)
+    assert.equal((await browser.me()).onboarded, true)
+  })
+
   it('refuses values that make no sense', async () => {
     const browser = await signedIn(createTestApp())
     for (const body of [
@@ -197,6 +277,8 @@ describe('profile', () => {
       { declaredLongestAt: '31/12/2026' }, { declaredRace: 5 }, { declaredRace: { distanceM: 5000 } },
       { declaredRace: { distanceM: 5000, timeSec: 300, date: '2026-12-01' } }, { declaredRace: { distanceM: 5000, timeSec: 1500, date: null } },
       { pastInjuries: ['elbow'] }, { pastInjuries: 'knee' }, { goalDistanceM: 5 }, { planWanted: 'yes' }, { isAdmin: true },
+      { utcOffsetMin: 841 }, { utcOffsetMin: -721 }, { utcOffsetMin: 5.5 }, { utcOffsetMin: '330' }, { utcOffsetMin: null },
+      { declaredLongestKm: 10, declaredLongestAt: '2026-12-01Tanything' }, { declaredLongestKm: 10, declaredLongestAt: '2026-12-01T25:00' },
     ]) {
       const response = await browser.put('/profile', body)
       assert.equal(response.status, 400, JSON.stringify(body))
@@ -228,6 +310,46 @@ describe('AI wording', () => {
     assert.equal((await browser.put('/consents', { ai: false })).json.consents.ai, false)
     assert.equal((await ask()).reason, 'no_consent')
     assert.equal(asked().length, 1)
+  })
+
+  it('sends nothing that rests on Garmin data until Garmin allows it', async () => {
+    const env = { GROQ_API_KEY: 'groq-key', GARMIN_WEBHOOK_SECRET: 'hook' }
+    const compared = async (providers, more = {}) => {
+      const app = createTestApp({ env: { ...env, ...more }, fetchImpl: reply('Fine.') })
+      const browser = await signedIn(app, { runs: [] })
+      const { user } = await browser.me()
+      await app.store.upsertRuns(user.id, providers.map((provider, i) => daysAgo(1 + i * 2, { provider })))
+      await browser.put('/consents', { ai: true })
+      const [{ id }] = (await browser.get('/runs')).json.runs
+      const { json } = await browser.post(`/runs/${id}/wording`)
+      return { json, asked: app.requests.filter((item) => item.url.includes('groq')).length }
+    }
+    // The run itself, then only one of the runs it is compared with.
+    for (const providers of [['garmin', 'coros', 'coros', 'coros'], ['coros', 'coros', 'garmin', 'coros']]) {
+      for (const GARMIN_AI_ALLOWED of [undefined, 'false', 'TRUE', '1']) {
+        const { json, asked } = await compared(providers, { GARMIN_AI_ALLOWED })
+        assert.deepEqual([json.source, json.reason, asked], ['code', 'brand_rules', 0])
+        assert.ok(json.text)
+      }
+      const allowed = await compared(providers, { GARMIN_AI_ALLOWED: 'true' })
+      assert.deepEqual([allowed.json.source, allowed.asked], ['ai', 1])
+    }
+    assert.equal((await compared(['coros', 'coros', 'coros', 'coros'])).json.source, 'ai')
+  })
+
+  it('counts sleep as Garmin data once Garmin was linked', async () => {
+    const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: reply('Fine.') })
+    const slow = { timerSec: 3200, elapsedSec: 3260, sleepMin: 300 }
+    const browser = await signedIn(app, { runs: [daysAgo(1, slow), ...[3, 5, 8].map((days) => daysAgo(days, { sleepMin: 480 }))] })
+    await browser.put('/consents', { ai: true })
+    const [{ id }] = (await browser.get('/runs')).json.runs
+    const { explanation } = (await browser.get(`/runs/${id}`)).json
+    assert.ok(explanation.reasons.some((reason) => reason.kind === 'sleep'))
+    assert.equal((await browser.post(`/runs/${id}/wording`)).json.source, 'ai')
+    app.brands.garmin.state.runs = []
+    await browser.link('garmin')
+    assert.equal((await browser.post(`/runs/${id}/wording`)).json.reason, 'brand_rules')
+    assert.equal(app.requests.filter((item) => item.url.includes('groq')).length, 1)
   })
 
   it('sends finished facts only', async () => {

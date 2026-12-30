@@ -9,8 +9,9 @@ import { getStore } from './store/index.js'
 
 const BODY_LIMIT_BYTES = 100 * 1024
 
-// A function call has about 60 seconds. These leave room to answer.
-const LIMITS = { syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000 }
+// A function call has 60 seconds (maxDuration in vercel.json). Linking uses authMs and then firstSyncMs.
+// These leave room for the database work around them.
+export const LIMITS = { syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000, pushMs: 20_000 }
 
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
@@ -39,10 +40,10 @@ const matchParts = (parts, segments) => {
  * Both become { segments: ['runs', '1'], query }.
  */
 const readUrl = (req) => {
-  const url = new URL(req.originalUrl || req.url, 'http://local')
-  const rewritten = /^\/api(\/index(\.js)?)?\/?$/.test(url.pathname) ? url.searchParams.get('__path') : null
-  url.searchParams.delete('__path')
   try {
+    const url = new URL(req.originalUrl || req.url, 'http://local')
+    const rewritten = /^\/api(\/index(\.js)?)?\/?$/.test(url.pathname) ? url.searchParams.get('__path') : null
+    url.searchParams.delete('__path')
     const segments =
       rewritten === null
         ? url.pathname.replace(/^\/api(?=\/|$)/, '').split('/').map(decodeURIComponent)

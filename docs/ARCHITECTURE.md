@@ -50,7 +50,8 @@ CheckIn = { id, userId, runId, at, pain, area, side, effort, note }
   // area: 'foot'|'ankle'|'achilles'|'calf'|'shin'|'knee'|'it_band'|'hamstring'|'quad'|'hip'|'glute'|'groin'|'back'|'other'|null
   // side: 'left'|'right'|'both'|null
 Profile = { declaredLongestKm, declaredLongestAt, declaredRace: { distanceM, timeSec, date }|null,
-            pastInjuries: [area], goalDistanceM, planWanted }
+            pastInjuries: [area], goalDistanceM, planWanted,
+            utcOffsetMin }                     // whole minutes from the device, left out until known. Does not count as onboarded
 ```
 
 Raw GPS and per-second samples are discarded after import. We keep the calculated efforts and splits only.
@@ -68,13 +69,15 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - `nonstopSec`: fastest window for the distance containing no pause of 10 s or longer. `watchSec`: fastest window on the timer clock
     (pauses hidden), with `watchPausedSec` = pause time inside that window. Interpolate at window edges. Linear-time two-pointer.
   - Smooth altitude before summing gain (ignore changes under 2 m).
-- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, basis, planned }`
+- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, basis, planned, rest }`
   - Longest single run in the last 30 days, plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
   - `planned`: `{ km, jumpPct, level }`, level 'within' (<=10%), 'over' (10-30%), 'far_over' (>30-100%), 'double' (>100%).
   - Claims allowed: "A bigger jump was linked with more injuries in one large study." Caveat always says it is a guide, not a guarantee.
-  - Pain >= 2 in the last 7 days adds a caveat to run less or rest.
+  - Pain >= 2 in the last 7 days, or a `see_physio` pattern, sets `rest: true`: the headline says rest and the UI hides the distance.
+  - A past injury adds a line of caution. It never changes the number.
+  - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
 - `honestRecords({ runs })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt }|null, watch: { sec, pausedSec, runId, startAt }|null, differs }] }`
 - `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, runId } }`
   - Riegel `t2 = t1 * (d2/d1)^1.06` from `nonstopSec` efforts (official race times when set) and `declaredRace`, last 90 days, effort >= 1500 m
@@ -100,7 +103,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 - `mergeRuns(runs)` -> runs with duplicates from two brands removed (same start within 3 min and distance within 5%); keeps the richest `detail`.
 - `factsForAi(kind, answer)` -> small plain object of finished numbers only: no ids, names, coordinates, notes or dates finer than a day.
 - `checkAiText(text, facts)` -> `{ ok, reason }`. Rejects text with any number not present in `facts` (allow rounding shown in facts and words such as "one"), over 600 characters, or medical/diagnostic or guarantee wording.
-- `format.js`: `formatClock(sec)` -> '24:37' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '7 min 37 s'.
+- `format.js`: `formatClock(sec)` -> '23:48' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '6 min 52 s'.
 
 ## Store (`server/store/index.js` -> `getStore()`)
 
@@ -109,10 +112,11 @@ its keys are in `.env`. Both drivers implement and pass the same contract test (
 
 ```
 createUser({ displayName, isDemo }) getUser(id) updateUser(id, patch) deleteUser(id)      // delete cascades to everything
-upsertConnection({ userId, provider, providerUserId, tokens, meta }) listConnections(userId) getConnection(userId, id)
-findConnection(provider, providerUserId) updateConnection(id, patch) deleteConnection(userId, id) listActiveConnections({ limit })
+upsertConnection({ userId, provider, providerUserId, tokens, meta }) listConnections(userId, { includeUnlinked }) getConnection(userId, id)
+findConnection(provider, providerUserId) updateConnection(id, patch, { linkId }) deleteConnection(userId, id) listActiveConnections({ limit })
+unlinkConnection(userId, id)                                                               // leaves only the account id, status 'unlinked'
 claimSync(connectionId, nowIso, minIntervalSec) -> boolean                                  // atomic
-upsertRuns(userId, runs) -> { added, updated } listRuns(userId, { sinceIso, limit }) getRun(userId, id) updateRun(userId, id, patch) deleteRunsByProvider(userId, provider)
+upsertRuns(userId, runs) -> { added, updated } listRuns(userId, { sinceIso, limit }) getRun(userId, id) updateRun(userId, id, patch) deleteRuns(userId, ids) deleteRunsByProvider(userId, provider)
 addCheckIn listCheckIns(userId, { sinceIso }) deleteCheckIn(userId, id)
 savePrediction (one per user, distance and day) listPredictions(userId)
 addConsent({ userId, kind, granted, version, at }) listConsents(userId)                    // append-only
@@ -123,6 +127,19 @@ accuracySummary() -> { races, inside }                                          
 ```
 `tokens` is always an encrypted string. The store never sees plain tokens. User = `{ id, displayName, isDemo, profile, createdAt }`.
 
+Connection `status` is `active`, `reconnect` or `unlinked`. An unlinked record is only found by `findConnection` and by
+`listConnections` with `includeUnlinked`; it is never synced, and only `upsertConnection` (linking again) brings it back.
+`linkId` changes at every link and unlink. A sync passes the one it started with, so it cannot write old tokens over a new link.
+`coarseIds` are the runs this link already fetched that came without full detail.
+
+## Sync
+
+- The first sync asks for 90 days. Later ones look back 14 days before the last complete sync, because a watch that was offline uploads late.
+- Only runs with detail `samples` count as known. Others are asked for again for 3 days, and once after each new link.
+- `fetchRuns` gets the runner's `utcOffsetMin` as a fallback, for files that do not say which time zone they are in.
+- A call has 60 seconds (`maxDuration` in `vercel.json`). The budgets in `server/app.js` must fit inside it.
+- Check-ins on a run that `mergeRuns` drops as a duplicate are read as check-ins on the run that was kept.
+
 ## HTTP API
 
 JSON. Errors: `{ error: { code, message } }`, message safe to show. Writes need a same-origin `Origin` header. Session cookie `sc_session`:
@@ -132,9 +149,9 @@ HttpOnly, SameSite=Lax, Secure in production, 30 days.
 | --- | --- |
 | `GET /api/me` | `{ user: { id, displayName, isDemo, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect }], consents: { storage, ai, adult }, onboarded, demoAvailable }` |
 | `GET /api/providers` | `{ providers: [{ id, name, status, note, sendsHistory }] }`, status `ready`, `needs_setup`, `awaiting_approval`, `later` |
-| `GET /api/connect/:provider/start?adult=1&storage=1` | 302 to the brand. 400 without both consents. |
+| `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
 | `GET /api/connect/:provider/callback` | 302 to `/welcome` (new) or `/today`; errors go to `/connect?error=<code>` |
-| `DELETE /api/connections/:id?runs=keep\|delete` | `{ ok }`. Revokes at the brand first. |
+| `DELETE /api/connections/:id?runs=keep\|delete` | `{ ok }`. Revokes at the brand first. The account id can stay behind, see Privacy. |
 | `POST /api/demo` | Creates a sample runner. 404 unless `DEMO_MODE=true` (dev default). |
 | `POST /api/logout` | `{ ok }` |
 | `PUT /api/profile` | body: any Profile fields -> `{ profile }` |
@@ -144,7 +161,7 @@ HttpOnly, SameSite=Lax, Secure in production, 30 days.
 | `GET /api/runs?limit=` | `{ runs }` |
 | `GET /api/runs/:id` | `{ run, explanation, checkIn }` |
 | `PUT /api/runs/:id` | body `{ isRace, raceDistanceM, officialTimeSec }` -> `{ run }` |
-| `POST /api/runs/:id/wording` | `{ text, source: 'ai'\|'code', reason }` |
+| `POST /api/runs/:id/wording` | `{ text, source: 'ai'\|'code', reason }`. `reason` is null, `demo`, `no_consent`, `brand_rules`, `not_set_up`, `busy`, `failed` or `check_failed` |
 | `GET /api/records` | `{ records }` |
 | `GET /api/race?distanceM=` | `{ race, history: scorePredictions result }` |
 | `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }` |
@@ -170,6 +187,13 @@ Brands that send no history make the two sign-up questions essential.
 
 - Consent to store runs and being 18 or over are recorded before linking. AI consent is separate, off by default, and withdrawable.
 - Tokens are encrypted with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`).
+- Unlinking deletes the tokens and everything else about the link, but keeps the brand name and the runner's account id there.
+  There are no passwords, so this is how the runner gets back in. With `runs=delete` it goes too, unless it is the only way back.
+  Deleting the account deletes it. The export lists it with status `unlinked`.
+- Unlinking with `runs=delete` deletes that brand's runs. Sleep, check-ins and past race ranges stay until the account is deleted.
+- Nothing that may rest on Garmin data goes to the AI provider until Garmin approves it: the run, any Garmin run from the period
+  it is compared with, or sleep once Garmin was linked. `GARMIN_AI_ALLOWED=true` lifts this. Until then the runner gets the text written by code.
+- A visit is counted once a day (`/api/me` or `/api/today`), as a date only.
 - Weather lookups send a position rounded to 0.1 degree and a date, nothing about the runner.
 - Logs never contain tokens, codes, health values, names or full callback URLs.
 - One request exports everything; one request deletes everything.

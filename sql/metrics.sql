@@ -1,8 +1,11 @@
 -- Product gate: of the first 100 real runners, how many opened the site in the week that
 -- starts 30 days after they joined? The proposed bar is 40.
 --
--- Days are UTC. Demo runners are left out. A runner who deleted their account is gone from
--- this count too, so read a low "joined" number with that in mind.
+-- "Opened the site" means one row in sc_visits, written by GET /api/me and GET /api/today.
+--
+-- Days are UTC. Demo runners are left out. A runner who deleted their account leaves this count and
+-- the next runner to join takes their place, so the figure can look better than it was. "joined" does
+-- not show this.
 
 with first_100 as (
   select

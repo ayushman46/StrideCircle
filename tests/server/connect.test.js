@@ -12,8 +12,7 @@ describe('linking a watch', () => {
     const browser = createBrowser(app)
     for (const query of ['', '?adult=1', '?storage=1', '?adult=0&storage=1', '?adult=true&storage=true']) {
       const response = await browser.get(`/connect/coros/start${query}`)
-      assert.equal(response.status, 400)
-      assert.equal(response.json.error.code, 'consent_needed')
+      assert.deepEqual([response.status, response.location], [302, '/connect?error=consent'])
     }
     assert.equal(app.brands.coros.calls.length, 0)
     assert.equal(browser.jar.size, 0)
@@ -22,14 +21,57 @@ describe('linking a watch', () => {
   it('refuses a start sent from another site with the boxes already ticked', async () => {
     const app = createTestApp()
     const response = await createBrowser(app).get('/connect/coros/start?adult=1&storage=1', { headers: { 'sec-fetch-site': 'cross-site' } })
-    assert.equal(response.status, 403)
+    assert.deepEqual([response.status, response.location], [302, '/connect?error=state'])
     assert.equal(app.brands.coros.calls.length, 0)
+  })
+
+  it('shows the boxes when the ready-ticked link comes from a chat or an email', async () => {
+    const app = createTestApp()
+    const start = (site) => createBrowser(app).get('/connect/coros/start?adult=1&storage=1', { headers: { 'sec-fetch-site': site } })
+    assert.equal((await start('none')).location, '/connect')
+    assert.equal((await start('same-site')).location, '/connect?error=state')
+    assert.equal(app.brands.coros.calls.length, 0)
+    assert.match((await start('same-origin')).location, /^https:\/\/brand\.example\//)
+  })
+
+  it('sends somebody who tried too often back to the page, not to raw JSON', async () => {
+    const app = createTestApp()
+    const start = () => createBrowser(app).get('/connect/coros/start?adult=1&storage=1')
+    for (let i = 0; i < 30; i += 1) await start()
+    const response = await start()
+    assert.deepEqual([response.status, response.location, response.text], [302, '/connect?error=too_many', undefined])
+    assert.equal(app.brands.coros.named('startAuth').length, 30)
+  })
+
+  it('has the time zone from the connect link in time for the first sync', async () => {
+    for (const [sent, used] of [['330', 330], ['-720', -720], ['0', 0], ['841', null], ['-721', null], ['5.5', null], ['x', null], ['', null]]) {
+      const app = createTestApp()
+      const browser = createBrowser(app)
+      const { location } = await browser.get(`/connect/coros/start?adult=1&storage=1&utcOffsetMin=${sent}`)
+      const state = new URL(location).searchParams.get('state')
+      assert.equal((await browser.get(`/connect/coros/callback?code=c&state=${state}`)).location, '/welcome')
+      assert.equal(app.brands.coros.named('fetchRuns')[0].utcOffsetMin, used, sent)
+      const me = await browser.me()
+      assert.equal(me.user.profile.utcOffsetMin ?? null, used)
+      assert.equal(me.onboarded, false)
+    }
+  })
+
+  it('cleans the name a brand sends, so an odd one cannot block sign-in', async () => {
+    for (const [sent, kept] of [['A\u0000sha \ud83d', 'Asha \ufffd'], [' \u0000 ', null], [undefined, null]]) {
+      const app = createTestApp()
+      const { finishAuth } = app.brands.coros.provider
+      app.brands.coros.provider.finishAuth = async (args) => ({ ...(await finishAuth(args)), displayName: sent })
+      const browser = createBrowser(app)
+      await browser.link()
+      assert.equal((await browser.me()).user.displayName, kept)
+    }
   })
 
   it('handles unknown brands, brands not ready and a brand that is down', async () => {
     const app = createTestApp({ listProviders: () => [{ id: 'polar', status: 'needs_setup' }, { id: 'coros', status: 'ready' }] })
     const browser = createBrowser(app)
-    assert.equal((await browser.get('/connect/nike/start?adult=1&storage=1')).status, 404)
+    assert.equal((await browser.get('/connect/nike/start?adult=1&storage=1')).location, '/connect?error=not_ready')
     assert.equal((await browser.get('/connect/polar/start?adult=1&storage=1')).location, '/connect?error=not_ready')
     app.brands.coros.state.fail = { startAuth: providerError('temporary') }
     assert.equal((await browser.get('/connect/coros/start?adult=1&storage=1')).location, '/connect?error=temporary')
@@ -250,6 +292,78 @@ describe('unlinking', () => {
     const coros = (await browser.me()).connections.find((item) => item.provider === 'coros')
     assert.equal((await browser.delete(`/connections/${coros.id}?runs=delete`)).status, 200)
     assert.deepEqual((await browser.get('/runs')).json.runs.map((run) => run.provider), ['polar'])
+  })
+
+  it('lets a runner who unlinked their only watch back into the same account', async () => {
+    for (const runs of ['keep', 'delete']) {
+      const app = createTestApp()
+      const browser = await signedIn(app)
+      const { user, connections: [{ id }] } = await browser.me()
+      await browser.delete(`/connections/${id}?runs=${runs}`)
+      const [left] = await app.store.listConnections(user.id, { includeUnlinked: true })
+      assert.deepEqual([left.providerUserId, left.status, left.tokens, left.meta], ['coros-account', 'unlinked', null, {}])
+      assert.deepEqual((await browser.post('/sync')).json.results, [])
+      assert.equal((await browser.delete(`/connections/${id}`)).status, 404)
+      const exported = (await browser.get('/export')).json.connections
+      assert.deepEqual(exported.map((item) => [item.providerUserId, item.status]), [['coros-account', 'unlinked']])
+
+      const back = createBrowser(app)
+      await back.link()
+      const me = await back.me()
+      assert.equal(me.user.id, user.id)
+      assert.deepEqual(me.connections.map((item) => item.status), ['active'])
+      assert.equal((await back.get('/runs')).json.runs.length, 1)
+      assert.equal((await app.store.listConsents(user.id)).length, 4)
+    }
+  })
+
+  it('removes the account id too when the runs go and another brand still leads back', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    await browser.link('polar')
+    const { user, connections } = await browser.me()
+    const [coros, polar] = connections
+    await browser.delete(`/connections/${polar.id}?runs=keep`)
+    await browser.delete(`/connections/${coros.id}?runs=delete`)
+    const left = await app.store.listConnections(user.id, { includeUnlinked: true })
+    assert.deepEqual(left.map((item) => [item.provider, item.status]), [['polar', 'unlinked']])
+    const stranger = createBrowser(app)
+    await stranger.link('coros')
+    assert.notEqual((await stranger.me()).user.id, user.id)
+  })
+
+  it('leaves one way back when two watches are removed at the same moment', async () => {
+    const app = createTestApp({ store: createSupabaseStore({ getClient: () => createFakeSupabase() }) })
+    const browser = await signedIn(app)
+    await browser.link('polar')
+    const { user, connections } = await browser.me()
+    const answers = await Promise.all(connections.map(({ id }) => browser.delete(`/connections/${id}?runs=delete`)))
+    assert.deepEqual(answers.map((item) => item.status), [200, 200])
+    const left = await app.store.listConnections(user.id, { includeUnlinked: true })
+    assert.ok(left.length >= 1)
+    assert.ok(left.every((item) => item.status === 'unlinked' && item.tokens === null))
+  })
+
+  it('never gives an unlinked watch to another runner', async () => {
+    const app = createTestApp()
+    const ann = await signedIn(app, { account: 'ann' })
+    const { connections: [{ id }] } = await ann.me()
+    await ann.delete(`/connections/${id}`)
+    const ben = await signedIn(app, { account: 'ben' })
+    app.brands.coros.state.account = 'ann'
+    assert.equal((await ben.link()).location, '/connect?error=already_linked')
+    assert.equal((await ben.me()).connections.length, 1)
+  })
+
+  it('fetches a second account\'s runs again when the first account at that brand is removed', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app, { account: 'one' })
+    app.brands.coros.state.account = 'two'
+    await browser.link()
+    const { user, connections } = await browser.me()
+    await browser.delete(`/connections/${connections[0].id}?runs=delete`)
+    const [left] = await app.store.listConnections(user.id)
+    assert.deepEqual([left.providerUserId, left.syncedTo], ['two', null])
   })
 
   it('refuses other people\'s links, bad ids and bad choices', async () => {

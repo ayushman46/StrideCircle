@@ -146,6 +146,62 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.equal((await store.listRuns(ben.id)).length, 1)
     })
 
+    it('keeps the richer copy when two imports of a new run race', async () => {
+      const summary = makeRun({ providerRunId: 'r1', detail: 'summary', efforts: [], splits: [], distanceM: 1 })
+      for (const pair of [[summary, makeRun({ providerRunId: 'r1' })], [makeRun({ providerRunId: 'r1' }), summary]]) {
+        const { store, ann } = await setup()
+        const results = await Promise.all(pair.map((run) => store.upsertRuns(ann.id, [run])))
+        assert.equal(results[0].added + results[1].added, 1)
+        const runs = await store.listRuns(ann.id)
+        assert.equal(runs.length, 1)
+        assert.deepEqual([runs[0].detail, runs[0].distanceM, runs[0].splits.length], ['samples', 8000, 1])
+      }
+    })
+
+    it('keeps only the account id of an unlinked brand, until the runner links it again', async () => {
+      const { store, ann, ben } = await setup()
+      const linked = await link(store, ann)
+      await store.updateConnection(linked.id, { lastSyncAt: NOW, syncedTo: NOW, coarseIds: ['r1'] })
+      assert.equal(await store.unlinkConnection(ben.id, linked.id), false)
+      assert.equal(await store.unlinkConnection(ann.id, linked.id), true)
+      assert.equal(await store.unlinkConnection(ann.id, linked.id), false)
+      assert.deepEqual(await store.listConnections(ann.id), [])
+      assert.equal(await store.getConnection(ann.id, linked.id), null)
+      assert.deepEqual(await store.listActiveConnections({ limit: 10 }), [])
+      assert.equal(await store.claimSync(linked.id, NOW, 60), false)
+      assert.equal(await store.updateConnection(linked.id, { status: 'active', tokens: 'late' }), null)
+      const [left] = await store.listConnections(ann.id, { includeUnlinked: true })
+      assert.deepEqual(left, {
+        id: linked.id, userId: ann.id, provider: 'coros', providerUserId: 'c-Ann', status: 'unlinked', tokens: null, meta: {},
+        linkId: left.linkId, coarseIds: [], syncClaimedAt: null, lastSyncAt: null, syncedTo: null, createdAt: NOW,
+      })
+      await assert.rejects(link(store, ben, { providerUserId: 'c-Ann' }), { code: 'already_linked' })
+      const again = await link(store, ann)
+      assert.deepEqual([again.id, again.status, again.tokens], [linked.id, 'active', 'sealed'])
+    })
+
+    it('ignores a write meant for an earlier link', async () => {
+      const { store, ann } = await setup()
+      const first = await link(store, ann)
+      const second = await link(store, ann, { tokens: 'new' })
+      assert.notEqual(first.linkId, second.linkId)
+      assert.equal(await store.updateConnection(first.id, { tokens: 'old', status: 'reconnect' }, { linkId: first.linkId }), null)
+      const now = await store.getConnection(ann.id, first.id)
+      assert.deepEqual([now.tokens, now.status], ['new', 'active'])
+      assert.equal((await store.updateConnection(first.id, { tokens: 'newer' }, { linkId: second.linkId })).tokens, 'newer')
+    })
+
+    it('deletes chosen runs of one runner only', async () => {
+      const { store, ann, ben } = await setup()
+      for (const user of [ann, ben]) await store.upsertRuns(user.id, [makeRun({ providerRunId: 'a' }), makeRun({ providerRunId: 'b' })])
+      const ids = [...(await store.listRuns(ann.id)), ...(await store.listRuns(ben.id))]
+        .filter((run) => run.providerRunId === 'a').map((run) => run.id)
+      assert.equal(await store.deleteRuns(ann.id, ids), 1)
+      assert.deepEqual((await store.listRuns(ann.id)).map((run) => run.providerRunId), ['b'])
+      assert.equal((await store.listRuns(ben.id)).length, 2)
+      assert.equal(await store.deleteRuns(ann.id, []), 0)
+    })
+
     it('counts a run listed twice in one import once', async () => {
       const { store, ann } = await setup()
       const result = await store.upsertRuns(ann.id, [makeRun({ providerRunId: 'r1' }), makeRun({ providerRunId: 'r1' })])
@@ -303,9 +359,8 @@ describe('supabase driver', () => {
     assert.equal(sent[0].method, 'PATCH')
     assert.match(sent[0].url, /or=\(sync_claimed_at\.is\.null,sync_claimed_at\.lte\."2026-12-30T09:00:00\.000Z"\)/)
     await store.upsertRuns(NOBODY, [makeRun({ providerRunId: 'r1' })])
-    const write = sent.at(-1)
-    assert.equal(write.method, 'POST')
-    assert.match(write.headers.get('prefer'), /resolution=merge-duplicates/)
+    const write = sent.findLast((item) => item.method === 'POST')
+    assert.match(write.headers.get('prefer'), /resolution=(merge|ignore)-duplicates/)
     assert.doesNotMatch(write.url + write.body, /is_race|race_distance_m|official_time_sec/)
   })
 

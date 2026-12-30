@@ -1,10 +1,11 @@
 import {
   explainRun, honestRecords, painPattern, raceRange, safeDistance, scorePredictions, simplePlan, weeklyAction,
 } from '../../shared/engine/index.js'
+import { clientIp, tooMany } from '../lib/guards.js'
 import { json } from '../lib/http.js'
 import { loadRunner } from '../lib/runner.js'
-import { dayOf } from '../lib/time.js'
 import { parsePlannedKm, parseRaceDistance } from '../lib/validate.js'
+import { countVisit } from '../lib/visits.js'
 
 const MIN_RACES_TO_PUBLISH = 20
 
@@ -14,8 +15,7 @@ const today = async ({ ctx, user, query }) => {
   const [{ runs, checkIns, profile }, connections] = await Promise.all([
     loadRunner(ctx.store, user),
     ctx.store.listConnections(user.id),
-    // Counting visits is for us, not for the runner, so it must never break the page.
-    ctx.store.markVisit(user.id, dayOf(nowIso)).catch((error) => ctx.logError('visit', error)),
+    countVisit(ctx, user),
   ])
   const run = runs.reduce((latest, item) => (!latest || item.startAt > latest.startAt ? item : latest), null)
   return json({
@@ -51,7 +51,9 @@ const plan = async ({ ctx, user }) => {
   return json({ plan: simplePlan({ runs, profile, checkIns, nowIso: ctx.nowIso() }) })
 }
 
-const accuracy = async ({ ctx }) => {
+const accuracy = async ({ ctx, req }) => {
+  // It reads every race, and adding anything to the address gets past the shared cache.
+  if (!ctx.limiter.allow(`accuracy:${clientIp(req, ctx.env)}`, 60, 10 * 60 * 1000)) throw tooMany()
   const { races, inside } = await ctx.store.accuracySummary()
   const ready = races >= MIN_RACES_TO_PUBLISH
   return json(

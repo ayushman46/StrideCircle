@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { createApp } from '../../server/app.js'
+import { createApp, LIMITS } from '../../server/app.js'
+import { REFRESH_MS } from '../../server/lib/sync.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { signSession, verifySession, SESSION_COOKIE } from '../../server/lib/session.js'
 import { seal, unseal } from '../../server/lib/crypto.js'
@@ -33,6 +35,7 @@ describe('routing', () => {
     const app = createTestApp()
     assert.equal((await send(app.handler, 'GET', '/api/nothing')).status, 404)
     assert.equal((await send(app.handler, 'GET', '/api/%E0%A4%A')).status, 404)
+    assert.equal((await send(app.handler, 'GET', '//')).status, 404)
     const wrong = await send(app.handler, 'POST', '/api/today', { headers: { origin: BASE } })
     assert.equal(wrong.status, 405)
     assert.equal(wrong.headers.allow, 'GET, HEAD')
@@ -159,6 +162,14 @@ describe('same-origin check', () => {
     assert.equal(await status({ origin: 'http://localhost:8787' }), 200)
   })
 
+  it('refuses a plain http page when the site is on https', async () => {
+    const app = createTestApp({ env: { APP_BASE_URL: 'https://stride.example' } })
+    const status = async (origin) =>
+      (await send(app.handler, 'POST', '/api/logout', { headers: { origin, host: 'stride.example' } })).status
+    assert.equal(await status('http://stride.example'), 403)
+    assert.equal(await status('https://stride.example'), 200)
+  })
+
   it('covers every write except the brand webhook', async () => {
     const app = createTestApp({ env: { GARMIN_WEBHOOK_SECRET: 'hook' } })
     const evil = { headers: { origin: 'https://evil.example' } }
@@ -235,6 +246,29 @@ describe('sealed values', () => {
     assert.equal(unseal(parts.join('.'), KEY, 'tokens:coros:1'), null)
     for (const bad of [null, undefined, '', 'v1', 'v1.a.b.c', {}]) assert.equal(unseal(bad, KEY, 'x'), null)
     assert.notEqual(seal({ a: 1 }, KEY, 'x'), seal({ a: 1 }, KEY, 'x'))
+  })
+})
+
+describe('Vercel settings', () => {
+  const settings = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'))
+
+  it('gives a call long enough for a sync, a link and a push', () => {
+    const { maxDuration } = settings.functions['api/index.js']
+    assert.equal(maxDuration, 60)
+    const room = 10_000 // for the database, before and after
+    for (const needed of [LIMITS.syncMs, LIMITS.authMs + LIMITS.firstSyncMs, LIMITS.pushMs]) {
+      assert.ok(needed + room <= maxDuration * 1000)
+    }
+    // A refresh is waited for even when it outlasts the first sync's budget.
+    assert.ok(LIMITS.firstSyncMs >= REFRESH_MS)
+  })
+
+  it('sends API calls to the function and everything else to the page', () => {
+    const [api, page] = settings.rewrites.map(({ source, destination }) => [new RegExp(`^${source}$`), destination])
+    assert.equal('/api/runs/1'.replace(...api), '/api/index?__path=runs/1')
+    assert.ok(page[0].test('/today') && page[0].test('/') && !page[0].test('/api/runs/1'))
+    assert.equal(page[1], '/index.html')
+    assert.deepEqual(settings.crons.map((item) => item.path), ['/api/cron/sync'])
   })
 })
 

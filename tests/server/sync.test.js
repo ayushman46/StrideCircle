@@ -3,8 +3,10 @@ import { describe, it } from 'node:test'
 import { unsealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
 import { addWeather } from '../../server/lib/weather.js'
+import { createSupabaseStore } from '../../server/store/supabase.js'
 import { createBrowser, createTestApp, NOW, providerError, send, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
+import { createFakeSupabase } from './helpers/fake-supabase.js'
 
 const LATER = '2026-12-30T12:00:00.000Z'
 const statuses = (response) => response.json.results.map((item) => [item.provider, item.status, item.added])
@@ -23,7 +25,7 @@ const hourly = (day, values = {}) => ({
 })
 
 describe('sync', () => {
-  it('asks for 90 days first, then for three days before the last sync', async () => {
+  it('asks for 90 days first, then for 14 days before the last sync', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)
     app.clock.now = LATER
@@ -31,7 +33,7 @@ describe('sync', () => {
     const [first, second] = app.brands.coros.named('fetchRuns')
     assert.equal(first.sinceIso, '2026-10-01T10:00:00.000Z')
     assert.deepEqual(first.knownIds, [])
-    assert.equal(second.sinceIso, '2026-12-27T10:00:00.000Z')
+    assert.equal(second.sinceIso, '2026-12-16T10:00:00.000Z')
     assert.equal(second.nowIso, LATER)
     assert.deepEqual(second.knownIds, ['run-1'])
     assert.ok(second.deadlineAt > Date.now())
@@ -48,6 +50,73 @@ describe('sync', () => {
     await browser.post('/sync')
     assert.deepEqual(app.brands.coros.named('fetchRuns')[1].knownIds, ['old'])
     assert.equal((await browser.get('/runs')).json.runs[0].detail, 'samples')
+  })
+
+  it('finds a run that reaches the brand five days late, though syncs ran in between', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const uploaded = []
+    app.brands.coros.provider.fetchRuns = async ({ sinceIso, knownIds }) => ({
+      runs: uploaded.filter((run) => run.startAt >= sinceIso && !knownIds.includes(run.providerRunId)),
+    })
+    for (const day of ['2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04']) {
+      app.clock.now = `${day}T10:00:00.000Z`
+      assert.equal((await browser.post('/sync')).json.results[0].status, 'ok')
+    }
+    uploaded.push(makeRun({ providerRunId: 'late', startAt: '2026-12-30T18:00:00.000Z' }))
+    app.clock.now = '2027-01-05T10:00:00.000Z'
+    assert.deepEqual(statuses(await browser.post('/sync')), [['coros', 'ok', 1]])
+    app.clock.now = '2027-01-06T10:00:00.000Z'
+    assert.deepEqual(statuses(await browser.post('/sync')), [['coros', 'ok', 0]])
+  })
+
+  it('knows runs older than the period asked for, which some brands list by upload time', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app, { runs: [makeRun({ providerRunId: 'old', startAt: '2026-11-20T06:00:00.000Z' })] })
+    app.clock.now = LATER
+    await browser.post('/sync')
+    assert.deepEqual(app.brands.coros.named('fetchRuns')[1].knownIds, ['old'])
+  })
+
+  it('asks again for runs without full detail once per link, and not at every sync', async () => {
+    const app = createTestApp()
+    const coarse = [
+      makeRun({ providerRunId: 'c1', detail: 'splits', startAt: '2026-12-01T06:00:00.000Z' }),
+      makeRun({ providerRunId: 'c2', detail: 'summary', startAt: '2026-11-01T06:00:00.000Z' }),
+      makeRun({ providerRunId: 'full', startAt: '2026-11-15T06:00:00.000Z' }),
+    ]
+    const browser = await signedIn(app, { runs: coarse })
+    const last = () => app.brands.coros.named('fetchRuns').at(-1)
+    app.clock.now = LATER
+    await browser.post('/sync')
+    assert.deepEqual([...last().knownIds].sort(), ['c1', 'c2', 'full'])
+
+    // The runner links again and now allows location. The first try only gets halfway.
+    app.clock.now = '2026-12-30T14:00:00.000Z'
+    Object.assign(app.brands.coros.state, { runs: [makeRun({ providerRunId: 'c1', startAt: coarse[0].startAt })], partial: true })
+    await browser.link()
+    assert.equal(last().sinceIso, '2026-10-01T14:00:00.000Z')
+    assert.deepEqual(last().knownIds, ['full'])
+    app.clock.now = '2026-12-30T16:00:00.000Z'
+    Object.assign(app.brands.coros.state, { runs: [coarse[1]], partial: true })
+    await browser.post('/sync')
+    assert.deepEqual([...last().knownIds].sort(), ['c1', 'full'])
+    // c2 still has no more detail. It must not be fetched again, or older runs would never get their turn.
+    app.clock.now = '2026-12-30T18:00:00.000Z'
+    await browser.post('/sync')
+    assert.deepEqual([...last().knownIds].sort(), ['c1', 'c2', 'full'])
+    const { runs } = (await browser.get('/runs')).json
+    assert.equal(runs.find((run) => run.providerRunId === 'c1').detail, 'samples')
+  })
+
+  it('gives the brand the time zone the runner is in', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    assert.equal(app.brands.coros.named('fetchRuns')[0].utcOffsetMin, null)
+    await browser.put('/profile', { utcOffsetMin: 330 })
+    app.clock.now = LATER
+    await browser.post('/sync')
+    assert.equal(app.brands.coros.named('fetchRuns')[1].utcOffsetMin, 330)
   })
 
   it('waits between syncs, and lets only one of several requests through', async () => {
@@ -114,6 +183,42 @@ describe('sync', () => {
     assert.doesNotMatch(connection.tokens, /rotated/)
   })
 
+  it('keeps renewed tokens through a database hiccup, and when time ran out during the refresh', async () => {
+    const app = createTestApp({ limits: { syncMs: 30 } })
+    const browser = await signedIn(app)
+    app.clock.now = LATER
+    const renewed = { accessToken: 'second', refreshToken: 'rotated' }
+    app.brands.coros.provider.refresh = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      return renewed
+    }
+    const { updateConnection } = app.store
+    let hiccups = 2
+    app.store.updateConnection = async (id, patch, ...rest) => {
+      if (patch.tokens && hiccups-- > 0) throw new Error('database')
+      return updateConnection.call(app.store, id, patch, ...rest)
+    }
+    await browser.post('/sync')
+    assert.deepEqual(unsealTokens(await connectionOf(app, browser), readEncryptionKey(app.env)), renewed)
+  })
+
+  it('does not let a sync from an earlier link break a new one', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    app.clock.now = LATER
+    let relinked = false
+    app.brands.coros.provider.refresh = async () => {
+      if (relinked) return null
+      relinked = true
+      await browser.link()
+      throw providerError('reconnect')
+    }
+    await browser.post('/sync')
+    const connection = await connectionOf(app, browser)
+    assert.equal(connection.status, 'active')
+    assert.equal(unsealTokens(connection, readEncryptionKey(app.env)).accessToken, 'access-token-value')
+  })
+
   it('asks to reconnect when the stored tokens cannot be opened', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)
@@ -133,7 +238,7 @@ describe('sync', () => {
     await browser.post('/sync')
     assert.deepEqual(
       app.brands.coros.named('fetchRuns').map((call) => call.sinceIso),
-      ['2026-10-01T10:00:00.000Z', '2026-10-01T12:00:00.000Z', '2026-12-27T12:00:00.000Z'],
+      ['2026-10-01T10:00:00.000Z', '2026-10-01T12:00:00.000Z', '2026-12-16T12:00:00.000Z'],
     )
   })
 
@@ -190,6 +295,54 @@ describe('sync', () => {
     }
     await browser.post('/sync')
     assert.deepEqual(await app.store.listRuns(userId), [])
+  })
+
+  it('does not bring runs back when the watch is unlinked while they are being saved', async () => {
+    for (const [runs, left] of [['delete', []], ['keep', ['run-1']]]) {
+      const app = createTestApp()
+      const browser = await signedIn(app)
+      const { id, userId } = await connectionOf(app, browser)
+      app.clock.now = LATER
+      app.brands.coros.state.runs = [makeRun({ name: 'Again' }), makeRun({ providerRunId: 'run-2', startAt: '2026-12-30T06:00:00.000Z' })]
+      const { upsertRuns } = app.store
+      app.store.upsertRuns = async (...args) => {
+        assert.equal((await browser.delete(`/connections/${id}?runs=${runs}`)).status, 200)
+        return upsertRuns.apply(app.store, args)
+      }
+      await browser.post('/sync')
+      assert.deepEqual((await app.store.listRuns(userId)).map((run) => run.providerRunId), left)
+      const [identity] = await app.store.listConnections(userId, { includeUnlinked: true })
+      assert.deepEqual([identity.status, identity.tokens], ['unlinked', null])
+    }
+  })
+
+  it('does not bring runs back when they are deleted during a weather lookup', async () => {
+    let userId
+    const app = createTestApp({
+      fetchImpl: async () => {
+        if (userId) await app.store.deleteRunsByProvider(userId, 'coros')
+        return Response.json(hourly('2026-12-29', userId ? {} : { temperature_2m: [] }))
+      },
+    })
+    const browser = await signedIn(app)
+    userId = (await browser.me()).user.id
+    app.clock.now = LATER
+    await browser.post('/sync')
+    assert.deepEqual(await app.store.listRuns(userId), [])
+  })
+
+  it('stores the good runs and nights when the brand sends values the database would refuse', async () => {
+    const app = createTestApp({ store: createSupabaseStore({ getClient: () => createFakeSupabase() }) })
+    app.brands.coros.state.sleep = [{ date: '2026-13-45', minutes: 400 }, { date: '2026-02-30', minutes: 400 }, { date: '2026-12-29', minutes: 410 }]
+    const browser = await signedIn(app, {
+      runs: [
+        makeRun({ providerRunId: 'big', elapsedSec: 1e12, timerSec: 1e12 }),
+        makeRun({ providerRunId: 'nul\u0000', name: 'Hill \ud83d run\u0000' }),
+      ],
+    })
+    const { runs } = (await browser.get('/runs')).json
+    assert.deepEqual(runs.map((run) => [run.providerRunId, run.name, run.sleepMin]), [['nul', 'Hill \ufffd run', 410]])
+    assert.equal((await browser.me()).connections[0].lastSyncAt, NOW)
   })
 
   it('attaches the night that ended on the runner\'s own date', async () => {
@@ -359,6 +512,34 @@ describe('garmin webhook', () => {
     assert.equal((await push({ disconnected: ['garmin-account', 'stranger'] })).status, 200)
     assert.deepEqual((await browser.me()).connections, [])
     assert.equal((await browser.get('/runs')).json.runs.length, 1)
+  })
+
+  it('keeps the way back in after a disconnect, and stores nothing pushed after it', async () => {
+    const { app, browser, push } = await setup()
+    const { user } = await browser.me()
+    await push({ disconnected: ['garmin-account'] })
+    assert.equal((await push({ runs: [garminRun('g2')], sleep: [{ providerUserId: 'garmin-account', date: '2026-12-29', minutes: 405 }] })).status, 200)
+    assert.deepEqual([await app.store.listRuns(user.id), await app.store.listSleep(user.id)], [[], []])
+    const again = createBrowser(app)
+    await again.link('garmin')
+    assert.equal((await again.me()).user.id, user.id)
+  })
+
+  it('stores everybody else\'s runs when one runner\'s cannot be saved, and asks for the push again', async () => {
+    const { app, push } = await setup()
+    const other = await signedIn(app, { brand: 'garmin', account: 'other', runs: [] })
+    const broken = (await app.store.findConnection('garmin', 'garmin-account')).userId
+    const { upsertRuns } = app.store
+    app.store.upsertRuns = async (userId, runs) => {
+      if (userId === broken) throw new Error('secret-token')
+      return upsertRuns.call(app.store, userId, runs)
+    }
+    const body = { runs: [garminRun('g1'), { ...garminRun('g2'), providerUserId: 'other' }] }
+    assert.equal((await push(body)).status, 500)
+    assert.equal((await other.get('/runs')).json.runs.length, 1)
+    assert.doesNotMatch(JSON.stringify(app.logs), /secret-token/)
+    app.store.upsertRuns = upsertRuns
+    assert.equal((await push(body)).status, 200)
   })
 
   it('takes larger bodies than other routes, up to 5 MB', async () => {

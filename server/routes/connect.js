@@ -1,10 +1,11 @@
-import { badRequest, HttpError, json, notFound, redirect } from '../lib/http.js'
+import { json, redirect } from '../lib/http.js'
 import { CONSENT_VERSION } from '../lib/consents.js'
 import { providerClientStore, randomToken, safeEqual, seal, sealTokens, unseal } from '../lib/crypto.js'
-import { clientIp, tooMany } from '../lib/guards.js'
+import { clientIp } from '../lib/guards.js'
 import { clearOauthCookie, oauthCookie, OAUTH_COOKIE, sessionCookie } from '../lib/session.js'
 import { syncUser } from '../lib/sync.js'
-import { withTimeout } from '../lib/time.js'
+import { isoMinusDays, withTimeout } from '../lib/time.js'
+import { cleanText, isOnboarded, readUtcOffset } from '../lib/validate.js'
 
 const STATE_MS = 10 * 60 * 1000
 const STATE_PURPOSE = 'oauth-state'
@@ -24,17 +25,17 @@ const redirectUri = (ctx, req, provider) => {
 /** Demo runners cannot link a watch. For linking they count as signed out and get a real account. */
 const linkingUser = (user) => (user && !user.isDemo ? user : null)
 
+/** Opened as a page, not by a script, so every refusal goes back to the connect page with a reason. */
 const start = async ({ ctx, req, params, query, user }) => {
   // Another site must not be able to send someone here with the consent boxes already ticked.
-  if (req.headers['sec-fetch-site'] === 'cross-site') {
-    throw new HttpError(403, 'bad_origin', 'Start from the connect page on the site.')
-  }
+  const from = req.headers['sec-fetch-site']
+  if (from === 'cross-site' || from === 'same-site') return redirect('/connect?error=state')
+  // The same link opened from an email or a chat app comes from nowhere: show the boxes instead.
+  if (from === 'none') return redirect('/connect')
   const provider = ctx.getProvider(params.provider)
-  if (!provider) throw notFound('We do not know that watch brand.')
-  if (query.get('adult') !== '1' || query.get('storage') !== '1') {
-    throw badRequest('Tick both boxes first: that you are 18 or over, and that we may store your runs.', 'consent_needed')
-  }
-  if (!ctx.limiter.allow(`connect:${clientIp(req, ctx.env)}`, 30, 10 * 60 * 1000)) throw tooMany()
+  if (!provider) return redirect('/connect?error=not_ready')
+  if (query.get('adult') !== '1' || query.get('storage') !== '1') return redirect('/connect?error=consent')
+  if (!ctx.limiter.allow(`connect:${clientIp(req, ctx.env)}`, 30, 10 * 60 * 1000)) return redirect('/connect?error=too_many')
   if (ctx.listProviders(ctx.env).find((item) => item.id === params.provider)?.status !== 'ready') {
     return redirect('/connect?error=not_ready')
   }
@@ -60,6 +61,7 @@ const start = async ({ ctx, req, params, query, user }) => {
     secret: begun.secret ?? null,
     userId: linkingUser(user)?.id ?? null,
     consentAt: ctx.nowIso(),
+    utcOffsetMin: readUtcOffset(query),
     exp: ctx.nowMs() + STATE_MS,
   }
   return redirect(begun.url, {
@@ -95,7 +97,7 @@ const linkAccount = async (ctx, providerId, currentUser, linked, consentAt) => {
 
   let user = currentUser ?? (existing ? await store.getUser(existing.userId) : null)
   const isNew = !user
-  user ??= await store.createUser({ displayName: linked.displayName ?? null, isDemo: false })
+  user ??= await store.createUser({ displayName: cleanText(linked.displayName)?.slice(0, 120).toWellFormed() ?? null, isDemo: false })
   try {
     // Before the connection exists nothing can be stored, so consent always comes first.
     for (const kind of ['adult', 'storage']) {
@@ -115,6 +117,19 @@ const linkAccount = async (ctx, providerId, currentUser, linked, consentAt) => {
     if (currentUser) return null
     // Two sign-ins with the same new watch account raced. Join the one that won.
     return linkAccount(ctx, providerId, null, linked, consentAt)
+  }
+}
+
+/** Prepares the first sync: the runner's time zone, and a fresh look at runs that came without full detail. */
+const prepareSync = async (ctx, providerId, { user, connection }, utcOffsetMin) => {
+  if (utcOffsetMin !== null && user.profile?.utcOffsetMin !== utcOffsetMin) {
+    await ctx.store.updateUser(user.id, { profile: { ...user.profile, utcOffsetMin } })
+  }
+  if (!connection.syncedTo) return
+  // The runner may allow more this time than before, such as location, which gives real splits.
+  const recent = await ctx.store.listRuns(user.id, { sinceIso: isoMinusDays(ctx.nowIso(), 90) })
+  if (recent.some((run) => run.provider === providerId && run.detail !== 'samples')) {
+    await ctx.store.updateConnection(connection.id, { syncedTo: null }, { linkId: connection.linkId })
   }
 }
 
@@ -159,10 +174,11 @@ const callback = async (request) => {
   if (!result) return fail('already_linked')
 
   // The link is saved, so a slow or failed first sync must not undo it.
+  await prepareSync(ctx, params.provider, result, pending.utcOffsetMin).catch((error) => ctx.logError('first sync', error))
   await syncUser(ctx, result.user, { budgetMs: ctx.limits.firstSyncMs, only: result.connection.id }).catch((error) =>
     ctx.logError('first sync', error),
   )
-  return redirect(result.user.profile === null ? '/welcome' : '/today', {
+  return redirect(isOnboarded(result.user.profile) ? '/today' : '/welcome', {
     'Set-Cookie': [clear, sessionCookie(result.user.id, { ...ctx.cookies, nowMs: ctx.nowMs() })],
   })
 }
