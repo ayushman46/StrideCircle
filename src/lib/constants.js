@@ -48,5 +48,3 @@ export const BRANDS = {
 }
 
 export const brandName = (id) => BRANDS[id] ?? id
-
-export const CONTACT = import.meta.env.VITE_CONTACT_EMAIL || null

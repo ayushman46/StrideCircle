@@ -1,34 +1,30 @@
 import { useState } from 'react'
+import { dayBefore, WHEN, whenFor } from '../lib/dates.js'
 import { parseKm } from '../lib/format.js'
 import { useSaveProfile } from '../lib/queries.js'
 import Choices from './Choices.jsx'
 import FormError from './FormError.jsx'
 import KmField from './KmField.jsx'
 
-const WHEN = [
-  { value: 3, label: 'This past week' },
-  { value: 11, label: '1 to 2 weeks ago' },
-  { value: 21, label: '2 to 4 weeks ago' },
-]
+// The same limits as the server.
+const LIMITS = { min: 0.5, max: 250 }
 
-const daysAgo = (days) => new Date(Date.now() - days * 86_400_000).toISOString()
-
-const LongestForm = ({ initialKm = '', submitLabel = 'Save my longest run', onSaved, children }) => {
+const LongestForm = ({ initialKm, initialAt, submitLabel = 'Save my longest run', onSaved, children }) => {
   const [km, setKm] = useState(initialKm ? String(initialKm) : '')
-  const [when, setWhen] = useState(3)
+  const [when, setWhen] = useState(() => whenFor(initialAt))
   const [error, setError] = useState(null)
   const save = useSaveProfile()
 
   const submit = (event) => {
     event.preventDefault()
-    const value = parseKm(km)
+    const value = parseKm(km, LIMITS)
     if (!value) {
-      setError('Enter a distance in kilometres, such as 8 or 8.5.')
+      setError('Enter a distance from 0.5 to 250 kilometres, such as 8 or 8.5.')
       return
     }
     setError(null)
     save.mutate(
-      { declaredLongestKm: value, declaredLongestAt: daysAgo(when) },
+      { declaredLongestKm: value, declaredLongestAt: dayBefore(when) },
       { onSuccess: () => onSaved?.() },
     )
   }

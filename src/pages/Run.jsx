@@ -10,11 +10,12 @@ import Numbers from '../components/Numbers.jsx'
 import SplitsChart from '../components/SplitsChart.jsx'
 import StopLane from '../components/StopLane.jsx'
 import TimeField from '../components/TimeField.jsx'
-import { areaName, painName, raceName, RACES } from '../lib/constants.js'
+import { areaName, painName, raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDay, formatRunTime } from '../lib/format.js'
-import { useTitle } from '../lib/hooks.js'
+import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMarkRace, useMe, useRun, useWording } from '../lib/queries.js'
-import { isPlausible, toFields, toSeconds } from '../lib/time.js'
+import { raceChoices } from '../lib/races.js'
+import { isBlankTime, timeProblem, toFields, toSeconds } from '../lib/time.js'
 
 const KINDS = {
   hills: 'hills',
@@ -27,9 +28,10 @@ const KINDS = {
 
 const AI_OFF = {
   demo: 'AI is switched off for the sample runner.',
-  no_consent: 'AI wording is off in your settings.',
+  no_consent: 'AI wording is off in Settings.',
   not_set_up: 'AI is not set up on this site yet.',
-  busy: 'You have used AI wording many times this hour.',
+  busy: 'You have used AI wording many times this hour. Try again in an hour.',
+  brand_rules: 'AI wording is not available yet for Garmin runs, or for runs we compared with them.',
   failed: 'The AI provider did not answer.',
   check_failed: 'The AI wording did not match our numbers, so we dropped it.',
 }
@@ -100,39 +102,37 @@ const Clock = ({ run }) => (
         ? 'Your watch did not say how long you stopped.'
         : run.pausedSec > 0
           ? `You were stopped for ${formatDuration(run.pausedSec)}${run.pauseCount ? `, in ${run.pauseCount === 1 ? '1 stop' : `${run.pauseCount} stops`}` : ''}. The watch leaves that out.`
-          : 'You did not stop, so both times match.'}
+          : run.elapsedSec - run.timerSec > 1
+            ? 'Your watch did not say why these two times differ.'
+            : 'You did not stop, so both times match.'}
     </p>
   </section>
 )
 
-const nearestRace = (distanceM) =>
-  RACES.reduce((best, race) =>
-    Math.abs(race.value - distanceM) < Math.abs(best.value - distanceM) ? race : best,
-  ).value
-
 const RaceForm = ({ run }) => {
   const [open, setOpen] = useState(false)
-  const [distanceM, setDistanceM] = useState(run.raceDistanceM ?? nearestRace(run.distanceM))
+  const { options, initial } = raceChoices(run)
+  const [distanceM, setDistanceM] = useState(initial)
   const [time, setTime] = useState(toFields(run.officialTimeSec))
   const [error, setError] = useState(null)
   const mark = useMarkRace(run.id)
-  const isStandard = RACES.some((race) => race.value === distanceM)
-  const options = isStandard ? RACES : [...RACES, { value: distanceM, label: formatKm(distanceM) }]
+  const box = useFocusOnChange(`${open} ${run.isRace}`)
 
   const submit = (event) => {
     event.preventDefault()
+    // Results can take days, so a race may be saved without a time.
+    const problem = isBlankTime(time) ? null : timeProblem(distanceM, time)
+    setError(problem)
+    if (problem) return
     const officialTimeSec = toSeconds(time)
-    if (!officialTimeSec || !isPlausible(distanceM, officialTimeSec)) {
-      setError('That time does not fit the distance. Check the hours, minutes and seconds.')
-      return
-    }
-    setError(null)
     mark.mutate({ isRace: true, raceDistanceM: distanceM, officialTimeSec }, { onSuccess: () => setOpen(false) })
   }
 
   return (
     <section className="section">
-      <h2>{run.isRace ? 'You raced this' : 'Was this a race?'}</h2>
+      <h2 ref={box} tabIndex={-1}>
+        {run.isRace ? 'You raced this' : 'Was this a race?'}
+      </h2>
       {run.isRace && !open && (
         <p>
           {raceName(run.raceDistanceM ?? run.distanceM)}
@@ -151,7 +151,12 @@ const RaceForm = ({ run }) => {
               type="button"
               className="link-button"
               disabled={mark.isPending}
-              onClick={() => mark.mutate({ isRace: false, raceDistanceM: null, officialTimeSec: null })}
+              onClick={() =>
+                mark.mutate(
+                  { isRace: false, raceDistanceM: null, officialTimeSec: null },
+                  { onSuccess: () => setTime(toFields(null)) },
+                )
+              }
             >
               This was not a race
             </button>
@@ -161,8 +166,13 @@ const RaceForm = ({ run }) => {
       {open && (
         <form className="stack" onSubmit={submit} noValidate>
           <Choices legend="Race distance" options={options} value={distanceM} onChange={setDistanceM} />
-          <TimeField legend="Official time, from the results" value={time} onChange={setTime} />
-          <FormError error={error} />
+          <TimeField
+            legend="Official time, from the results"
+            hint="Leave it blank if you do not have it yet."
+            value={time}
+            onChange={setTime}
+            error={error}
+          />
           <div className="actions">
             <button type="submit" className="button" disabled={mark.isPending}>
               Save race time
@@ -180,16 +190,24 @@ const RaceForm = ({ run }) => {
 
 const CheckInPart = ({ run, checkIn }) => {
   const [open, setOpen] = useState(false)
+  const box = useFocusOnChange(checkIn ? 'saved' : open)
   return (
     <section className="section">
-      <h2>How you felt</h2>
+      <h2 ref={box} tabIndex={-1}>
+        How you felt
+      </h2>
       {checkIn ? (
-        <p>
-          Pain: {painName(checkIn.pain).toLowerCase()}
-          {checkIn.pain > 0 && checkIn.area && `, ${areaName(checkIn.area).toLowerCase()}`}.
-          {checkIn.effort && ` Effort: ${checkIn.effort} out of 10.`}
-          {checkIn.note && ` ${checkIn.note}`}
-        </p>
+        <>
+          <p>
+            Pain: {painName(checkIn.pain).toLowerCase()}
+            {checkIn.pain > 0 && checkIn.area && `, ${areaName(checkIn.area).toLowerCase()}`}.
+            {checkIn.effort && ` Effort: ${checkIn.effort} out of 10.`}
+            {checkIn.note && ` ${checkIn.note}`}
+          </p>
+          <p className="muted">
+            Not right? Remove it on the <Link to="/check-in">Check in page</Link>, then check in here again.
+          </p>
+        </>
       ) : open ? (
         <CheckInForm runId={run.id} onCancel={() => setOpen(false)} onSaved={() => setOpen(false)} />
       ) : (
@@ -232,6 +250,7 @@ const Run = () => {
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />
 
   const { run, explanation, checkIn } = query.data
+  const splits = (run.splits ?? []).filter((split) => split.sec > 0)
 
   return (
     <div className="page">
@@ -242,12 +261,13 @@ const Run = () => {
       />
       <p className="answer-sure">{facts(run)}</p>
       {explanation.reasons?.length > 0 && <Reasons reasons={explanation.reasons} told={explanation.detail} />}
-      {me?.consents?.ai && <AiWording key={`ai-${id}`} id={id} />}
+      {/* A new explanation, after a check-in or a race mark, must not keep the old rewording under it. */}
+      {me?.consents?.ai && <AiWording key={`${id} ${explanation.headline} ${explanation.detail}`} id={id} />}
       <Clock run={run} />
-      {run.splits?.length > 1 && (
+      {splits.length > 1 && (
         <section className="section">
           <h2>Kilometre by kilometre</h2>
-          <SplitsChart splits={run.splits} />
+          <SplitsChart splits={splits} />
         </section>
       )}
       <CheckInPart key={`feel-${id}`} run={run} checkIn={checkIn} />

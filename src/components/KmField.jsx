@@ -17,7 +17,7 @@ const KmField = ({ label, hint, value, onChange, error }) => {
           type="text"
           inputMode="decimal"
           autoComplete="off"
-          maxLength={6}
+          maxLength={10}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={error ? true : undefined}

@@ -1,18 +1,42 @@
-import { useId } from 'react'
+import { useId, useRef } from 'react'
+import { parseClock } from '../lib/time.js'
 
 const PARTS = [
-  ['h', 'Hours', 2],
-  ['m', 'Minutes', 2],
-  ['s', 'Seconds', 2],
+  ['h', 'Hours'],
+  ['m', 'Minutes'],
+  ['s', 'Seconds'],
 ]
 
-const TimeField = ({ legend, value, onChange }) => {
+const TimeField = ({ legend, hint, value, onChange, error }) => {
   const id = useId()
+  const group = useRef(null)
+  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+
+  // "1:52:03" pasted into any box fills all three.
+  const paste = (event) => {
+    const time = parseClock(event.clipboardData.getData('text'))
+    if (!time) return
+    event.preventDefault()
+    onChange(time)
+  }
+
+  // Typing a colon moves on, the way the time is written down.
+  const next = (event, index) => {
+    if (event.key !== ':') return
+    event.preventDefault()
+    group.current?.querySelectorAll('input')[index + 1]?.focus()
+  }
+
   return (
-    <fieldset>
+    <fieldset ref={group} aria-describedby={describedBy}>
       <legend className="field-label">{legend}</legend>
+      {hint && (
+        <p className="hint" id={`${id}-hint`}>
+          {hint}
+        </p>
+      )}
       <div className="time-fields">
-        {PARTS.map(([key, label, maxLength]) => (
+        {PARTS.map(([key, label], index) => (
           <label key={key} htmlFor={`${id}-${key}`}>
             {label}
             <input
@@ -21,14 +45,22 @@ const TimeField = ({ legend, value, onChange }) => {
               type="text"
               inputMode="numeric"
               autoComplete="off"
-              maxLength={maxLength}
+              maxLength={key === 'm' ? 3 : 2}
               placeholder="0"
               value={value[key]}
+              onPaste={paste}
+              onKeyDown={(event) => next(event, index)}
               onChange={(event) => onChange({ ...value, [key]: event.target.value.replace(/\D/g, '') })}
+              aria-invalid={error ? true : undefined}
             />
           </label>
         ))}
       </div>
+      {error && (
+        <p className="field-error" id={`${id}-error`} role="alert">
+          {error}
+        </p>
+      )}
     </fieldset>
   )
 }

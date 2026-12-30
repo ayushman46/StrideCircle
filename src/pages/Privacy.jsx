@@ -18,16 +18,20 @@ const Privacy = () => {
       <ul>
         <li>
           For each run: start time, sport, name, distance, clock time, watch time, stops, climbing, average and highest
-          heart rate, time for each kilometre, and your fastest standard distances.
+          heart rate, your fastest standard distances, and the time, stops and average heart rate for each kilometre.
         </li>
         <li>
           Where the run started, rounded to 0.1 degree, which is about 11 km. We use it to look up the weather, and we
           store the temperature and humidity.
         </li>
-        <li>How long you slept the night before, if your watch brand sends it.</li>
+        <li>How long you slept each night, if your watch brand sends it.</li>
         <li>What you type in: pain, effort and notes in check-ins, your longest run, race times and past injuries.</li>
         <li>The race ranges we gave you, so we can check them against your results.</li>
         <li>What you agreed to and when, and one line for each day you open the site.</li>
+        <li>
+          Your account number at the watch brand, your first name if the brand sends it, and how far your clock is from
+          UTC, so your runs land on the right day.
+        </li>
         <li>The key your watch brand gives us to fetch runs, encrypted with AES-256-GCM.</li>
       </ul>
 
@@ -47,8 +51,10 @@ const Privacy = () => {
       <h2>AI</h2>
       <p>
         Code works out every number. AI can only reword a finished explanation, and only if you turn it on. We then send
-        the finished explanation and its numbers to Groq. We do not send your name, account, location, notes, route or
-        the time of day you ran.
+        the finished explanation and its numbers to Groq. Those can include your average heart rate, how long you slept
+        and how hard you said the run felt. We do not send your name, account, location, notes, route or
+        the date you ran. AI wording is not available for Garmin runs yet, so an explanation that uses one
+        is not sent.
       </p>
       <p>We do not use your runs to train AI models.</p>
 
@@ -76,7 +82,11 @@ const Privacy = () => {
           Delete everything cuts the link to your watch brands, then deletes your runs, check-ins, answers and past race
           ranges.
         </li>
-        <li>You can also unlink one watch and choose to keep or delete its runs.</li>
+        <li>
+          You can also unlink one watch and choose to keep or delete its runs. If you keep them, or if that
+          watch is your last way to sign back in, we also keep a record of the watch account. Delete everything removes
+          that too.
+        </li>
       </ul>
       <p>
         All three are in <Link to="/settings">Settings</Link>. We keep your data until you delete it. Sample

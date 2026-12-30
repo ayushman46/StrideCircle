@@ -11,17 +11,24 @@ import PlanInput from '../components/PlanInput.jsx'
 import SyncButton from '../components/SyncButton.jsx'
 import { brandName } from '../lib/constants.js'
 import { formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
-import { useDebounced, useNow, useTitle } from '../lib/hooks.js'
-import { useMe, useToday } from '../lib/queries.js'
+import { useDebounced, useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
+import { readPlan } from '../lib/plan.js'
+import { useKeepTimeZone, useMe, useToday } from '../lib/queries.js'
 
 const QUESTION = 'How far is safe today?'
 const WEEK = 7 * 86_400_000
 
-const LastRun = ({ lastRun }) => {
+/** `onHold` keeps this run on screen while its check-in is being filled in, even if a newer run arrives. */
+const LastRun = ({ lastRun, onHold }) => {
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState(false)
   const now = useNow()
+  const box = useFocusOnChange(open)
   const { run, explanation, checkedIn } = lastRun
+  const show = (next) => {
+    setOpen(next)
+    onHold(next ? lastRun : null)
+  }
   // Nobody remembers how a run from last month felt.
   const isFresh = now - Date.parse(run.startAt) < WEEK
 
@@ -38,35 +45,38 @@ const LastRun = ({ lastRun }) => {
           See why
         </Link>
       </div>
-      <div aria-live="polite">{saved && <p>Check-in saved.</p>}</div>
-      {isFresh && !checkedIn && !saved && !open && (
-        <div className="stack">
-          <p>How did your body feel? It takes a few seconds.</p>
-          <button type="button" className="button plain" onClick={() => setOpen(true)}>
-            Check in
-          </button>
-        </div>
-      )}
-      {open && (
-        <CheckInForm
-          runId={run.id}
-          onCancel={() => setOpen(false)}
-          onSaved={() => {
-            setOpen(false)
-            setSaved(true)
-          }}
-        />
-      )}
+      <div ref={box} tabIndex={-1}>
+        <div aria-live="polite">{saved && <p>Check-in saved.</p>}</div>
+        {isFresh && !checkedIn && !saved && !open && (
+          <div className="stack">
+            <p>How did your body feel? It takes a few seconds.</p>
+            <button type="button" className="button plain" onClick={() => show(true)}>
+              Check in
+            </button>
+          </div>
+        )}
+        {open && (
+          <CheckInForm
+            runId={run.id}
+            onCancel={() => show(false)}
+            onSaved={() => {
+              show(false)
+              setSaved(true)
+            }}
+          />
+        )}
+      </div>
     </section>
   )
 }
 
 const Today = () => {
   useTitle('Today')
+  useKeepTimeZone()
+  const [held, setHeld] = useState(null)
   const [typed, setTyped] = useState('')
   const settled = useDebounced(typed)
   const plannedKm = parseKm(settled)
-  const invalid = settled.trim() !== '' && plannedKm === null
   const { data: me } = useMe()
   // Two answers: the limit stays put at the top while the plan below it changes with every keystroke.
   const today = useToday(null)
@@ -75,11 +85,14 @@ const Today = () => {
   if (today.isPending) return <Loading question={QUESTION} lane />
   if (!today.data) return <ErrorState error={today.error} onRetry={today.refetch} />
 
-  const { safe, weekly, pain, lastRun, sync } = today.data
+  const { safe, weekly, pain, sync } = today.data
+  const lastRun = held ?? today.data.lastRun
   const connections = me?.connections ?? []
   const broken = connections.filter((connection) => connection.needsReconnect)
-  const planAnswer = plannedKm ? checked.data?.safe : null
-  const planned = planAnswer?.planned ?? null
+  const plan = readPlan({ typed, settled, safe: checked.data?.safe })
+  const failed = plan.waiting && plannedKm !== null && checked.isError
+  // The marker may trail the box by a moment, because it carries its own distance. The words may not.
+  const planned = plan.km === null ? null : (checked.data?.safe.planned ?? null)
   const over = Boolean(planned) && planned.level !== 'within'
   const isSample = me?.user?.isDemo
 
@@ -95,10 +108,11 @@ const Today = () => {
           {brandName(connection.provider)} stopped sending runs. <Link to="/connect">Link it again</Link>
         </p>
       ))}
-      {pain?.status === 'see_physio' && <PainAnswer pain={pain} />}
+      {pain?.status === 'see_physio' && <PainAnswer pain={pain} level={null} />}
 
-      <Answer question={QUESTION} answer={safe} highlight={safe.limitKm ? formatKm(safe.limitKm * 1000) : false}>
-        {safe.limitKm > 0 && (
+      <Answer question={QUESTION} answer={safe} highlight={safe.limitKm && !safe.rest ? formatKm(safe.limitKm * 1000) : false}>
+        {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
+        {safe.limitKm > 0 && !safe.rest && (
           <>
             <DistanceLane
               longestKm={safe.longestKm}
@@ -106,20 +120,37 @@ const Today = () => {
               plannedKm={planned?.km ?? null}
               over={over}
             />
-            <PlanInput value={typed} onChange={setTyped} answer={planAnswer} invalid={invalid} />
+            <PlanInput
+              value={typed}
+              onChange={setTyped}
+              answer={plan.answer}
+              invalid={plan.invalid}
+              waiting={plan.waiting}
+              painful={weekly?.kind === 'see_physio' || weekly?.kind === 'ease_pain'}
+              failed={failed}
+            />
           </>
         )}
       </Answer>
-      {plannedKm && checked.isError && (
-        <p className="field-error" role="alert">
-          {checked.error.message}
-        </p>
+      {failed && (
+        <div role="alert">
+          <p className="field-error">{checked.error.message}</p>
+          <button type="button" className="link-button" onClick={() => checked.refetch()}>
+            Check that distance again
+          </button>
+        </div>
       )}
 
       {safe.status === 'needs_input' && (
         <section className="section">
           <h2>One question to get started</h2>
-          <LongestForm />
+          {/* This section goes away once saved. Show the answer it made possible. */}
+          <LongestForm
+            onSaved={() => {
+              window.scrollTo(0, 0)
+              document.getElementById('main')?.focus({ preventScroll: true })
+            }}
+          />
         </section>
       )}
 
@@ -141,7 +172,7 @@ const Today = () => {
       )}
 
       {lastRun ? (
-        <LastRun key={lastRun.run.id} lastRun={lastRun} />
+        <LastRun key={lastRun.run.id} lastRun={lastRun} onHold={setHeld} />
       ) : (
         <section className="section">
           <h2>No runs yet</h2>

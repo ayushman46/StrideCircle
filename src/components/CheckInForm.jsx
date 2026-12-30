@@ -12,7 +12,10 @@ const SIDES = [
 
 const EFFORT = Array.from({ length: 10 }, (_, index) => ({ value: index + 1, label: String(index + 1) }))
 
-/** Two taps when nothing hurts: "None", then "Save check-in". */
+/**
+ * Two taps when nothing hurts: "None", then "Save check-in".
+ * Effort is asked only for a run, because it is used only to explain that run.
+ */
 const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
   const id = useId()
   const [pain, setPain] = useState(null)
@@ -57,19 +60,21 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
           <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />
         </>
       )}
-      <div>
-        <Choices
-          legend={runId ? 'How hard was the run? Optional' : 'How hard was your last run? Optional'}
-          options={EFFORT}
-          value={effort}
-          onChange={setEffort}
-          columns="five"
-        />
-        <p className="scale-ends" aria-hidden="true">
-          <span>1 is very easy</span>
-          <span>10 is all you had</span>
-        </p>
-      </div>
+      {runId && (
+        <div>
+          <Choices
+            legend="How hard was the run? Optional"
+            options={EFFORT}
+            value={effort}
+            onChange={setEffort}
+            columns="five"
+          />
+          <p className="scale-ends">
+            <span>1 is very easy</span>
+            <span>10 is all you had</span>
+          </p>
+        </div>
+      )}
       <details className="drawer">
         <summary>Add a note</summary>
         <div className="field">

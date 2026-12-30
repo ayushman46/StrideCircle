@@ -25,13 +25,15 @@ const Accuracy = () => {
             </mark>{' '}
             races finished inside our range
           </h1>
-          <p className="answer-detail">The other {races - inside} finished faster or slower than we said.</p>
+          {races > inside && (
+            <p className="answer-detail">The other {races - inside} finished faster or slower than we said.</p>
+          )}
         </>
       ) : (
         <>
           <h1 className="answer-line">Not enough races yet</h1>
           <p className="answer-detail">
-            We publish this number once 20 races have an official time to compare with. Fewer than that could mislead
+            We publish this number once we have 20 races to compare with. Fewer than that could mislead
             you either way.
           </p>
         </>
@@ -40,7 +42,10 @@ const Accuracy = () => {
         <h2>How we count</h2>
         <ul className="plain-list">
           <li>Before a race we give a range, from a fast time to a slow one.</li>
-          <li>After the race the runner adds the official time.</li>
+          <li>
+            After the race the runner adds the official time. Without one we use the watch, but only if there was no
+            stop.
+          </li>
           <li>The range must come from before the race started. We never use one made afterwards.</li>
           <li>Misses count the same as hits. Sample runners are left out.</li>
           <li>Only the totals are public. No runner can be picked out.</li>

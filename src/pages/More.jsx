@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useTitle } from '../lib/hooks.js'
 
 const LINKS = [
-  ['/check-in', 'Check in', 'Tell us about pain and effort'],
+  ['/check-in', 'Check in', 'Tell us how your body feels'],
   ['/plan', 'Simple 7-day plan', 'For weeks with no other plan'],
   ['/settings', 'Settings', 'Watches, your answers, AI, your data'],
   ['/accuracy', 'Our accuracy', 'How often race ranges were right'],

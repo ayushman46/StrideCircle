@@ -59,7 +59,7 @@ const Runs = () => {
             You ran <mark>{times(recent)}</mark> in the past 30 days
           </>
         ) : (
-          'You have not run in the past 30 days'
+          'We have no runs from the past 30 days'
         )}
       </h1>
       <p className="answer-detail">Open a run to see why it went the way it did.</p>

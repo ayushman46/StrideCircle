@@ -9,7 +9,7 @@ import RangeLane from '../components/RangeLane.jsx'
 import ResultLane from '../components/ResultLane.jsx'
 import { RACES, raceName } from '../lib/constants.js'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
-import { useTitle } from '../lib/hooks.js'
+import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useRace } from '../lib/queries.js'
 
 const QUESTION = 'What time can you honestly race?'
@@ -53,6 +53,11 @@ const History = ({ history }) => {
   )
 }
 
+const savedText = (ready) =>
+  ready
+    ? 'Race time saved. The range above uses your best recent effort, which may still be a different one.'
+    : 'Race time saved, but it is too short to say anything honest about this distance. Pick a shorter one above.'
+
 const Race = () => {
   useTitle('Race')
   const { data: me } = useMe()
@@ -60,17 +65,20 @@ const Race = () => {
   const goal = RACES.find((race) => race.value === profile?.goalDistanceM)?.value
   const [distanceM, setDistanceM] = useState(goal ?? 5000)
   const [editing, setEditing] = useState(false)
+  const [picked, setPicked] = useState(false)
+  const [saves, setSaves] = useState(0)
   const query = useRace(distanceM)
 
   const race = query.data?.race
   const ready = race?.status === 'ok'
+  const box = useFocusOnChange(`${editing} ${saves}`)
 
   return (
     <div>
       {query.isPending && <Loading question={QUESTION} lane />}
       {query.isError && !query.data && <ErrorState error={query.error} onRetry={query.refetch} />}
       {race && (
-        <div className={query.isPlaceholderData ? 'page stale' : 'page'} aria-live="polite" aria-busy={query.isPlaceholderData}>
+        <div className={query.isPlaceholderData ? 'page stale' : 'page'} aria-busy={query.isPlaceholderData}>
           <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>
             {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
           </Answer>
@@ -78,25 +86,45 @@ const Race = () => {
       )}
       <div className="page">
         <div className="section quiet">
-          <Choices legend="Distance" options={RACES} value={distanceM} onChange={setDistanceM} />
+          <Choices
+            legend="Distance"
+            options={RACES}
+            value={distanceM}
+            onChange={(value) => {
+              setPicked(true)
+              setDistanceM(value)
+            }}
+          />
+          {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
+          <p className="visually-hidden" role="status">
+            {picked && race && !query.isPlaceholderData ? race.headline : ''}
+          </p>
         </div>
         {race && (
           <section className="section">
             <h2>{ready ? 'Have a newer race time?' : 'Add a race time'}</h2>
             <p>A real race from the past 90 days makes the range tighter. A parkrun counts.</p>
-            {editing || !ready ? (
-              <RaceTimeForm key={profile?.declaredRace?.date ?? 'new'} onSaved={() => setEditing(false)}>
-                {ready && (
-                  <button type="button" className="link-button" onClick={() => setEditing(false)}>
-                    Cancel
-                  </button>
-                )}
-              </RaceTimeForm>
-            ) : (
-              <button type="button" className="button plain" onClick={() => setEditing(true)}>
-                Add a race time
-              </button>
-            )}
+            <div ref={box} tabIndex={-1}>
+              <div role="status">{saves > 0 && !editing && !query.isFetching && <p>{savedText(ready)}</p>}</div>
+              {editing || !ready ? (
+                <RaceTimeForm
+                  onSaved={() => {
+                    setEditing(false)
+                    setSaves(saves + 1)
+                  }}
+                >
+                  {ready && (
+                    <button type="button" className="link-button" onClick={() => setEditing(false)}>
+                      Cancel
+                    </button>
+                  )}
+                </RaceTimeForm>
+              ) : (
+                <button type="button" className="button plain" onClick={() => setEditing(true)}>
+                  Add a race time
+                </button>
+              )}
+            </div>
           </section>
         )}
         {query.data && <History history={query.data.history} />}

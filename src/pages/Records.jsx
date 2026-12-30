@@ -46,6 +46,9 @@ const Records = () => {
 
   const records = query.data.records.filter((record) => record.nonstop || record.watch)
   const lead = pickLead(records)
+  // Fractions of a second can differ where the shown times do not.
+  const flattered =
+    lead?.watch?.pausedSec > 0 && formatClock(lead.watch.sec) !== formatClock(lead.nonstop.sec) ? lead.watch : null
 
   if (!records.length) {
     return (
@@ -75,8 +78,8 @@ const Records = () => {
         )}
       </h1>
       <p className="answer-detail">
-        {lead?.differs && lead.watch
-          ? `Your watch says ${formatClock(lead.watch.sec)}, because it left out ${formatDuration(lead.watch.pausedSec)} of standing still.`
+        {flattered
+          ? `Your watch says ${formatClock(flattered.sec)}, because it left out ${formatDuration(flattered.pausedSec)} of standing still.`
           : 'A watch hides the time you spend stopped. Here are both versions, side by side.'}
       </p>
       <ul className="rows section">

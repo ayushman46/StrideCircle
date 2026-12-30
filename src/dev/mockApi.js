@@ -263,7 +263,7 @@ const ROUTES = [
     '/profile',
     (state, { body }) => {
       state.profile = { ...state.profile, ...body }
-      state.onboarded = true
+      if (Object.keys(body).some((key) => key !== 'utcOffsetMin')) state.onboarded = true
       return { profile: state.profile }
     },
   ],

@@ -1,4 +1,4 @@
-import { CONTACT } from '../lib/constants.js'
+const CONTACT = import.meta.env.VITE_CONTACT_EMAIL || null
 
 const Contact = () => (CONTACT ? <a href={`mailto:${CONTACT}`}>{CONTACT}</a> : <>contact address not set yet</>)
 

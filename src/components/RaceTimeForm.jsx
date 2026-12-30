@@ -1,43 +1,38 @@
 import { useId, useState } from 'react'
 import { RACES } from '../lib/constants.js'
+import { localDay, raceDateProblem } from '../lib/dates.js'
 import { useSaveProfile } from '../lib/queries.js'
-import { EMPTY_TIME, isPlausible, toFields, toSeconds } from '../lib/time.js'
+import { EMPTY_TIME, timeProblem, toFields, toSeconds } from '../lib/time.js'
 import Choices from './Choices.jsx'
 import FormError from './FormError.jsx'
 import TimeField from './TimeField.jsx'
-
-const today = () => new Date().toLocaleDateString('en-CA')
 
 const RaceTimeForm = ({ initial, submitLabel = 'Save my race time', onSaved, children }) => {
   const id = useId()
   const [distanceM, setDistanceM] = useState(initial?.distanceM ?? 5000)
   const [time, setTime] = useState(initial ? toFields(initial.timeSec) : EMPTY_TIME)
   const [date, setDate] = useState(initial?.date?.slice(0, 10) ?? '')
-  const [latest] = useState(today)
-  const [error, setError] = useState(null)
+  const [latest] = useState(() => localDay(new Date()))
+  const [errors, setErrors] = useState({})
   const save = useSaveProfile()
 
   const submit = (event) => {
     event.preventDefault()
-    const timeSec = toSeconds(time)
-    if (!timeSec || !isPlausible(distanceM, timeSec)) {
-      setError('That time does not fit the distance. Check the hours, minutes and seconds.')
-      return
-    }
-    if (!date || date > latest) {
-      setError('Choose the day you ran it. It cannot be in the future.')
-      return
-    }
-    setError(null)
-    save.mutate({ declaredRace: { distanceM, timeSec, date } }, { onSuccess: () => onSaved?.() })
+    const found = { time: timeProblem(distanceM, time), date: raceDateProblem(date) }
+    setErrors(found)
+    if (found.time || found.date) return
+    save.mutate({ declaredRace: { distanceM, timeSec: toSeconds(time), date } }, { onSuccess: () => onSaved?.() })
   }
 
   return (
     <form className="stack" onSubmit={submit} noValidate>
       <Choices legend="Distance" options={RACES} value={distanceM} onChange={setDistanceM} />
-      <TimeField legend="Your finish time" value={time} onChange={setTime} />
+      <TimeField legend="Your finish time" value={time} onChange={setTime} error={errors.time} />
       <div className="field">
         <label htmlFor={`${id}-date`}>Date</label>
+        <p className="hint" id={`${id}-hint`}>
+          Only races from the past 90 days count.
+        </p>
         <input
           id={`${id}-date`}
           className="input"
@@ -45,9 +40,16 @@ const RaceTimeForm = ({ initial, submitLabel = 'Save my race time', onSaved, chi
           max={latest}
           value={date}
           onChange={(event) => setDate(event.target.value)}
+          aria-invalid={errors.date ? true : undefined}
+          aria-describedby={errors.date ? `${id}-hint ${id}-error` : `${id}-hint`}
         />
+        {errors.date && (
+          <p className="field-error" id={`${id}-error`} role="alert">
+            {errors.date}
+          </p>
+        )}
       </div>
-      <FormError error={error ?? save.error} />
+      <FormError error={save.error} />
       <div className="actions">
         <button className="button" type="submit" disabled={save.isPending}>
           {submitLabel}

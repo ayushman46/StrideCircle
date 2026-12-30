@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export function useTitle(title) {
   useEffect(() => {
@@ -15,8 +15,27 @@ export function useDebounced(value, ms = 300) {
   return settled
 }
 
-// Read the clock once per mount so rendering stays pure.
+// Kept in state so rendering stays pure. It moves on once a minute, for pages left open.
 export function useNow() {
-  const [now] = useState(() => Date.now())
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
   return now
+}
+
+/**
+ * Moves focus to the returned ref when `value` changes. For a button that is replaced by a form, or a form that
+ * goes away once saved: without this a keyboard or screen reader user is sent back to the top of the page.
+ */
+export function useFocusOnChange(value) {
+  const ref = useRef(null)
+  const seen = useRef(value)
+  useEffect(() => {
+    if (seen.current === value) return
+    seen.current = value
+    ref.current?.focus()
+  }, [value])
+  return ref
 }

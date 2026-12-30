@@ -1,12 +1,9 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
-import { keys } from './keys.js'
+import { markSignedOut } from './session.js'
 
 function onError(error) {
   // The session ended somewhere else. Forget the runner so private pages send them to /connect.
-  if (error?.status === 401) {
-    queryClient.setQueryData(keys.me, (me) => (me ? { ...me, user: null, connections: [] } : me))
-    queryClient.removeQueries({ queryKey: keys.runner })
-  }
+  if (error?.status === 401) markSignedOut(queryClient)
 }
 
 export const queryClient = new QueryClient({
@@ -16,6 +13,10 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 60_000,
       retry: (count, error) => count < 2 && (error?.status === 0 || error?.status >= 500),
+      // By default a request made offline waits without a word. Let it fail, so the page can say so.
+      networkMode: 'always',
+      refetchOnReconnect: true,
     },
+    mutations: { networkMode: 'always' },
   },
 })

@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import CheckInForm from '../components/CheckInForm.jsx'
 import ErrorState from '../components/ErrorState.jsx'
+import FormError from '../components/FormError.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
 import { areaName, painName } from '../lib/constants.js'
 import { formatDay } from '../lib/format.js'
-import { useTitle } from '../lib/hooks.js'
+import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useCheckIns, useRemoveCheckIn } from '../lib/queries.js'
 
-const SHOWN = 10
+const PAGE = 10
 
 const describe = (item) =>
   [
@@ -20,19 +21,65 @@ const describe = (item) =>
     .filter(Boolean)
     .join(', ')
 
+const Past = ({ items }) => {
+  const [shown, setShown] = useState(PAGE)
+  const [removed, setRemoved] = useState(0)
+  const remove = useRemoveCheckIn()
+  const heading = useFocusOnChange(removed)
+  if (!items.length && !removed) return null
+
+  return (
+    <section className="section">
+      <h2 ref={heading} tabIndex={-1}>
+        Past check-ins
+      </h2>
+      <div role="status">{removed > 0 && <p>Check-in removed.</p>}</div>
+      <ul className="rows">
+        {items.slice(0, shown).map((item) => (
+          <li key={item.id}>
+            <div className="row-head">
+              <span className="row-main">
+                {formatDay(item.at, { weekday: 'short', day: 'numeric', month: 'short' })}
+              </span>
+              <button
+                type="button"
+                className="link-button"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(item.id, { onSuccess: () => setRemoved((count) => count + 1) })}
+                aria-label={`Remove check-in from ${formatDay(item.at)}`}
+              >
+                Remove
+              </button>
+            </div>
+            <p>{describe(item)}</p>
+            {item.note && <p className="muted">{item.note}</p>}
+          </li>
+        ))}
+      </ul>
+      <FormError error={remove.error} />
+      {items.length > shown && (
+        <button type="button" className="link-button" onClick={() => setShown(shown + PAGE)}>
+          Show older check-ins
+        </button>
+      )}
+    </section>
+  )
+}
+
 const CheckIn = () => {
   useTitle('Check in')
   const [saved, setSaved] = useState(null)
+  const heading = useFocusOnChange(saved)
   const list = useCheckIns()
-  const remove = useRemoveCheckIn()
-  const items = list.data?.checkIns ?? []
   const pain = list.data?.pain ?? saved?.pain
 
   return (
     <div className="page">
       {saved ? (
-        <div className="stack" role="status">
-          <h1>Check-in saved</h1>
+        <div className="stack">
+          <h1 ref={heading} tabIndex={-1}>
+            Check-in saved
+          </h1>
           {pain?.status === 'none' && <p>{pain.detail || pain.headline || 'No pain keeps coming back.'}</p>}
           <PainAnswer pain={pain} />
           <div className="actions">
@@ -46,7 +93,9 @@ const CheckIn = () => {
         </div>
       ) : (
         <>
-          <h1>How does your body feel?</h1>
+          <h1 ref={heading} tabIndex={-1}>
+            How does your body feel?
+          </h1>
           <div className="lead">
             <CheckInForm onSaved={setSaved} />
           </div>
@@ -59,35 +108,10 @@ const CheckIn = () => {
         </div>
       )}
 
-      {list.isError && <ErrorState inline error={list.error} onRetry={list.refetch} title="Past check-ins did not load" />}
-      {items.length > 0 && (
-        <section className="section">
-          <h2>Past check-ins</h2>
-          <ul className="rows">
-            {items.slice(0, SHOWN).map((item) => (
-              <li key={item.id}>
-                <div className="row-head">
-                  <span className="row-main">
-                    {formatDay(item.at, { weekday: 'short', day: 'numeric', month: 'short' })}
-                  </span>
-                  <button
-                    type="button"
-                    className="link-button"
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(item.id)}
-                    aria-label={`Remove check-in from ${formatDay(item.at)}`}
-                  >
-                    Remove
-                  </button>
-                </div>
-                <p>{describe(item)}</p>
-                {item.note && <p className="muted">{item.note}</p>}
-              </li>
-            ))}
-          </ul>
-          {remove.isError && <p className="field-error">{remove.error.message}</p>}
-        </section>
+      {list.isError && !list.data && (
+        <ErrorState inline error={list.error} onRetry={list.refetch} title="Past check-ins did not load" />
       )}
+      <Past items={list.data?.checkIns ?? []} />
     </div>
   )
 }

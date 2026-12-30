@@ -1,13 +1,20 @@
 import KmField from './KmField.jsx'
 
-function compare({ jumpPct, level }) {
-  const place = level === 'within' ? 'Inside the limit' : 'Past the limit'
-  if (jumpPct === 0) return `${place}: the same as your longest recent run.`
-  return `${place}: ${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'} than your longest recent run.`
+function compare({ jumpPct, level }, painful) {
+  const gap =
+    jumpPct === 0
+      ? 'the same as your longest recent run.'
+      : `${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'} than your longest recent run.`
+  // With recent pain the advice is to rest or run less, so "inside the limit" would be the wrong thing to say.
+  if (painful) return `That is ${gap}`
+  return `${level === 'within' ? 'Inside the limit' : 'Past the limit'}: ${gap}`
 }
 
-/** The plan's distance, checked as it is typed. `answer` is the engine's answer for that distance. */
-const PlanInput = ({ value, onChange, answer, invalid }) => {
+/**
+ * The plan's distance, checked as it is typed. `answer` is the engine's answer for exactly that distance, or null
+ * while it is on its way (`waiting`).
+ */
+const PlanInput = ({ value, onChange, answer, invalid, waiting = false, painful = false, failed = false }) => {
   const planned = answer?.planned
   return (
     <div className="plan-input">
@@ -21,10 +28,12 @@ const PlanInput = ({ value, onChange, answer, invalid }) => {
         {planned ? (
           <>
             <p>
-              <strong>{compare(planned)}</strong>
+              <strong>{compare(planned, painful)}</strong>
             </p>
             <p>{answer.headline}</p>
           </>
+        ) : waiting ? (
+          !failed && <p className="muted">Checking that distance</p>
         ) : (
           !invalid && <p className="muted">Type the distance from Runna, Garmin Coach or any other plan.</p>
         )}

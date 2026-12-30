@@ -1,10 +1,15 @@
+import { useEffect } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { query, request } from './api.js'
+import { offsetToSend, utcOffsetMin } from './dates.js'
 import { keys } from './keys.js'
+import {
+  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner,
+} from './session.js'
 
 const get = (path) => ({ signal }) => request(path, { signal })
 
-export const useMe = () => useQuery({ queryKey: keys.me, queryFn: get('/me') })
+export const useMe = () => useQuery({ queryKey: keys.me, queryFn: fetchMe })
 
 export const useProviders = () => useQuery({ queryKey: keys.providers, queryFn: get('/providers') })
 
@@ -40,36 +45,64 @@ export const useCheckIns = () => useQuery({ queryKey: keys.checkIns, queryFn: ge
 
 export const usePlan = () => useQuery({ queryKey: keys.plan, queryFn: get('/plan') })
 
-function useWrite(mutationFn, { me = false } = {}) {
+/**
+ * Every write refreshes the runner's answers, even a failed one: a request that timed out may still have worked.
+ * With `me`, the write stays pending until the account is up to date, so its button cannot be pressed again too soon.
+ */
+function useWrite(mutationFn, { me = false, apply, scope } = {}) {
   const client = useQueryClient()
   return useMutation({
     mutationFn,
-    onSuccess: () => {
+    scope,
+    onSuccess: (result, variables) => apply?.(client, result, variables),
+    onSettled: () => {
       client.invalidateQueries({ queryKey: keys.runner })
-      if (me) client.invalidateQueries({ queryKey: keys.me })
+      return me ? client.invalidateQueries({ queryKey: keys.me }) : undefined
     },
   })
 }
 
 export const useSync = () => useWrite(() => request('/sync', { method: 'POST' }), { me: true })
 
+// One at a time: the server merges each change into the whole profile.
 export const useSaveProfile = () =>
-  useWrite((patch) => request('/profile', { method: 'PUT', body: patch }), { me: true })
+  useWrite((patch) => request('/profile', { method: 'PUT', body: { ...patch, utcOffsetMin: utcOffsetMin() } }), {
+    apply: applyProfile,
+    scope: { id: 'profile' },
+  })
+
+let lastSent = null
+
+/** Tells the server this browser's time zone when it differs from the saved one, once per visit. */
+export function useKeepTimeZone() {
+  const { data: me } = useMe()
+  const { mutate } = useSaveProfile()
+  const user = me?.user
+  useEffect(() => {
+    const key = offsetToSend({ user, offsetMin: utcOffsetMin(), lastSent })
+    if (!key) return
+    lastSent = key
+    mutate({})
+  }, [user, mutate])
+}
 
 export const useSaveCheckIn = () =>
-  useWrite((checkIn) => request('/checkins', { method: 'POST', body: checkIn }))
+  useWrite((checkIn) => request('/checkins', { method: 'POST', body: checkIn }), { apply: applyCheckIn })
 
 export const useRemoveCheckIn = () =>
-  useWrite((id) => request(`/checkins/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+  useWrite((id) => request(`/checkins/${encodeURIComponent(id)}`, { method: 'DELETE' }), {
+    apply: (client, _result, id) => applyRemovedCheckIn(client, id),
+  })
 
 export const useMarkRace = (id) =>
-  useWrite((patch) => request(`/runs/${encodeURIComponent(id)}`, { method: 'PUT', body: patch }))
+  useWrite((patch) => request(`/runs/${encodeURIComponent(id)}`, { method: 'PUT', body: patch }), { apply: applyRun })
 
 export const useUnlink = () =>
   useWrite(
     ({ id, runs }) =>
       request(`/connections/${encodeURIComponent(id)}${query({ runs })}`, { method: 'DELETE' }),
-    { me: true },
+    // Deleted runs must not flash up again from memory, so drop them instead of marking them old.
+    { me: true, apply: (client) => client.removeQueries({ queryKey: keys.runner }) },
   )
 
 export const useWording = (id) =>
@@ -81,8 +114,10 @@ export function useSaveAiChoice() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (ai) => request('/consents', { method: 'PUT', body: { ai } }),
-    onSuccess: ({ consents }) => {
-      client.setQueryData(keys.me, (me) => (me ? { ...me, consents } : me))
+    onSuccess: async ({ consents }) => {
+      // An account request that left before this choice must not bring the old one back.
+      await client.cancelQueries({ queryKey: keys.me })
+      client.setQueryData(keys.me, (me) => (me?.user ? { ...me, consents } : me))
     },
   })
 }
@@ -93,8 +128,10 @@ export function useStartSample({ onReady }) {
   return useMutation({
     mutationFn: () => request('/demo', { method: 'POST' }),
     onSuccess: async () => {
-      client.removeQueries({ queryKey: keys.runner })
-      await client.invalidateQueries({ queryKey: keys.me })
+      forgetRunner(client)
+      await client.cancelQueries({ queryKey: keys.me })
+      // Unlike a refetch, this fails out loud when the account cannot be read.
+      await client.fetchQuery({ queryKey: keys.me, queryFn: fetchMe, staleTime: 0 })
       onReady()
     },
   })
@@ -102,9 +139,13 @@ export function useStartSample({ onReady }) {
 
 // Log out and delete both end with a fresh page, so nothing about the runner stays in memory.
 function useLeave(mutationFn, to) {
+  const client = useQueryClient()
   return useMutation({
     mutationFn,
     onSuccess: () => {
+      forgetRunner(client)
+      // The Back button can bring this page back exactly as it was left. Load it again if that happens.
+      window.addEventListener('pageshow', (event) => event.persisted && window.location.reload())
       window.location.replace(to)
       return new Promise(() => {})
     },

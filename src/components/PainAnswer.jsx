@@ -17,13 +17,22 @@ const PainRuns = ({ runs }) => {
   )
 }
 
-/** What the check-ins add up to. Shown as a notice, never as a diagnosis. */
+/**
+ * What the check-ins add up to. Shown as a notice, never as a diagnosis.
+ * `level={null}` is for above the page's own h1, where a lower heading would come out of order.
+ */
 const PainAnswer = ({ pain, level = 2 }) => {
   if (!pain || pain.status === 'none') return null
   const Line = `h${level}`
   return (
     <section className={pain.status === 'see_physio' ? 'notice warn' : 'notice'} aria-label="Pain">
-      <Line>{pain.headline}</Line>
+      {level ? (
+        <Line>{pain.headline}</Line>
+      ) : (
+        <p className="notice-title">
+          <strong>{pain.headline}</strong>
+        </p>
+      )}
       {pain.detail && <p>{pain.detail}</p>}
       <PainRuns runs={pain.runsBefore} />
     </section>

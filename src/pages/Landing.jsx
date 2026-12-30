@@ -11,6 +11,7 @@ import RangeLane from '../components/RangeLane.jsx'
 import SampleButton from '../components/SampleButton.jsx'
 import { parseKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
+import { readPlan } from '../lib/plan.js'
 import { useMe, useProviders } from '../lib/queries.js'
 import { SAMPLE_NOW, sampleRuns } from '../sample/sampleRunner.js'
 
@@ -80,7 +81,7 @@ const Landing = () => {
   const { data: me } = useMe()
 
   const plannedKm = parseKm(typed)
-  const invalid = typed.trim() !== '' && plannedKm === null
+  const { invalid } = readPlan({ typed, settled: typed, safe: null })
   const checked = plannedKm ? safeDistance({ ...sample, plannedKm }) : null
 
   return (

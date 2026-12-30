@@ -8,7 +8,7 @@ import LongestForm from '../components/LongestForm.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import { areaName, brandName, raceName, RACES } from '../lib/constants.js'
 import { formatAgo, formatClock, formatDay } from '../lib/format.js'
-import { useNow, useTitle } from '../lib/hooks.js'
+import { useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
 import {
   useDeleteEverything,
   useLogOut,
@@ -38,7 +38,7 @@ const Watch = ({ connection }) => {
             ? 'Needs linking again'
             : connection.lastSyncAt
               ? `Last checked ${formatAgo(connection.lastSyncAt, now)}`
-              : 'No runs received yet'}
+              : 'Nothing received yet'}
         </span>
       </div>
       {connection.needsReconnect && (
@@ -56,6 +56,11 @@ const Watch = ({ connection }) => {
             onChange={setRuns}
             columns="two"
           />
+          <p>
+            {runs === 'keep'
+              ? `Your ${name} runs stay here. We also keep a record of the watch account they came from, so you can sign back in later by linking it again.`
+              : `Every ${name} run stored here is deleted. This cannot be undone. The runs stay in the ${name} app. We keep a record of the watch account only if it is your last way to sign back in.`}
+          </p>
           <FormError error={unlink.error} />
           <button
             type="button"
@@ -74,16 +79,36 @@ const Watch = ({ connection }) => {
 /** One saved answer: what it says now, and the form that changes it. */
 const Saved = ({ title, now, action, children }) => {
   const [open, setOpen] = useState(false)
+  const toggle = useFocusOnChange(open)
   return (
     <li>
       <div className="row-head">
         <h3>{title}</h3>
-        <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={toggle} type="button" className="link-button" onClick={() => setOpen(!open)}>
           {open ? 'Cancel' : action}
+          {open && <span className="visually-hidden">: {action.toLowerCase()}</span>}
         </button>
       </div>
       {open ? children(() => setOpen(false)) : <p>{now}</p>}
     </li>
+  )
+}
+
+/** Takes back a saved answer, for one typed in by mistake. */
+const Forget = ({ patch, label, onSaved }) => {
+  const save = useSaveProfile()
+  return (
+    <>
+      <button
+        type="button"
+        className="link-button"
+        disabled={save.isPending}
+        onClick={() => save.mutate(patch, { onSuccess: onSaved })}
+      >
+        {label}
+      </button>
+      <FormError error={save.error} />
+    </>
   )
 }
 
@@ -121,7 +146,13 @@ const Answers = ({ profile }) => (
             : 'Not given'
         }
       >
-        {(close) => <LongestForm initialKm={profile.declaredLongestKm ?? ''} onSaved={close} />}
+        {(close) => (
+          <LongestForm initialKm={profile.declaredLongestKm} initialAt={profile.declaredLongestAt} onSaved={close}>
+            {profile.declaredLongestKm && (
+              <Forget patch={{ declaredLongestKm: null }} label="Remove this answer" onSaved={close} />
+            )}
+          </LongestForm>
+        )}
       </Saved>
       <Saved
         title="Recent race"
@@ -132,7 +163,13 @@ const Answers = ({ profile }) => (
             : 'Not given'
         }
       >
-        {(close) => <RaceTimeForm initial={profile.declaredRace} onSaved={close} />}
+        {(close) => (
+          <RaceTimeForm initial={profile.declaredRace} onSaved={close}>
+            {profile.declaredRace && (
+              <Forget patch={{ declaredRace: null }} label="Remove this race" onSaved={close} />
+            )}
+          </RaceTimeForm>
+        )}
       </Saved>
       <Saved
         title="Race goal"
@@ -213,13 +250,22 @@ const Settings = () => {
   const { data: me } = useMe()
   const logOut = useLogOut()
   const profile = me.user?.profile ?? {}
+  const linked = me.connections.length
+  const watches = useFocusOnChange(linked)
+  const leaving = me.user?.isDemo
+    ? 'This closes the sample runner on this device. You cannot come back to it, but you can open a new one.'
+    : linked
+      ? 'Your runs stay saved. To come back, link the same watch account again.'
+      : 'Your answers and any runs you kept stay saved. To come back, link again a watch whose runs you kept. If you kept none, link the last watch you unlinked.'
 
   return (
     <div className="page">
       <h1>Settings</h1>
       <section className="section">
-        <h2>Linked watches</h2>
-        {me.connections.length > 0 ? (
+        <h2 ref={watches} tabIndex={-1}>
+          Linked watches
+        </h2>
+        {linked > 0 ? (
           <ul className="rows">
             {me.connections.map((connection) => (
               <Watch key={connection.id} connection={connection} />
@@ -229,7 +275,7 @@ const Settings = () => {
           <p>{me.user?.isDemo ? 'This is a sample runner, so no watch is linked.' : 'No watch is linked.'}</p>
         )}
         <Link className="button plain" to="/connect">
-          {me.connections.length ? 'Link another watch' : 'Link your watch'}
+          {linked ? 'Link another watch' : 'Link your watch'}
         </Link>
       </section>
       <Answers profile={profile} />
@@ -244,11 +290,7 @@ const Settings = () => {
       </section>
       <section className="section">
         <h2>{me.user?.isDemo ? 'Leave the sample' : 'Log out'}</h2>
-        <p>
-          {me.user?.isDemo
-            ? 'This closes the sample runner on this device.'
-            : 'Your runs stay saved. To come back, link the same watch account again.'}
-        </p>
+        <p>{leaving}</p>
         <FormError error={logOut.error} />
         <button
           type="button"

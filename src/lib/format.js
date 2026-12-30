@@ -1,7 +1,8 @@
 // One formatter for the whole product: the engine's strings and the screens must never disagree.
 export { formatClock, formatDuration, formatKm, formatPace } from '../../shared/engine/format.js'
 
-const show = (date, options) => new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(date)
+const show = (date, options, timeZone = 'UTC') =>
+  new Intl.DateTimeFormat('en-GB', { ...options, timeZone }).format(date)
 
 // The day and time where the run happened, not where the phone is now.
 function localDate(run) {
@@ -16,9 +17,13 @@ export const formatRunDayShort = (run) =>
 
 export const formatRunTime = (run) => show(localDate(run), { hour: '2-digit', minute: '2-digit' })
 
-export function formatDay(iso, options = { day: 'numeric', month: 'long', year: 'numeric' }) {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : show(date, options)
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+/** A plain day ('2026-05-31') is that day everywhere. A moment in time is shown as the day it was here. */
+export function formatDay(iso, options = { day: 'numeric', month: 'long', year: 'numeric' }, timeZone = HERE) {
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) return ''
+  return show(new Date(ms), options, /^\d{4}-\d{2}-\d{2}$/.test(iso) ? 'UTC' : timeZone)
 }
 
 export function formatAgo(iso, nowMs) {
@@ -28,10 +33,13 @@ export function formatAgo(iso, nowMs) {
   const hours = Math.round(minutes / 60)
   if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`
   const days = Math.round(hours / 24)
-  return days === 1 ? 'yesterday' : `${days} days ago`
+  return days === 1 ? '1 day ago' : `${days} days ago`
 }
 
-export function parseKm(text) {
-  const value = Number(String(text).trim().replace(',', '.'))
-  return Number.isFinite(value) && value >= 0.1 && value <= 300 ? Math.round(value * 100) / 100 : null
+/** Kilometres as people type them: '8', '8.5', '8,5', '8.5 km'. Anything else is null, never a guess. */
+export function parseKm(text, { min = 0.1, max = 300 } = {}) {
+  const match = /^(\d+(?:[.,]\d*)?|[.,]\d+)\s*(?:km)?$/i.exec(String(text).trim())
+  if (!match) return null
+  const value = Math.round(Number(match[1].replace(',', '.')) * 100) / 100
+  return value >= min && value <= max ? value : null
 }

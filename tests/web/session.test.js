@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict'
+import { afterEach, beforeEach, describe, it } from 'node:test'
+import { MutationObserver, QueryObserver } from '@tanstack/react-query'
+import { request } from '../../src/lib/api.js'
+import { keys } from '../../src/lib/keys.js'
+import { queryClient as client } from '../../src/lib/queryClient.js'
+import {
+  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, markSignedOut,
+} from '../../src/lib/session.js'
+
+const realFetch = globalThis.fetch
+const reply = (status, body) => {
+  globalThis.fetch = async () => new Response(JSON.stringify(body), { status })
+}
+const meFor = (id) => ({
+  user: id ? { id, isDemo: false, profile: { declaredLongestKm: 8 } } : null,
+  connections: id ? [{ id: 'k1' }] : [],
+  consents: { storage: Boolean(id), adult: Boolean(id), ai: false },
+  onboarded: Boolean(id),
+  demoAvailable: true,
+})
+const PRIVATE = [keys.today(null), keys.today(12), keys.runs(50), keys.run('r1'), keys.records, keys.race(5000), keys.checkIns, keys.plan]
+
+const signIn = (id) => {
+  client.setQueryData(keys.me, meFor(id))
+  client.setQueryData(keys.providers, { providers: [] })
+  for (const key of PRIVATE) client.setQueryData(key, { secret: id })
+}
+const heldPrivately = () => client.getQueryCache().findAll({ queryKey: keys.runner }).length
+
+beforeEach(() => client.clear())
+afterEach(() => {
+  globalThis.fetch = realFetch
+  client.clear()
+})
+
+describe('forgetting a runner', () => {
+  it('drops every private answer and every saved form, and keeps what is public', async () => {
+    signIn('a')
+    await new MutationObserver(client, { mutationFn: async (note) => ({ note }) }).mutate('my knee hurts')
+    assert.equal(client.getMutationCache().getAll().length, 1)
+    forgetRunner(client)
+    assert.equal(heldPrivately(), 0)
+    assert.equal(client.getMutationCache().getAll().length, 0)
+    assert.ok(client.getQueryData(keys.providers))
+  })
+
+  it('takes the consents away too, so the next person starts with empty boxes', () => {
+    signIn('a')
+    markSignedOut(client)
+    const me = client.getQueryData(keys.me)
+    assert.equal(me.user, null)
+    assert.deepEqual(me.connections, [])
+    assert.deepEqual(me.consents, { storage: false, ai: false, adult: false })
+    assert.equal(me.demoAvailable, true)
+    assert.equal(heldPrivately(), 0)
+  })
+
+  it('happens by itself when any request says the session is over', async () => {
+    signIn('a')
+    reply(401, { error: { code: 'signed_out', message: 'Connect your watch to sign in.' } })
+    await assert.rejects(client.fetchQuery({ queryKey: keys.today(3), queryFn: () => request('/today') }))
+    assert.equal(client.getQueryData(keys.me).user, null)
+    assert.equal(heldPrivately(), 0)
+
+    signIn('a')
+    const save = new MutationObserver(client, { mutationFn: () => request('/checkins', { method: 'POST', body: {} }) })
+    await assert.rejects(save.mutate())
+    assert.equal(client.getQueryData(keys.me).user, null)
+    assert.equal(heldPrivately(), 0)
+  })
+
+  it('happens when another tab opened a different runner or logged out', async () => {
+    for (const next of ['b', null]) {
+      signIn('a')
+      reply(200, meFor(next))
+      await client.fetchQuery({ queryKey: keys.me, queryFn: fetchMe, staleTime: 0 })
+      assert.equal(client.getQueryData(keys.me).user?.id ?? null, next)
+      assert.equal(heldPrivately(), 0)
+    }
+  })
+
+  it('does not happen when it is still the same runner', async () => {
+    signIn('a')
+    reply(200, meFor('a'))
+    await client.fetchQuery({ queryKey: keys.me, queryFn: fetchMe, staleTime: 0 })
+    assert.equal(heldPrivately(), PRIVATE.length)
+  })
+
+  it('is not undone by an answer or a save that was still on its way', async () => {
+    signIn('a')
+    let arrive
+    globalThis.fetch = () => new Promise((resolve) => {
+      arrive = () => resolve(new Response('{"secret":"late"}'))
+    })
+    const observer = new QueryObserver(client, { queryKey: keys.today(21), queryFn: () => request('/today') })
+    const stop = observer.subscribe(() => {})
+    markSignedOut(client)
+    arrive()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    applyCheckIn(client, { checkIn: { id: 'c1', runId: 'r1' }, pain: {} })
+    applyProfile(client, { profile: { declaredLongestKm: 9 } }, { declaredLongestKm: 9 })
+    applyRun(client, { run: { id: 'r1' } })
+    assert.equal(client.getQueryData(keys.me).user, null)
+    assert.equal(heldPrivately(), 0)
+    stop()
+  })
+})
+
+describe('showing a save at once', () => {
+  it('puts a check-in in the list, with its pain answer, and on its run', () => {
+    client.setQueryData(keys.checkIns, { checkIns: [{ id: 'old' }], pain: { status: 'none' } })
+    client.setQueryData(keys.run('r1'), { run: { id: 'r1' }, checkIn: null })
+    applyCheckIn(client, { checkIn: { id: 'new', runId: 'r1' }, pain: { status: 'see_physio' } })
+    const list = client.getQueryData(keys.checkIns)
+    assert.deepEqual(list.checkIns.map((item) => item.id), ['new', 'old'])
+    assert.equal(list.pain.status, 'see_physio')
+    assert.equal(client.getQueryData(keys.run('r1')).checkIn.id, 'new')
+    applyRemovedCheckIn(client, 'new')
+    assert.deepEqual(client.getQueryData(keys.checkIns).checkIns.map((item) => item.id), ['old'])
+  })
+
+  it('updates the profile and a race mark in place', () => {
+    signIn('a')
+    applyProfile(client, { profile: { goalDistanceM: 10000 } }, { goalDistanceM: 10000 })
+    const { user, onboarded } = client.getQueryData(keys.me)
+    assert.deepEqual(user.profile, { declaredLongestKm: 8, goalDistanceM: 10000 })
+    assert.equal(onboarded, true)
+    client.setQueryData(keys.run('r1'), { run: { id: 'r1', isRace: false }, explanation: {} })
+    applyRun(client, { run: { id: 'r1', isRace: true } })
+    assert.equal(client.getQueryData(keys.run('r1')).run.isRace, true)
+  })
+})
+
+describe('counting the first questions as seen', () => {
+  it('happens for an answer, not for the time zone alone', () => {
+    client.setQueryData(keys.me, { ...meFor('a'), onboarded: false })
+    applyProfile(client, { profile: { utcOffsetMin: 330 } }, {})
+    assert.equal(client.getQueryData(keys.me).onboarded, false)
+    assert.equal(client.getQueryData(keys.me).user.profile.utcOffsetMin, 330)
+    applyProfile(client, { profile: { planWanted: false } }, { planWanted: false })
+    assert.equal(client.getQueryData(keys.me).onboarded, true)
+  })
+})
+
+describe('no connection', () => {
+  it('fails with words instead of waiting in silence', async () => {
+    const { queries, mutations } = client.getDefaultOptions()
+    assert.equal(queries.networkMode, 'always')
+    assert.equal(mutations.networkMode, 'always')
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch')
+    }
+    await assert.rejects(request('/today'), /Check your connection, then try again/)
+  })
+
+  it('passes on what the server says about too many requests, and has words when the server has none', async () => {
+    reply(429, { error: { code: 'too_many', message: 'That is a lot of requests. Wait a few minutes and try again.' } })
+    await assert.rejects(request('/sync', { method: 'POST' }), { status: 429, message: /Wait a few minutes/ })
+    globalThis.fetch = async () => new Response('<html>504</html>', { status: 504 })
+    await assert.rejects(request('/sync', { method: 'POST' }), { status: 504, message: /try again/ })
+  })
+})

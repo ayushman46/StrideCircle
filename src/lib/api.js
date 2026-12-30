@@ -35,7 +35,10 @@ export async function request(path, { method = 'GET', body, signal } = {}) {
     throw new OfflineError()
   }
 
-  const data = await response.json().catch(() => null)
+  const data = await response.json().catch((error) => {
+    if (error?.name === 'AbortError') throw error
+    return null
+  })
   if (!response.ok || data === null) {
     throw new ApiError({
       code: data?.error?.code ?? 'unexpected',
@@ -45,6 +48,10 @@ export async function request(path, { method = 'GET', body, signal } = {}) {
   }
   return data
 }
+
+/** Where linking a brand starts. The time zone goes along so the very first sync puts runs on the right day. */
+export const connectUrl = (providerId, utcOffsetMin) =>
+  `/api/connect/${encodeURIComponent(providerId)}/start${query({ adult: 1, storage: 1, utcOffsetMin })}`
 
 export function query(params) {
   const search = new URLSearchParams()

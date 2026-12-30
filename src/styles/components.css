@@ -655,3 +655,19 @@ h2.answer-line {
 .stale {
   opacity: 0.45;
 }
+
+.notice-title {
+  font-family: var(--bib);
+  font-weight: 700;
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+.notice-title strong {
+  font-weight: inherit;
+}
+
+/* These take focus from code after a form closes, not from the Tab key. */
+[tabindex='-1']:focus {
+  outline: none;
+}
