@@ -1,0 +1,52 @@
+// A made-up runner for the example on the front page. Fixed data, so the example never changes.
+export const SAMPLE_NOW = '2026-06-18T06:00:00.000Z'
+
+const DAY = 86_400_000
+
+function makeRun({ ago, km, pace, hr, feels = 15, climb = 6, stopped = 0, best5k = null }) {
+  const timerSec = Math.round(km * pace)
+  const splits = Array.from({ length: Math.floor(km) }, (_, index) => ({
+    km: index + 1,
+    sec: Math.round(pace + [4, -3, 0, 2, -5, 3, -1, 5, -4, 1][index % 10] + (index / km) * 8 - 4),
+    pausedSec: stopped && index === 3 ? stopped : 0,
+    avgHr: hr + Math.min(6, index),
+  }))
+  return {
+    id: `sample-${ago}`,
+    provider: 'demo',
+    startAt: new Date(Date.parse(SAMPLE_NOW) - ago * DAY).toISOString(),
+    utcOffsetMin: 60,
+    name: null,
+    sport: 'run',
+    distanceM: Math.round(km * 1000),
+    elapsedSec: timerSec + stopped,
+    timerSec,
+    pausedSec: stopped,
+    pauseCount: stopped ? 1 : 0,
+    elevationGainM: Math.round(km * climb),
+    avgHr: hr,
+    maxHr: hr + 17,
+    startLat: null,
+    startLon: null,
+    efforts: best5k ? [{ distanceM: 5000, nonstopSec: best5k, watchSec: best5k, watchPausedSec: 0 }] : [],
+    splits,
+    detail: 'samples',
+    weather: { tempC: feels - 1, apparentC: feels, dewPointC: 10, humidity: 60 },
+    sleepMin: null,
+    isRace: false,
+    raceDistanceM: null,
+    officialTimeSec: null,
+  }
+}
+
+export const sampleRuns = [
+  makeRun({ ago: 1, km: 8.1, pace: 378, hr: 152, feels: 29, stopped: 96 }),
+  makeRun({ ago: 4, km: 10.4, pace: 362, hr: 149, feels: 17 }),
+  makeRun({ ago: 7, km: 6, pace: 338, hr: 163, feels: 14, best5k: 1652 }),
+  makeRun({ ago: 9, km: 8, pace: 356, hr: 150, feels: 16 }),
+  makeRun({ ago: 13, km: 7.6, pace: 353, hr: 151, feels: 15 }),
+  makeRun({ ago: 17, km: 9.2, pace: 360, hr: 149, feels: 14 }),
+  makeRun({ ago: 22, km: 8.3, pace: 355, hr: 150, feels: 13 }),
+  makeRun({ ago: 27, km: 7.4, pace: 351, hr: 152, feels: 15 }),
+  makeRun({ ago: 33, km: 8.4, pace: 358, hr: 150, feels: 12 }),
+]

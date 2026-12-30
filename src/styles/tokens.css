@@ -1,0 +1,65 @@
+:root {
+  color-scheme: light dark;
+
+  --ground: #eef2f0;
+  --raised: #ffffff;
+  --lane: #d6e0dc;
+  --ink: #10231f;
+  --muted: #47605a;
+  --rule: #b4c3bd;
+  --control: #6b827b;
+  --teal: #0f766e;
+  --teal-press: #0a5a54;
+  --on-teal: #ffffff;
+  --yellow: #f2d13c;
+  --on-yellow: #10231f;
+  --brick: #9a3e2a;
+  --on-brick: #ffffff;
+
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s5: 1.5rem;
+  --s6: 2rem;
+  --s7: 3rem;
+  --s8: 4.5rem;
+
+  --text: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
+  --bib: 'Barlow Condensed', 'Arial Narrow', Arial, sans-serif;
+  --size-small: 0.9375rem;
+  --size-body: 1.0625rem;
+  --size-lead: 1.1875rem;
+  --size-h2: 1.625rem;
+  --size-answer: clamp(2.375rem, 10.5vw, 4.5rem);
+  --size-title: clamp(2.125rem, 8.5vw, 3.25rem);
+
+  --gutter: 1.125rem;
+  --column: 40rem;
+  --wide: 62rem;
+  --nav-height: 3.75rem;
+  --target: 2.75rem;
+}
+
+@media (min-width: 50rem) {
+  :root {
+    --gutter: 2.5rem;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0d1815;
+    --raised: #15231f;
+    --lane: #1e302b;
+    --ink: #e7efec;
+    --muted: #a3b7b0;
+    --rule: #334842;
+    --control: #7e958e;
+    --teal: #58bdb0;
+    --teal-press: #7bd0c5;
+    --on-teal: #0b1613;
+    --brick: #e3937c;
+    --on-brick: #1a0d09;
+  }
+}
