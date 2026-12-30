@@ -113,6 +113,7 @@ its keys are in `.env`. Memory and Supabase implement and pass the same contract
 
 ```
 createUser({ displayName, isDemo }) getUser(id) deleteUser(id)                             // delete cascades to everything
+nameUser(id, displayName)                                                                  // after consent, not in createUser
 mergeProfile(id, patch, defaults)                                                          // atomic: patch wins, then stored, then defaults
 endSessions(id, iso)                                                                       // sessions that began before this are refused
 upsertConnection({ userId, provider, providerUserId, tokens, meta }) listConnections(userId, { includeUnlinked }) getConnection(userId, id)
@@ -126,9 +127,12 @@ addConsent({ userId, kind, granted, version, at }) listConsents(userId)         
 upsertSleep(userId, provider, nights) -> ids listSleep(userId, { sinceIso })               // night: { id, provider, date, minutes }
 deleteSleep(userId, ids) deleteSleepByProvider(userId, provider)
 countHit(key, windowSec) -> number so far deleteLimitsBefore(iso)                          // atomic, see Limits
+setWait(key, untilIso) getWait(key) -> iso or null                                         // a brand asked us to wait, see Sync
+addNotice({ userId, title, body, at }) markNoticeRead(userId, noticeId, iso)               // no userId: for everybody
+listNotices(userId) -> [{ id, title, body, at, isPersonal, readAt }]
 markVisit(userId, day)                                                                     // one row per user per day
 getProviderClient(key) saveProviderClient(key, value)                                      // COROS client registration
-accuracySummary() -> { races, inside }                                                     // counts only, demo users excluded
+accuracySummary() -> { races, inside, runners }                                            // latest 3 races of each runner, no sample runners
 ```
 `tokens` is always an encrypted string. The store never sees plain tokens. User = `{ id, displayName, isDemo, profile, sessionsValidFrom, createdAt }`.
 
@@ -150,6 +154,7 @@ account id. The nightly job deletes finished windows. An IPv6 address counts as 
 | --- | --- | --- | --- |
 | `connect` | address | 30 in 10 min | Refuses (`temporary`). Linking has to write to the database anyway, so going on would only send people to the brand and fail on the way back. |
 | `state` | sign-in | 1 in 20 min | Refuses. This is what makes a sign-in work once. Letting it through would allow a copied cookie to be used again. |
+| `invite` | address | 10 codes an hour | Refuses. Otherwise codes could be guessed while the database is down. |
 | `demo` | address | 10 an hour | Refuses. Every sample runner is some hundred new rows. |
 | `accuracy` | address | 60 in 10 min | Refuses. It reads every race, which is the last thing a struggling database needs. |
 | `wording` | runner | 20 an hour | Refuses. It costs money, and the runner still gets the text written by code. |
@@ -186,7 +191,24 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
   so two nights. If every brand hangs it is 3 per lane, or 45, so three nights. Starting a sync puts a link at the back of the line,
   whatever comes of it, so a link waits at most (links / links per night) nights, rounded up. No run is lost by waiting, because a sync looks back to
   14 days before the last complete one. `tests/server/sync.test.js` plays this out with 100 and 200 links.
+- The nightly job also renews tokens on links it does not sync: brands that push runs, and runners who have yet to agree to new wording.
+  Otherwise they run out for good after some months, and we could no longer ask the brand to end our access. It tries each link once in
+  12 hours. A link whose tokens can no longer be renewed is marked `reconnect`. Pushed runs still arrive on it.
+- When a brand says how long to wait (`retryAfterSec`), we do not call it before then: no sync, no renewal and no request to end access.
+  At most a day. It holds on every server instance (`server/lib/waits.js`). For Polar it covers all our runners, because Polar counts them
+  together and counts refused requests too. For the other brands it covers the one watch account. The sync says `too_soon`.
 - Check-ins on a run that `mergeRuns` drops as a duplicate are read as check-ins on the run that was kept.
+
+## Settings
+
+`.env.example` lists them all. The server names everything that is missing or wrong in one log line, without the values, and answers 500 `not_set_up`.
+
+| Setting | Meaning |
+| --- | --- |
+| `INVITE_CODES` | Codes split by commas, 8 characters or more. When set, a new account needs one. Taking a code out also ends invites made with it. Empty: anybody can join |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` when empty. It gets low reasoning effort and must not send its reasoning. Other models get no such fields |
+| `GARMIN_WEBHOOK_SECRET` | One secret, or two split by a comma while changing it |
+| `CRON_SECRET` | Without it the nightly job is refused, and the server says so in the log when it starts |
 
 ## HTTP API
 
@@ -218,7 +240,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `GET /api/plan` | `{ plan }` |
 | `GET /api/export` | JSON download of everything held on the runner, without tokens |
 | `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |
-| `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races |
+| `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races |
 | `POST /api/webhooks/garmin/:secret` | 200 |
 | `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET` |
 
@@ -230,12 +252,13 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
   access at the brand is given back. The code is never put in an address.
 - **Consent.** `needsConsent` lists the kinds whose wording changed since the runner agreed: `[]`, `['storage']`, `['ai']` or both.
   Until renewed, that kind is false in `consents`. Without `storage`, syncs answer `needs_consent` and pushed runs are dropped. Without
-  `ai`, wording answers `no_consent`. Reading, exporting, unlinking and deleting keep working. Renew with `PUT /api/consents { storage: true }`
+  `ai`, wording answers `no_consent`. Reading, checking in, exporting, unlinking and deleting keep working. Renew with `PUT /api/consents { storage: true }`
   or `{ ai: true }`; decline AI with `{ ai: false }`. Linking a watch again renews `storage` too.
 - **Notices.** `notices` is `[{ id, title, body, at }]`, unread ones only, newest first, plain text. Usually empty. Always empty for sample
   runners. "I have read this" is `POST /api/notices/:id/read`. [INCIDENTS.md](INCIDENTS.md) says how to send one.
 - **Unlinking.** `unconfirmed` lists the brand ids that did not confirm that our access ended, such as `['coros']`, and is `[]` when all did.
   Tell the runner to remove Stride Circle in that brand's own app. Our side is done either way: the tokens are deleted.
+- **Export.** `receivers` is `[{ company, received, since? }]`: every company that may have received something of this runner.
 
 ## Brands
 
@@ -262,12 +285,16 @@ Brands that send no history make the two sign-up questions essential.
   It only counts pairs of a range and a race that we still hold, a deletion takes hits and misses alike, and nobody can pick single ranges.
   A race that is left may then be scored against an older range, which was also made before the race.
 - Nothing that may rest on Garmin data goes to the AI provider until Garmin approves it: the run, any Garmin run from the period
-  it is compared with, or sleep once Garmin was linked. `GARMIN_AI_ALLOWED=true` lifts this. Until then the runner gets the text written by code.
+  it is compared with, any Garmin night from that period, or a sleep reason once Garmin was linked. `GARMIN_AI_ALLOWED=true` lifts this. Until then the runner gets the text written by code.
 - A visit is counted once a day (`/api/me` or `/api/today`), as a date only.
 - Weather lookups send a position rounded to 0.1 degree and a date, nothing about the runner.
 - Garmin sends pushes to an address that contains `GARMIN_WEBHOOK_SECRET`, and Vercel's request log shows addresses. We found nothing better in the
   documents we have, and Garmin's own are for approved developers only. Ask them whether pushes are signed or name the sender. Until then our
   own log only shows `/webhooks/garmin/:secret`, a push only counts for accounts already linked, and
   [INCIDENTS.md](INCIDENTS.md) says how to change the secret without losing a push.
+- The first name from a brand is stored only after the consent is.
+- Access that leads to no link is given back: a new account without an invite, or a watch that belongs to another account. One exception:
+  when that other account has a working link at Polar, Fitbit or Garmin. Ending access there counts for the whole watch account, so it would
+  break the working link. The new tokens are thrown away, unstored.
 - Logs never contain tokens, codes, health values, names or full callback URLs.
 - One request exports everything; one request deletes everything.

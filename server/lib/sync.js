@@ -1,9 +1,11 @@
 import { raceRange } from '../../shared/engine/index.js'
 import { sealTokens, unsealTokens, providerClientStore } from './crypto.js'
+import { mayStore } from './consents.js'
 import { endLink, longestNights } from './links.js'
 import { cleanNights, cleanRun } from './run-shape.js'
 import { loadRunner } from './runner.js'
 import { DAY_MS, eachLimit, isoMinusDays, localDay, withTimeout } from './time.js'
+import { isWaiting, noteWait } from './waits.js'
 import { addWeather } from './weather.js'
 
 const FIRST_DAYS = 90
@@ -26,6 +28,7 @@ const MESSAGES = {
   ok: 'Up to date.',
   partial: 'Some runs are still to come. Sync again later to bring them in.',
   too_soon: 'Synced a short while ago. Try again later.',
+  needs_consent: 'Our storage text has changed. Agree to it, and your runs come in again.',
   push_only: 'New runs arrive on their own after each sync of your watch.',
   reconnect: 'This link has expired. Connect the watch again.',
   rate_limited: 'The watch brand asked us to wait. Try again later.',
@@ -158,18 +161,23 @@ const fetchAndStore = async (ctx, provider, connection, { nowIso, deadlineAt }) 
 
   // The brand module stops a little early and returns what it has, which leaves time to save it.
   const fetchBy = Date.now() + timeLeft() * 0.9
-  const { runs, partial = false } = await withTimeout(
+  const { runs, partial = false, retryAfterSec = null } = await withTimeout(
     provider.fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds, deadlineAt: fetchBy, utcOffsetMin }),
     timeLeft(),
   )
   let nights = []
   try {
-    nights = await withTimeout(
-      provider.fetchSleep({ tokens, meta, sinceIso, nowIso, deadlineAt }),
-      Math.min(SLEEP_MS, timeLeft()),
-    )
-  } catch {
+    // A brand that cut the runs short because it wants a pause is not asked for more.
+    if (retryAfterSec) await noteWait(ctx, connection, { retryAfterSec })
+    else {
+      nights = await withTimeout(
+        provider.fetchSleep({ tokens, meta, sinceIso, nowIso, deadlineAt }),
+        Math.min(SLEEP_MS, timeLeft()),
+      )
+    }
+  } catch (error) {
     // Sleep is a bonus. Runs still count without it.
+    await noteWait(ctx, connection, error)
   }
 
   const fresh = (runs ?? []).map((run) => cleanRun(run, connection.provider)).filter(Boolean)
@@ -188,6 +196,30 @@ const fetchAndStore = async (ctx, provider, connection, { nowIso, deadlineAt }) 
   return { added: saved.added, partial: Boolean(partial), enrichFrom: [sinceIso, ...fresh.map((run) => run.startAt)].sort()[0] }
 }
 
+/** Marks only the link that failed. If the runner linked again meanwhile, the new link is fine. */
+const markBroken = (ctx, id, linkId) => ctx.store.updateConnection(id, { status: 'reconnect' }, { linkId }).catch(() => {})
+
+/**
+ * Renews tokens that are about to run out on a link that is not synced: a brand that sends runs by itself, or a
+ * runner who has yet to agree again. Without it they run out for good after some months, and then we could
+ * no longer ask the brand to end our access. Returns false when the link is broken.
+ */
+const keepTokens = async (ctx, { userId, id }) => {
+  let connection
+  try {
+    connection = await ctx.store.getConnection(userId, id)
+    if (!connection || (await isWaiting(ctx, connection))) return true
+    await withTimeout(freshTokens(ctx, ctx.getProvider(connection.provider), connection), REFRESH_MS)
+    return true
+  } catch (error) {
+    ctx.logError('refresh', error)
+    if (connection) await noteWait(ctx, connection, error)
+    if (!connection || !needsReconnect(error)) return true
+    await markBroken(ctx, id, connection.linkId)
+    return false
+  }
+}
+
 /** Syncs one brand. Never throws: a failure becomes a result, so other brands carry on. */
 export const syncConnection = async (ctx, connection, { deadlineAt }) => {
   const result = (status, extra = {}) => ({
@@ -197,8 +229,10 @@ export const syncConnection = async (ctx, connection, { deadlineAt }) => {
   try {
     const provider = ctx.getProvider(connection.provider)
     if (!provider) return result('error')
+    if (!(await mayStore(ctx.store, connection.userId))) return result('needs_consent')
     if (provider.pushOnly) return result('push_only')
     if (connection.status === 'reconnect') return result('reconnect')
+    if (await isWaiting(ctx, connection)) return result('too_soon', { message: MESSAGES.rate_limited })
     const nowIso = ctx.nowIso()
     const interval = Math.max(provider.minSyncIntervalSec ?? 0, MIN_INTERVAL_SEC)
     if (!(await ctx.store.claimSync(connection.id, nowIso, interval))) return result('too_soon')
@@ -213,9 +247,9 @@ export const syncConnection = async (ctx, connection, { deadlineAt }) => {
     }
     return result('ok', { added, message: partial ? MESSAGES.partial : MESSAGES.ok })
   } catch (error) {
+    await noteWait(ctx, connection, error)
     if (needsReconnect(error)) {
-      // Only the link that failed. If the runner linked again meanwhile, the new link is fine.
-      await ctx.store.updateConnection(connection.id, { status: 'reconnect' }, { linkId }).catch(() => {})
+      await markBroken(ctx, connection.id, linkId)
       return result('reconnect')
     }
     ctx.logError(`sync ${connection.provider}`, error)
@@ -251,10 +285,12 @@ export const syncDue = async (ctx, { budgetMs = ctx.limits.syncMs } = {}) => {
     // A brand that hangs must not take the whole night's time from the runners behind it.
     const syncBy = Math.min(deadlineAt, Date.now() + Math.min(NIGHT_SYNC_MS, budgetMs / 3))
     let { status } = await syncConnection(ctx, connection, { deadlineAt: syncBy })
-    if (status === 'push_only') {
-      // Claiming moves it to the back of the queue, and its predictions are still due once a day.
+    if (status === 'push_only' || status === 'needs_consent') {
+      // Claiming moves it to the back of the queue, so it does not hold up the others every night.
       const claimed = await ctx.store.claimSync(connection.id, nowIso, DAY_MS / 2000).catch(() => false)
-      status = claimed ? 'ok' : 'too_soon'
+      const isBroken = claimed && !(await keepTokens(ctx, connection))
+      // Predictions for a brand that sends runs by itself are still due once a day.
+      status = isBroken ? 'reconnect' : claimed && status === 'push_only' ? 'ok' : 'too_soon'
     }
     if (status === 'ok') {
       totals.synced += 1
@@ -291,11 +327,12 @@ export const storePushed = async (ctx, providerId, { runs = [], sleep = [], disc
   for (const [providerUserId, pushed] of byRunner) {
     try {
       const connection = await linkOf(providerUserId)
-      if (!connection) continue
+      if (!connection || !(await mayStore(ctx.store, connection.userId))) continue
       const nowIso = ctx.nowIso()
       const fresh = pushed.runs.map((run) => cleanRun(run, providerId)).filter(Boolean)
       const nights = cleanNights(pushed.nights)
-      const patch = { status: 'active', lastSyncAt: nowIso, syncedTo: nowIso }
+      // The status stays: runs can keep coming while our tokens no longer work.
+      const patch = { lastSyncAt: nowIso, syncedTo: nowIso }
       if (!(await storeFetched(ctx, connection, { runs: fresh, nights, patch }))) continue
       const oldest = [...fresh.map((run) => run.startAt), ...nights.map((night) => `${night.date}T00:00:00.000Z`)].sort()[0]
       done.push({ userId: connection.userId, oldest, nowIso })
@@ -329,21 +366,36 @@ export const storePushed = async (ctx, providerId, { runs = [], sleep = [], disc
   if (failed) throw Object.assign(new Error('Part of a push was not stored'), { code: 'push_incomplete' })
 }
 
-/** Ends our access at the brand. Best effort: a brand that is down must not block the runner. */
+// COROS names the address for this when a runner links. Without one there is nobody to ask.
+const canRevoke = (provider, meta) => provider.id !== 'coros' || Boolean(meta?.revocationEndpoint)
+
+/** Asks a brand to end access that was just given and is not going to be stored. */
+export const revokeGrant = async (ctx, providerId, { tokens, meta = {} }, ms = ctx.limits.revokeMs) => {
+  try {
+    const provider = ctx.getProvider(providerId)
+    if (canRevoke(provider, meta)) await withTimeout(provider.revoke({ tokens, meta }), ms)
+  } catch (error) {
+    ctx.logError(`revoke ${providerId}`, error)
+  }
+}
+
+/**
+ * Ends our access at the brand. Best effort: a brand that is down must not block the runner.
+ * Returns whether the brand confirmed. If not, the runner has to remove us in the brand's own app.
+ */
 export const revokeAtBrand = async (ctx, connection, ms = ctx.limits.revokeMs) => {
+  const { meta } = connection
   try {
     const provider = ctx.getProvider(connection.provider)
-    if (!provider) return
+    const stored = provider && unsealTokens(connection, ctx.config.encryptionKey)
+    if (!stored || !canRevoke(provider, meta) || (await isWaiting(ctx, connection))) return false
     await withTimeout(
-      (async () => {
-        const stored = unsealTokens(connection, ctx.config.encryptionKey)
-        if (!stored) return
-        const tokens = await freshTokens(ctx, provider, connection).catch(() => stored)
-        await provider.revoke({ tokens, meta: connection.meta })
-      })(),
+      (async () => provider.revoke({ tokens: await freshTokens(ctx, provider, connection).catch(() => stored), meta }))(),
       ms,
     )
+    return true
   } catch (error) {
     ctx.logError(`revoke ${connection.provider}`, error)
+    return false
   }
 }

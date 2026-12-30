@@ -385,7 +385,62 @@ for (const [name, create] of Object.entries(drivers)) {
           await store.updateRun(user.id, run.id, { isRace: true, raceDistanceM: 5000, officialTimeSec })
         }
       }
-      assert.deepEqual(await store.accuracySummary(), { races: 2, inside: 1 })
+      assert.deepEqual(await store.accuracySummary(), { races: 2, inside: 1, runners: 1 })
+    })
+
+    it('counts at most the latest three races of one runner', async () => {
+      const { store, ann, ben } = await setup()
+      for (const user of [ann, ben]) {
+        await store.savePrediction({ userId: user.id, distanceM: 5000, madeAt: '2026-11-19T06:00:00.000Z', lowSec: 1450, midSec: 1500, highSec: 1550 })
+      }
+      const race = async (user, day, officialTimeSec) => {
+        await store.upsertRuns(user.id, [makeRun({ providerRunId: `d${day}`, startAt: `2026-12-${day}T08:00:00.000Z` })])
+        const run = (await store.listRuns(user.id)).find((item) => item.providerRunId === `d${day}`)
+        await store.updateRun(user.id, run.id, { isRace: true, raceDistanceM: 5000, officialTimeSec })
+      }
+      for (const day of [10, 11, 12, 13, 14, 15, 16]) await race(ann, day, day < 14 ? 1500 : 1700)
+      assert.deepEqual(await store.accuracySummary(), { races: 3, inside: 0, runners: 1 })
+      await race(ben, 10, 1500)
+      assert.deepEqual(await store.accuracySummary(), { races: 4, inside: 1, runners: 2 })
+    })
+
+    it('shows notices to everybody or to one runner, and remembers who has read them', async () => {
+      const { store, ann, ben } = await setup()
+      const all = await store.addNotice({ title: 'To all', body: 'One.', at: '2026-12-31T10:00:00.000Z' })
+      const own = await store.addNotice({ userId: ann.id, title: 'To Ann', body: 'Two.', at: '2026-12-31T11:00:00.000Z' })
+      assert.deepEqual(own, { id: own.id, title: 'To Ann', body: 'Two.', at: '2026-12-31T11:00:00.000Z', isPersonal: true, readAt: null })
+      assert.deepEqual(await store.listNotices(ann.id), [own, all])
+      assert.deepEqual(await store.listNotices(ben.id), [all])
+      await store.markNoticeRead(ann.id, all.id, '2027-01-01T10:00:00.000Z')
+      await store.markNoticeRead(ann.id, all.id, '2027-01-02T10:00:00.000Z')
+      assert.deepEqual((await store.listNotices(ann.id)).map((item) => item.readAt), [null, '2027-01-01T10:00:00.000Z'])
+      assert.equal((await store.listNotices(ben.id))[0].readAt, null)
+      assert.equal((await store.addNotice({ title: 'Now', body: 'Three.' })).at, NOW)
+      await assert.rejects(store.addNotice({ userId: NOBODY, title: 'x', body: 'x' }), { code: 'missing_user' })
+      await assert.rejects(store.markNoticeRead(NOBODY, all.id, NOW), { code: 'missing_user' })
+      await store.deleteUser(ann.id)
+      assert.deepEqual((await store.listNotices(ben.id)).map((item) => item.title), ['To all', 'Now'])
+    })
+
+    it('remembers how long to wait, and clears it with the old limits', async () => {
+      const { store } = await setup()
+      assert.equal(await store.getWait('w'), null)
+      await store.setWait('w', '2026-12-30T10:15:00.000Z')
+      await store.setWait('w', '2026-12-31T10:00:00.000Z')
+      assert.equal(await store.getWait('w'), '2026-12-31T10:00:00.000Z')
+      await store.deleteLimitsBefore('2026-12-31T09:00:00.000Z')
+      assert.ok(await store.getWait('w'))
+      await store.deleteLimitsBefore('2026-12-31T11:00:00.000Z')
+      assert.equal(await store.getWait('w'), null)
+    })
+
+    it('names a runner later', async () => {
+      const { store, ben } = await setup()
+      const { id } = await store.createUser({})
+      await store.nameUser(id, 'Cleo')
+      await store.nameUser(NOBODY, 'Nobody')
+      assert.equal((await store.getUser(id)).displayName, 'Cleo')
+      assert.equal((await store.getUser(ben.id)).displayName, 'Ben')
     })
 
     it('deletes everything about one runner and nothing about others', async () => {

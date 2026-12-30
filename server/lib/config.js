@@ -36,6 +36,17 @@ export const storeProblem = (env) => {
   return choice === 'memory' ? null : 'STORE must be memory or supabase, or sample to show only the sample runner.'
 }
 
+const MIN_CODE = 8
+/** The invite codes, or a problem. A setting that is there but holds no code must not open the site to everybody. */
+const readInviteCodes = (env) => {
+  if (!env.INVITE_CODES) return { inviteCodes: [] }
+  const inviteCodes = env.INVITE_CODES.split(',').map((code) => code.trim()).filter(Boolean)
+  if (!inviteCodes.length) return { problem: 'INVITE_CODES is set but holds no code.' }
+  return inviteCodes.every((code) => code.length >= MIN_CODE)
+    ? { inviteCodes }
+    : { problem: `INVITE_CODES has a code shorter than ${MIN_CODE} characters.` }
+}
+
 /**
  * Reads and checks the settings the server cannot run without. Throws one error that lists everything wrong,
  * so nobody has to fix them one deploy at a time. `ownStore` is set when the caller brings a store.
@@ -59,6 +70,8 @@ export const readConfig = (env, { ownStore = false } = {}) => {
   }
   const baseUrl = env.APP_BASE_URL ? parseAddress(env.APP_BASE_URL) : null
   if (env.APP_BASE_URL && !baseUrl) problems.push('APP_BASE_URL is not a valid address.')
+  const invites = readInviteCodes(env)
+  problems.push(invites.problem)
   const found = problems.filter(Boolean)
   if (found.length) throw new Error(found.join(' '))
   return {
@@ -67,6 +80,7 @@ export const readConfig = (env, { ownStore = false } = {}) => {
     encryptionKey,
     baseUrl,
     sampleOnly,
+    inviteCodes: sampleOnly ? [] : invites.inviteCodes, // nobody can start an account there anyway
     demoMode: sampleOnly || env.DEMO_MODE === 'true',
   }
 }

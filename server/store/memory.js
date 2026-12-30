@@ -26,6 +26,8 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
   const visits = new Map()
   const clients = new Map()
   const limits = new Map()
+  const notices = new Map()
+  const noticeReads = new Map()
 
   const timestamp = () => new Date(now()).toISOString()
   const requireUser = (userId) => {
@@ -56,6 +58,9 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
     async getUser(id) {
       return copy(users.get(id)) ?? null
     },
+    async nameUser(id, displayName) {
+      if (users.has(id)) users.get(id).displayName = displayName
+    },
     async mergeProfile(id, patch, defaults = {}) {
       const user = users.get(id)
       if (!user) return null
@@ -66,7 +71,7 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       if (users.has(id)) users.get(id).sessionsValidFrom = iso
     },
     async deleteUser(id) {
-      for (const map of [connections, runs, checkIns, predictions, sleep, visits]) {
+      for (const map of [connections, runs, checkIns, predictions, sleep, visits, notices, noticeReads]) {
         for (const [key, row] of map) if (row.userId === id) map.delete(key)
       }
       for (let i = consents.length - 1; i >= 0; i -= 1) if (consents[i].userId === id) consents.splice(i, 1)
@@ -270,6 +275,26 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       return ofUser(visits, userId).map((visit) => visit.day).sort()
     },
 
+    async addNotice({ userId = null, title, body, at = timestamp() }) {
+      if (userId) requireUser(userId)
+      const row = { id: randomUUID(), userId, title, body, at }
+      notices.set(row.id, row)
+      return { id: row.id, title, body, at, isPersonal: userId !== null, readAt: null }
+    },
+    async listNotices(userId) {
+      return [...notices.values()]
+        .filter((row) => row.userId === null || row.userId === userId)
+        .sort(newestFirst('at'))
+        .map(({ id, userId: owner, title, body, at }) => ({
+          id, title, body, at, isPersonal: owner !== null, readAt: noticeReads.get(`${userId}:${id}`)?.at ?? null,
+        }))
+    },
+    async markNoticeRead(userId, noticeId, iso) {
+      requireUser(userId)
+      const key = `${userId}:${noticeId}`
+      if (!noticeReads.has(key)) noticeReads.set(key, { userId, at: iso })
+    },
+
     async getProviderClient(key) {
       return copy(clients.get(key)) ?? null
     },
@@ -284,6 +309,13 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       entry.hits += 1
       limits.set(key, entry)
       return entry.hits
+    },
+    async setWait(key, untilIso) {
+      limits.set(key, { hits: 0, resetsAt: Date.parse(untilIso) })
+    },
+    async getWait(key) {
+      const entry = limits.get(key)
+      return entry ? new Date(entry.resetsAt).toISOString() : null
     },
     async deleteLimitsBefore(iso) {
       const gone = [...limits].filter(([, entry]) => entry.resetsAt < Date.parse(iso))

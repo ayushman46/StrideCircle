@@ -48,14 +48,17 @@ const updateRun = async (request) => {
 
 /**
  * Whether anything the explanation rests on may have come from Garmin. The engine does not name the runs it
- * compared, so every Garmin run from its period counts, and so does sleep once Garmin was ever linked.
+ * compared, so every Garmin run from its period counts, and every Garmin night, linked or not: the text can also say
+ * that sleep was not the reason. Where sleep is a reason, a Garmin link of any age counts too.
  */
 const usesGarmin = async ({ ctx, user }, { run, stored, explanation }) => {
   const [from, to] = [-COMPARED_DAYS * DAY_MS, SAME_RUN_MS].map((ms) => Date.parse(run.startAt) + ms)
   const inPeriod = ({ startAt }) => Date.parse(startAt) >= from && Date.parse(startAt) <= to
   if (stored.some((item) => item.provider === 'garmin' && inPeriod(item))) return true
+  const isGarmin = (item) => item.provider === 'garmin'
+  if ((await ctx.store.listSleep(user.id, { sinceIso: new Date(from - DAY_MS).toISOString() })).some(isGarmin)) return true
   if (!explanation.reasons?.some((reason) => reason.kind === 'sleep')) return false
-  return (await ctx.store.listConnections(user.id, { includeUnlinked: true })).some((item) => item.provider === 'garmin')
+  return (await ctx.store.listConnections(user.id, { includeUnlinked: true })).some(isGarmin)
 }
 
 const wording = async (request) => {

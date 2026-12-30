@@ -2,6 +2,7 @@ import { hmac, safeEqual } from './crypto.js'
 
 export const SESSION_COOKIE = 'sc_session'
 export const OAUTH_COOKIE = 'sc_oauth'
+export const INVITE_COOKIE = 'sc_invite'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 export const SESSION_MS = 30 * DAY_MS
@@ -93,4 +94,6 @@ export const shouldRenew = (session, nowMs) => !session.sample && nowMs - sessio
 const OAUTH_PATH = '/api/connect'
 export const oauthCookie = (sealed, { secure, maxAgeSec }) =>
   cookie(OAUTH_COOKIE, sealed, { path: OAUTH_PATH, maxAgeSec, secure })
+export const inviteCookie = (sealed, { secure, maxAgeSec }) => cookie(INVITE_COOKIE, sealed, { path: '/api', maxAgeSec, secure })
+export const clearInviteCookie = ({ secure }) => cookie(INVITE_COOKIE, '', { path: '/api', maxAgeSec: 0, secure })
 export const clearOauthCookie = ({ secure }) => cookie(OAUTH_COOKIE, '', { path: OAUTH_PATH, maxAgeSec: 0, secure })

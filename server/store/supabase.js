@@ -44,6 +44,10 @@ const NIGHT = ['id', 'provider', 'date', 'minutes']
 const PREDICTION = ['id', 'userId', 'distanceM', 'day', 'madeAt', 'lowSec', 'midSec', 'highSec', 'confidence', 'basis']
 const CONSENT = ['userId', 'kind', 'granted', 'version', 'at']
 
+const toNotice = (row, readAt = null) => ({
+  ...fromRow(row, ['id', 'title', 'body', 'at']), isPersonal: row.user_id !== null, readAt: readAt && new Date(readAt).toISOString(),
+})
+
 const chunks = (items, size) =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size))
 
@@ -105,6 +109,9 @@ export const createSupabaseStore = ({ getClient }) => {
     },
     async getUser(id) {
       return one(from('sc_users').select('*').eq('id', id), USER)
+    },
+    async nameUser(id, displayName) {
+      await run(from('sc_users').update({ display_name: displayName }).eq('id', id))
     },
     // One update inside the database. Reading the profile here first would let two saves undo each other.
     async mergeProfile(id, patch, defaults = {}) {
@@ -374,6 +381,24 @@ export const createSupabaseStore = ({ getClient }) => {
       return (await readAll(() => from('sc_visits').select('day').eq('user_id', userId).order('day'))).map((row) => row.day)
     },
 
+    async addNotice({ userId = null, title, body, at }) {
+      return toNotice(await run(from('sc_notices').insert({ user_id: userId, title, body, ...(at && { at }) }).select().single()))
+    },
+    async listNotices(userId) {
+      const [rows, reads] = await Promise.all([
+        readAll(() =>
+          from('sc_notices').select('*').or(`user_id.is.null,user_id.eq.${userId}`).order('at', { ascending: false }).order('id'),
+        ),
+        readAll(() => from('sc_notice_reads').select('*').eq('user_id', userId).order('notice_id')),
+      ])
+      const readAt = new Map(reads.map((row) => [row.notice_id, row.at]))
+      return rows.map((row) => toNotice(row, readAt.get(row.id)))
+    },
+    async markNoticeRead(userId, noticeId, iso) {
+      const row = { user_id: userId, notice_id: noticeId, at: iso }
+      await run(from('sc_notice_reads').upsert(row, { onConflict: 'notice_id,user_id', ignoreDuplicates: true }))
+    },
+
     async getProviderClient(key) {
       return (await run(from('sc_provider_clients').select('value').eq('key', key).maybeSingle()))?.value ?? null
     },
@@ -383,6 +408,13 @@ export const createSupabaseStore = ({ getClient }) => {
 
     async countHit(key, windowSec) {
       return run(call('sc_count_hit', { p_key: key, p_window_sec: windowSec }))
+    },
+    async setWait(key, untilIso) {
+      await run(from('sc_limits').upsert({ key, hits: 0, resets_at: untilIso }, { onConflict: 'key' }))
+    },
+    async getWait(key) {
+      const row = await run(from('sc_limits').select('resets_at').eq('key', key).maybeSingle())
+      return row ? new Date(row.resets_at).toISOString() : null
     },
     async deleteLimitsBefore(iso) {
       return (await run(from('sc_limits').delete().lt('resets_at', iso).select('key'))).length

@@ -55,6 +55,7 @@ const LIMITS = {
   connect: { max: 30, windowSec: 10 * MINUTE }, // per address
   // One use of a sign-in. Counted for longer than the sign-in is valid, whichever clock runs ahead.
   state: { max: 1, windowSec: 20 * MINUTE },
+  invite: { max: 10, windowSec: 60 * MINUTE }, // per address, right and wrong codes alike
   demo: { max: 10, windowSec: 60 * MINUTE }, // per address
   accuracy: { max: 60, windowSec: 10 * MINUTE }, // per address
   wording: { max: 20, windowSec: 60 * MINUTE }, // per runner

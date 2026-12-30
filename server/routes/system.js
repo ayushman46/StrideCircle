@@ -4,7 +4,7 @@ import { HttpError, json, notFound } from '../lib/http.js'
 import { storePushed, syncDue, syncUser } from '../lib/sync.js'
 import { isoMinusDays } from '../lib/time.js'
 
-export const WEBHOOK_LIMIT_BYTES = 5 * 1024 * 1024
+export const WEBHOOK_LIMIT_BYTES = 4 * 1024 * 1024 // Vercel itself refuses anything over 4.5 MB
 
 const sync = async ({ ctx, user }) => {
   if (!(await ctx.limiter.allow('sync', user.id))) throw tooMany()

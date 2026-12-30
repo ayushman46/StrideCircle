@@ -7,12 +7,12 @@ import { makeRun } from './data.js'
 export const NOW = '2026-12-30T10:00:00.000Z'
 export const BASE = 'http://localhost:5173'
 
-export const providerError = (code) => Object.assign(new Error('secret-token in a message'), { name: 'ProviderError', code })
+export const providerError = (code, more = {}) => Object.assign(new Error('secret-token in a message'), { name: 'ProviderError', code, ...more })
 
 /** A brand under test control. Change `state` to script what it answers. Every call is recorded. */
 export const createFakeProvider = (id, fields = {}) => {
   const calls = []
-  const state = { account: `${id}-account`, runs: [], partial: false, sleep: [], renewed: null, meta: { region: 'eu' } }
+  const state = { account: `${id}-account`, runs: [], partial: false, sleep: [], renewed: null, meta: { region: 'eu', revocationEndpoint: 'https://brand.example/revoke' } }
   const act = async (name, args, answer) => {
     calls.push({ name, ...args })
     if (state.fail?.[name]) throw state.fail[name]

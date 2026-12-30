@@ -158,6 +158,8 @@ export const createFakeSupabase = ({ now = () => new Date() } = {}) => {
     gte(name, value) { return this.where(name, (item) => item !== null && comparable(item) >= comparable(value)) }
     lt(name, value) { return this.where(name, (item) => item !== null && comparable(item) < comparable(value)) }
     or(text) {
+      const owner = text.match(/^(\w+)\.is\.null,\1\.eq\.([0-9a-f-]{36})$/)
+      if (owner) return this.where(owner[1], (item) => item === null || item === owner[2])
       const match = text.match(/^(\w+)\.is\.null,(\w+)\.lte\."([^"]+)"$/)
       if (!match) throw new Error('The fake does not know this filter')
       return this.where(match[1], (item) => item === null || comparable(item) <= comparable(match[3]))

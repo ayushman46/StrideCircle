@@ -85,7 +85,7 @@ describe('STORE=sample', () => {
     }
     assert.deepEqual((await second.post('/logout')).json, { ok: true, everywhere: false })
     assert.equal((await second.me()).user, null)
-    assert.deepEqual((await first.delete('/me', { confirm: 'DELETE' })).json, { ok: true })
+    assert.deepEqual((await first.delete('/me', { confirm: 'DELETE' })).json, { ok: true, unconfirmed: [] })
     assert.equal((await first.get('/runs')).status, 401)
     assert.deepEqual(instances.flatMap((app) => app.logs), [])
   })
