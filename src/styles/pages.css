@@ -17,6 +17,10 @@
   margin-top: var(--s5);
 }
 
+.start-note {
+  margin-top: var(--s3);
+}
+
 .example-note {
   border-top: 2px solid var(--ink);
   margin-top: var(--s7);
@@ -63,12 +67,13 @@
 }
 
 .plan-result {
-  min-height: 6em;
+  /* Three lines, the most it needs on a phone, so the page holds still while somebody types. */
+  min-height: 4.5em;
   margin-top: var(--s3);
   font-size: var(--size-lead);
 }
 
-.plan-result.over {
+.plan-words.over {
   border-left: 6px solid var(--brick);
   padding-left: var(--s4);
 }
@@ -162,24 +167,37 @@
   font-size: var(--size-small);
 }
 
+/* The date is the only way to that run from here, so it gets a full-size target. */
+.date-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-size: var(--size-small);
+}
+
 .record-times .row-figure {
   font-size: 2rem;
 }
 
 /* Plan */
 .plan-day {
-  display: grid;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--s4);
 }
 
-.plan-day > * + * {
-  margin-top: 0;
+.plan-day > span {
+  flex: 0 0 6.5rem;
 }
 
-.plan-day .row-sub {
-  grid-column: 2;
+.plan-day > div {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.plan-day > * + * {
+  margin-top: 0;
 }
 
 /* Words: privacy and terms */
@@ -223,8 +241,9 @@
 }
 
 .landing h1 mark {
-  background: linear-gradient(var(--yellow), var(--yellow)) 0 58% / 100% 0.96em no-repeat;
+  display: inline-block;
+  max-width: 100%;
+  background: linear-gradient(var(--yellow), var(--yellow)) 0 60% / 100% calc(100% - 0.1em) no-repeat;
   color: var(--on-yellow);
   padding: 0 0.12em;
-  white-space: nowrap;
 }

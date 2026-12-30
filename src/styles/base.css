@@ -99,6 +99,17 @@ button {
   outline-offset: 3px;
 }
 
+/* The bar at the bottom of a phone must not hide the thing that has focus. */
+@media (max-width: 49.99rem) {
+  html:has(.has-nav) {
+    scroll-padding-bottom: calc(var(--nav-height) + var(--s4));
+  }
+
+  html:has(.checkin-save) {
+    scroll-padding-bottom: calc(var(--nav-height) + 6rem);
+  }
+}
+
 main:focus {
   outline: none;
 }

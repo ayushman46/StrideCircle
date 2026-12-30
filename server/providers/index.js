@@ -9,11 +9,12 @@ export { ProviderError } from './errors.js'
 const FACTORIES = { coros: createCoros, polar: createPolar, fitbit: createFitbit, garmin: createGarmin }
 
 /**
- * Tests pass their own `fetchImpl`, `env`, `now` (milliseconds) and `sleep`.
+ * Tests pass their own `fetchImpl`, `env`, `now` (milliseconds) and `sleep`. `publicFetch` answers the requests for
+ * links a brand sent us, and is `fetchImpl` when that is given.
  * Settings are read when they are used, so a .env file loaded later still counts.
  */
-export function createProviders({ fetchImpl, env = process.env, now = Date.now, sleep } = {}) {
-  const http = createHttp({ fetchImpl, sleep })
+export function createProviders({ fetchImpl, publicFetch, env = process.env, now = Date.now, sleep } = {}) {
+  const http = createHttp({ fetchImpl, publicFetch, sleep })
   const providers = new Map(Object.entries(FACTORIES).map(([id, create]) => [id, create({ http, env, now })]))
   return {
     getProvider: (id) => providers.get(id) ?? null,

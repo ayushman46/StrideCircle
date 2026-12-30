@@ -6,7 +6,6 @@ import { DAY_MS } from '../lib/time.js'
 import { isUuid, parseLimit, parseRaceFields } from '../lib/validate.js'
 import { wordAnswer } from '../lib/wording.js'
 
-const HOUR_MS = 3_600_000
 const COMPARED_DAYS = 121 // the engine looks back 120 days
 const SAME_RUN_MS = 180_000 // a second copy of this run can start a little later
 
@@ -68,7 +67,8 @@ const wording = async (request) => {
       isDemo: user.isDemo,
       aiConsent: consents.ai,
       brandAllows: ctx.env.GARMIN_AI_ALLOWED === 'true' || !(await usesGarmin(request, explained)),
-      allowed: () => ctx.limiter.allow(`wording:${user.id}`, 20, HOUR_MS),
+      allowed: () => ctx.limiter.allow('wording', user.id),
+      logError: ctx.logError,
       env: ctx.env,
       fetchImpl: ctx.fetchImpl,
     }),

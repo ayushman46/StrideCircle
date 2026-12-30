@@ -1,6 +1,6 @@
 import { raceRange } from '../../shared/engine/index.js'
 import { sealTokens, unsealTokens, providerClientStore } from './crypto.js'
-import { endLink } from './links.js'
+import { endLink, longestNights } from './links.js'
 import { cleanNights, cleanRun } from './run-shape.js'
 import { loadRunner } from './runner.js'
 import { DAY_MS, eachLimit, isoMinusDays, localDay, withTimeout } from './time.js'
@@ -16,6 +16,9 @@ const MIN_INTERVAL_SEC = 60
 const SLEEP_MS = 8000
 // Longer than one call to a brand can take, so a token refresh that has begun is always waited for.
 export const REFRESH_MS = 13_000
+// The nightly job. docs/ARCHITECTURE.md works out how many runners this reaches.
+const NIGHT_LANES = 15
+const NIGHT_SYNC_MS = 15_000
 const MAX_COARSE_IDS = 1000
 const PREDICTED_DISTANCES = [5000, 10000, 21097.5, 42195]
 
@@ -56,7 +59,7 @@ export const enrichRuns = async (ctx, userId, { sinceIso, deadlineAt }) => {
     ctx.store.listRuns(userId, { sinceIso }),
     ctx.store.listSleep(userId, { sinceIso: isoMinusDays(sinceIso, 1) }),
   ])
-  const minutes = new Map(nights.map((night) => [night.date, night.minutes]))
+  const minutes = longestNights(nights)
   const withSleep = runs.map((run) => ({
     ...run,
     sleepMin: run.sleepMin ?? minutes.get(localDay(run.startAt, run.utcOffsetMin)) ?? null,
@@ -67,9 +70,16 @@ export const enrichRuns = async (ctx, userId, { sinceIso, deadlineAt }) => {
     nowMs: Date.parse(ctx.nowIso()),
     deadlineAt,
   })
-  const changed = complete.filter((run, i) => run.sleepMin !== runs[i].sleepMin || run.weather !== runs[i].weather)
-  // Only these two fields, and only on runs that still exist: the runner may have deleted some while we waited.
-  await eachLimit(changed, 8, ({ id, sleepMin, weather }) => ctx.store.updateRun(userId, id, { sleepMin, weather }))
+  const changed = complete.flatMap(({ id, sleepMin, weather }, i) => {
+    // Only what was found just now: another sync may have filled in the other field meanwhile.
+    const found = {
+      ...(sleepMin !== runs[i].sleepMin && { sleepMin }),
+      ...(weather !== runs[i].weather && { weather }),
+    }
+    return Object.keys(found).length ? [{ id, found }] : []
+  })
+  // Only on runs that still exist: the runner may have deleted some while we waited.
+  await eachLimit(changed, 8, ({ id, found }) => ctx.store.updateRun(userId, id, found))
 }
 
 /** Losing a renewed token means the runner has to link again, so a short database hiccup is ridden out. */
@@ -100,21 +110,28 @@ const freshTokens = async (ctx, provider, connection) => {
 
 /**
  * Stores what a brand sent, then `patch` on the link. Returns null when the runner unlinked in the
- * meantime. Runs this call added are then taken out again, because "delete its runs" may already have run.
+ * meantime. Runs and nights this call added are then taken out again, because "delete its runs" may already have run.
  */
 const storeFetched = async (ctx, connection, { runs, nights, patch }) => {
   const { store } = ctx
   const { id, userId, linkId, provider } = connection
   const sinceIso = runs.map((run) => run.startAt).sort()[0]
-  const before = new Set(runs.length ? (await store.listRuns(userId, { sinceIso })).map((run) => run.id) : [])
+  const nightsFrom = nights.map((night) => night.date).sort()[0]
+  const before = new Set(
+    [
+      ...(runs.length ? await store.listRuns(userId, { sinceIso }) : []),
+      ...(nights.length ? await store.listSleep(userId, { sinceIso: nightsFrom }) : []),
+    ].map((row) => row.id),
+  )
   if (!(await store.getConnection(userId, id))) return null
   const result = await store.upsertRuns(userId, runs)
-  await store.upsertSleep(userId, nights)
+  const nightIds = await store.upsertSleep(userId, provider, nights)
   if ((await store.updateConnection(id, patch, { linkId })) || (await store.getConnection(userId, id))) return result
   const sent = new Set(runs.map((run) => run.providerRunId))
   const late = runs.length ? await store.listRuns(userId, { sinceIso }) : []
   const added = late.filter((run) => run.provider === provider && sent.has(run.providerRunId) && !before.has(run.id))
   await store.deleteRuns(userId, added.map((run) => run.id))
+  await store.deleteSleep(userId, nightIds.filter((nightId) => !before.has(nightId)))
   return null
 }
 
@@ -217,18 +234,23 @@ export const syncUser = async (ctx, user, { budgetMs = ctx.limits.syncMs, only =
   return results
 }
 
-/** The nightly job: longest-waiting connections first, until the time or the list runs out. */
+/**
+ * The nightly job: longest-waiting connections first, until the time or the list runs out. Starting a sync puts
+ * a connection at the back of the line whatever comes of it, so whoever is not reached tonight is first tomorrow.
+ */
 export const syncDue = async (ctx, { budgetMs = ctx.limits.syncMs } = {}) => {
   const deadlineAt = Date.now() + budgetMs
   const totals = { synced: 0, failed: 0, skipped: 0 }
-  await eachLimit(await ctx.store.listActiveConnections({ limit: 300 }), 5, async (connection) => {
+  await eachLimit(await ctx.store.listActiveConnections({ limit: 300 }), NIGHT_LANES, async (connection) => {
     // Leave room to finish: a sync started in the last seconds would only be cut off.
     if (deadlineAt - Date.now() < Math.min(REFRESH_MS, budgetMs / 3)) {
       totals.skipped += 1
       return
     }
     const nowIso = ctx.nowIso()
-    let { status } = await syncConnection(ctx, connection, { deadlineAt })
+    // A brand that hangs must not take the whole night's time from the runners behind it.
+    const syncBy = Math.min(deadlineAt, Date.now() + Math.min(NIGHT_SYNC_MS, budgetMs / 3))
+    let { status } = await syncConnection(ctx, connection, { deadlineAt: syncBy })
     if (status === 'push_only') {
       // Claiming moves it to the back of the queue, and its predictions are still due once a day.
       const claimed = await ctx.store.claimSync(connection.id, nowIso, DAY_MS / 2000).catch(() => false)

@@ -9,6 +9,7 @@ create table if not exists sc_users (
   display_name text,
   is_demo boolean not null default false,
   profile jsonb,                                   -- null, or only a UTC offset, until the sign-up questions are saved once
+  sessions_valid_from timestamptz,                 -- the last log-out: sessions that began before it are refused
   created_at timestamptz not null default now()
 );
 create index if not exists sc_users_demo_idx on sc_users (created_at) where is_demo;
@@ -62,6 +63,7 @@ create table if not exists sc_runs (
   is_race boolean not null default false,          -- the last three are set by the runner, never by an import
   race_distance_m double precision,
   official_time_sec integer,
+  rev uuid not null default gen_random_uuid(),     -- changes at every write, so nobody saves over a copy they have not read
   created_at timestamptz not null default now(),
   unique (user_id, provider, provider_run_id)
 );
@@ -94,8 +96,11 @@ create table if not exists sc_predictions (
   high_sec integer not null,
   confidence text,
   basis jsonb,
+  -- The run this range was worked out from. The range goes with it: it repeats that run's time and date.
+  basis_run_id uuid references sc_runs (id) on delete cascade,
   unique (user_id, distance_m, day)
 );
+create index if not exists sc_predictions_basis_idx on sc_predictions (basis_run_id);
 
 create table if not exists sc_consents (
   id bigint generated always as identity primary key,
@@ -108,10 +113,12 @@ create table if not exists sc_consents (
 create index if not exists sc_consents_user_idx on sc_consents (user_id, id);
 
 create table if not exists sc_sleep (
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null references sc_users (id) on delete cascade,
+  provider text not null check (provider in ('coros', 'polar', 'fitbit', 'garmin', 'demo')),
   date date not null,                              -- the morning the night ended
   minutes integer not null check (minutes between 0 and 1440),
-  primary key (user_id, date)
+  primary key (user_id, provider, date)            -- two watches may both have a figure for one night
 );
 
 create table if not exists sc_visits (
@@ -125,6 +132,39 @@ create table if not exists sc_provider_clients (
   value jsonb not null                             -- sealed by the server, can hold a client secret
 );
 
+-- How often something was asked for, across all server instances. `key` is a keyed hash made by the server,
+-- never an address or an account id. Old rows are removed by the nightly job.
+create table if not exists sc_limits (
+  key text primary key,
+  hits integer not null,
+  resets_at timestamptz not null
+);
+create index if not exists sc_limits_resets_idx on sc_limits (resets_at);
+
+-- Counts one request and returns the number so far in this window. One statement, so two requests at the
+-- same moment never get the same number.
+create or replace function sc_count_hit(p_key text, p_window_sec integer) returns integer
+language sql volatile security invoker set search_path = ''
+as $$
+  insert into public.sc_limits as l (key, hits, resets_at)
+  values (p_key, 1, now() + make_interval(secs => p_window_sec))
+  on conflict (key) do update set
+    hits = case when l.resets_at <= now() then 1 else least(l.hits, 1000000) + 1 end,
+    resets_at = case when l.resets_at <= now() then excluded.resets_at else l.resets_at end
+  returning l.hits
+$$;
+
+-- Adds fields to a profile. The new values win, then what is stored, then the defaults. The row is locked
+-- while this runs, so two saves at the same moment both count.
+create or replace function sc_merge_profile(p_user_id uuid, p_patch jsonb, p_defaults jsonb) returns setof public.sc_users
+language sql volatile security invoker set search_path = ''
+as $$
+  update public.sc_users
+  set profile = p_defaults || coalesce(profile, '{}'::jsonb) || p_patch
+  where id = p_user_id
+  returning *
+$$;
+
 alter table sc_users enable row level security;
 alter table sc_connections enable row level security;
 alter table sc_runs enable row level security;
@@ -134,6 +174,7 @@ alter table sc_consents enable row level security;
 alter table sc_sleep enable row level security;
 alter table sc_visits enable row level security;
 alter table sc_provider_clients enable row level security;
+alter table sc_limits enable row level security;
 
 -- Table by table, so grants on the previous app's tables stay as they are.
 do $$
@@ -143,7 +184,7 @@ declare
 begin
   foreach t in array array[
     'sc_users', 'sc_connections', 'sc_runs', 'sc_check_ins', 'sc_predictions',
-    'sc_consents', 'sc_sleep', 'sc_visits', 'sc_provider_clients'
+    'sc_consents', 'sc_sleep', 'sc_visits', 'sc_provider_clients', 'sc_limits'
   ] loop
     execute format('revoke all on table %I from public', t);
     foreach r in array array['anon', 'authenticated'] loop
@@ -159,6 +200,19 @@ begin
   foreach r in array array['anon', 'authenticated'] loop
     if exists (select 1 from pg_roles where rolname = r) then
       execute format('revoke all on sequence sc_consents_id_seq from %I', r);
+    end if;
+  end loop;
+
+  -- Postgres lets everybody call a new function unless told otherwise.
+  foreach t in array array['sc_count_hit(text, integer)', 'sc_merge_profile(uuid, jsonb, jsonb)'] loop
+    execute format('revoke all on function %s from public', t);
+    foreach r in array array['anon', 'authenticated'] loop
+      if exists (select 1 from pg_roles where rolname = r) then
+        execute format('revoke all on function %s from %I', t, r);
+      end if;
+    end loop;
+    if exists (select 1 from pg_roles where rolname = 'service_role') then
+      execute format('grant execute on function %s to service_role', t);
     end if;
   end loop;
 end

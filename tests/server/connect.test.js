@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createSupabaseStore } from '../../server/store/supabase.js'
 import { OAUTH_COOKIE } from '../../server/lib/session.js'
-import { createBrowser, createTestApp, NOW, providerError, signedIn } from './helpers/app.js'
+import { BASE, createBrowser, createTestApp, NOW, providerError, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
 
@@ -32,6 +32,21 @@ describe('linking a watch', () => {
     assert.equal((await start('same-site')).location, '/connect?error=state')
     assert.equal(app.brands.coros.calls.length, 0)
     assert.match((await start('same-origin')).location, /^https:\/\/brand\.example\//)
+  })
+
+  it('needs one of our own pages behind it when an older browser does not say where it came from', async () => {
+    const app = createTestApp()
+    const start = async (referer) => {
+      const headers = { 'sec-fetch-site': undefined, ...(referer && { referer }) }
+      return (await createBrowser(app).get('/connect/coros/start?adult=1&storage=1', { headers })).location
+    }
+    for (const referer of [undefined, '', 'nonsense', 'https://evil.example/', 'http://localhost:5173.evil.example/connect', 'https://evil.example/?http://localhost:5173/']) {
+      assert.equal(await start(referer), '/connect', String(referer))
+    }
+    assert.equal(app.brands.coros.calls.length, 0)
+    for (const referer of [`${BASE}/connect`, `${BASE}/`, 'http://localhost:8787/connect']) {
+      assert.match(await start(referer), /^https:\/\/brand\.example\//, referer)
+    }
   })
 
   it('sends somebody who tried too often back to the page, not to raw JSON', async () => {
@@ -292,6 +307,67 @@ describe('unlinking', () => {
     const coros = (await browser.me()).connections.find((item) => item.provider === 'coros')
     assert.equal((await browser.delete(`/connections/${coros.id}?runs=delete`)).status, 200)
     assert.deepEqual((await browser.get('/runs')).json.runs.map((run) => run.provider), ['polar'])
+  })
+
+  it('deletes the nights and race ranges of that brand too, and what other runs took from them', async () => {
+    for (const store of [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]) {
+      const app = createTestApp({ store })
+      const { coros, polar } = app.brands
+      coros.state.sleep = [{ date: '2026-12-29', minutes: 400 }, { date: '2026-12-10', minutes: 430 }]
+      const browser = await signedIn(app)
+      polar.state.runs = [
+        makeRun({ provider: 'polar', providerRunId: 'p1', startAt: '2026-12-10T06:00:00.000Z' }),
+        makeRun({ provider: 'polar', providerRunId: 'p2', startAt: '2026-12-29T15:00:00.000Z' }),
+        makeRun({ provider: 'polar', providerRunId: 'p3', startAt: '2026-12-20T06:00:00.000Z' }),
+      ]
+      polar.state.sleep = [{ date: '2026-12-29', minutes: 300 }, { date: '2026-12-20', minutes: 420 }]
+      await browser.link('polar')
+      const { user, connections } = await browser.me()
+      const stored = async (list) => (await app.store[list](user.id)).map((row) => row.provider)
+      const sleepOf = async () =>
+        Object.fromEntries((await app.store.listRuns(user.id)).map((run) => [run.providerRunId, run.sleepMin]))
+      assert.deepEqual(await sleepOf(), { 'run-1': 400, p1: 430, p2: 400, p3: 420 }) // two watches: the longest night counts
+      const before = await app.store.listPredictions(user.id)
+      const runs = new Map((await app.store.listRuns(user.id)).map((run) => [run.id, run.provider]))
+      assert.ok(before.length && before.every((item) => runs.get(item.basis.runId) === 'coros'))
+      await app.store.savePrediction({ userId: user.id, distanceM: 5000, madeAt: '2026-12-29T08:00:00.000Z', lowSec: 1, midSec: 2, highSec: 3, basis: { kind: 'declared', runId: null } })
+
+      const id = connections.find((item) => item.provider === 'coros').id
+      assert.equal((await browser.delete(`/connections/${id}?runs=delete`)).status, 200)
+      assert.deepEqual(await stored('listSleep'), ['polar', 'polar'])
+      assert.deepEqual(await sleepOf(), { p1: null, p2: 300, p3: 420 })
+      assert.deepEqual((await app.store.listPredictions(user.id)).map((item) => item.basis.kind), ['declared'])
+      const exported = (await browser.get('/export')).json
+      assert.deepEqual(exported.sleep, [
+        { provider: 'polar', date: '2026-12-20', minutes: 420 }, { provider: 'polar', date: '2026-12-29', minutes: 300 },
+      ])
+    }
+  })
+
+  it('keeps nights and race ranges when the runs are kept', async () => {
+    const app = createTestApp()
+    app.brands.coros.state.sleep = [{ date: '2026-12-29', minutes: 400 }]
+    const browser = await signedIn(app)
+    const { user, connections: [{ id }] } = await browser.me()
+    const ranges = (await app.store.listPredictions(user.id)).length
+    await browser.delete(`/connections/${id}?runs=keep`)
+    assert.equal((await app.store.listSleep(user.id)).length, 1)
+    assert.ok(ranges)
+    assert.equal((await app.store.listPredictions(user.id)).length, ranges)
+  })
+
+  it('can be tried again when deleting failed', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const { connections: [{ id }] } = await browser.me()
+    const { deleteRunsByProvider } = app.store
+    app.store.deleteRunsByProvider = async () => {
+      throw new Error('database away')
+    }
+    assert.equal((await browser.delete(`/connections/${id}?runs=delete`)).status, 500)
+    app.store.deleteRunsByProvider = deleteRunsByProvider
+    assert.equal((await browser.delete(`/connections/${id}?runs=delete`)).status, 200)
+    assert.deepEqual((await browser.get('/runs')).json.runs, [])
   })
 
   it('lets a runner who unlinked their only watch back into the same account', async () => {

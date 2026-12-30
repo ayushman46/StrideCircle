@@ -139,12 +139,16 @@ export function createFitbit({ http, env, now }) {
     method: 'POST', headers: FORM_HEADERS, body: formBody({ ...keys(), ...fields }),
   })
 
+  /**
+   * `reconcile` and not `list`: with a watch and Health Connect both in use, `list` returns the same run or
+   * night once for each source. Google's workout and sleep guides both say to read this endpoint.
+   */
   async function* pages(type, filter, tokens) {
     let pageToken = ''
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const query = new URLSearchParams({ page_size: String(PAGE_SIZE), filter })
-      if (pageToken) query.set('page_token', pageToken)
-      const result = await read(`/users/me/dataTypes/${type}/dataPoints?${query}`, tokens)
+      const query = new URLSearchParams({ pageSize: String(PAGE_SIZE), filter })
+      if (pageToken) query.set('pageToken', pageToken)
+      const result = await read(`/users/me/dataTypes/${type}/dataPoints:reconcile?${query}`, tokens)
       if (!isOk(result)) throw fail(result)
       const json = parseJson(result, BRAND)
       yield list(json.dataPoints)
@@ -284,8 +288,8 @@ export function createFitbit({ http, env, now }) {
       const found = []
       const collect = async () => {
         for await (const points of pages('exercise', `exercise.interval.civil_start_time >= "${civil}"`, tokens)) {
-          for (const { name, exercise } of points) {
-            const id = String(name ?? '').split('/').at(-1)
+          for (const { dataPointName, name, exercise } of points) {
+            const id = String(dataPointName ?? name ?? '').split('/').at(-1)
             const sport = SPORTS[exercise?.exerciseType]
             const startMs = ms(exercise?.interval?.startTime)
             if (!id || !sport || startMs === null || startMs < sinceMs || startMs > nowMs || known.has(id)) continue

@@ -64,13 +64,13 @@ h2.answer-line {
 }
 
 .answer-line mark {
-  background: linear-gradient(var(--yellow), var(--yellow)) 0 58% / 100% 0.96em no-repeat;
+  /* A block of its own: it stays in one piece, and wraps inside itself only when it is wider than the page. */
+  display: inline-block;
+  max-width: 100%;
+  background: linear-gradient(var(--yellow), var(--yellow)) 0 60% / 100% calc(100% - 0.1em) no-repeat;
   color: var(--on-yellow);
   padding: 0 0.14em;
   margin-inline: -0.04em;
-  white-space: nowrap;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
 }
 
 .answer-detail {
@@ -197,6 +197,7 @@ h2.answer-line {
 .link-button {
   display: inline-flex;
   align-items: center;
+  min-width: var(--target);
   min-height: var(--target);
   padding: 0;
   border: 0;
@@ -219,6 +220,15 @@ h2.answer-line {
   align-items: center;
   min-height: var(--target);
   font-weight: 600;
+}
+
+/* An empty error slot must not take up a gap. */
+.actions > [role='alert']:empty {
+  display: none;
+}
+
+.actions.waiting {
+  visibility: hidden;
 }
 
 .actions {
@@ -273,7 +283,7 @@ h2.answer-line {
 }
 
 .with-unit .input {
-  width: 7.5rem;
+  width: min(7.5rem, 65%);
   font-family: var(--bib);
   font-weight: 700;
   font-size: 1.75rem;
@@ -289,12 +299,14 @@ h2.answer-line {
 }
 
 .time-fields label {
+  flex: 0 1 5rem;
+  min-width: 0;
   font-size: var(--size-small);
   color: var(--muted);
 }
 
 .time-fields .input {
-  width: 5rem;
+  width: 100%;
   display: block;
   margin-top: var(--s1);
 }
@@ -441,6 +453,8 @@ h2.answer-line {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
+  align-content: center;
+  min-height: var(--target);
   column-gap: var(--s4);
   color: var(--ink);
   text-decoration: none;
@@ -472,6 +486,8 @@ h2.answer-line {
 
 .row-sub {
   flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: var(--size-small);
 }
@@ -607,6 +623,26 @@ h2.answer-line {
   }
 }
 
+.table-scroll {
+  overflow-x: auto;
+}
+
+.stack-tight > * + * {
+  margin-top: var(--s1);
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--s4);
+  margin-top: var(--s2);
+}
+
+.sources a {
+  display: inline-block;
+  padding-block: var(--s1);
+}
+
 /* Splits */
 .splits {
   margin-top: var(--s4);
@@ -653,7 +689,7 @@ h2.answer-line {
 
 /* An answer that is about to be replaced. */
 .stale {
-  opacity: 0.45;
+  opacity: 0.7;
 }
 
 .notice-title {

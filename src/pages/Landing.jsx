@@ -9,6 +9,9 @@ import FormError from '../components/FormError.jsx'
 import PlanInput from '../components/PlanInput.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import SampleButton from '../components/SampleButton.jsx'
+import Unconfirmed from '../components/Unconfirmed.jsx'
+import { wantsInvite } from '../lib/account.js'
+import { waysIn } from '../lib/access.js'
 import { parseKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { readPlan } from '../lib/plan.js'
@@ -59,26 +62,31 @@ const Watches = () => {
   )
 }
 
-const Start = ({ me }) => (
-  <div className="actions">
-    {me?.user ? (
-      <Link className="button" to="/today">
-        Open Today
-      </Link>
-    ) : (
-      <Link className="button" to="/connect">
-        Link your watch
-      </Link>
-    )}
-    {me?.demoAvailable && !me.user && <SampleButton />}
-  </div>
-)
+const Way = ({ to, main = false }) => {
+  const look = main ? 'button' : 'button plain'
+  if (to === 'sample') return <SampleButton main={main} />
+  if (to === 'today') return <Link className={look} to="/today">Open Today</Link>
+  return <Link className={look} to="/connect">Link your watch</Link>
+}
+
+// Which button leads depends on the account, which arrives a moment later. Until then the usual pair holds the space
+// without being seen or pressed, so nothing jumps and no button changes under a thumb.
+const Start = ({ me, waiting }) => {
+  const { main, other } = waysIn(waiting ? { demoAvailable: true } : me)
+  return (
+    <div className={waiting ? 'actions waiting' : 'actions'}>
+      <Way to={main} main />
+      {other && <Way to={other} />}
+    </div>
+  )
+}
 
 const Landing = () => {
   useTitle(null)
   const [typed, setTyped] = useState(START_KM)
   const [params] = useSearchParams()
-  const { data: me } = useMe()
+  const { data: me, isPending: waiting } = useMe()
+  const { linkingOpen } = waysIn(me)
 
   const plannedKm = parseKm(typed)
   const { invalid } = readPlan({ typed, settled: typed, safe: null })
@@ -87,9 +95,10 @@ const Landing = () => {
   return (
     <div className="page landing">
       {params.has('deleted') && !me?.user && (
-        <p className="notice" role="status">
-          Everything we held about you has been deleted.
-        </p>
+        <div className="notice" role="status">
+          <p>Everything we held about you has been deleted.</p>
+          <Unconfirmed brands={params.get('remove')?.split(',')} />
+        </div>
       )}
       <section className="hero">
         <h1>
@@ -97,17 +106,21 @@ const Landing = () => {
         </h1>
         <p className="lead measure">
           Link your running watch once and get three plain answers: how far is safe today, why a run went the way it
-          did, and what time you can honestly race. It is a second opinion beside Runna, Garmin Coach or any other plan.
+          did, and what time you can honestly race. It works beside Runna, Garmin Coach or any other plan.
         </p>
-        <Start me={me} />
+        <Start me={me} waiting={waiting} />
+        {!linkingOpen && !me.user && (
+          <p className="start-note muted">Linking a watch is not open yet. The sample runner shows every answer.</p>
+        )}
+        {wantsInvite(me) && <p className="start-note muted">For now, a new account needs an invite code.</p>}
       </section>
 
       <p className="example-note">
-        This is an example. The runner is made up. The answers come from the same code that will read your runs.
+        An example with a made-up runner. Your own answers come from the same code.
       </p>
 
       <div className="example">
-        <Answer question="How far is safe today?" answer={safe} level={2}>
+        <Answer question="How far is safe today?" answer={safe} level={2} brief>
           <DistanceLane
             longestKm={safe.longestKm}
             limitKm={safe.limitKm}
@@ -119,11 +132,11 @@ const Landing = () => {
       </div>
 
       <div className="example">
-        <Answer question="Why did yesterday’s run go that way?" answer={why} level={2} />
+        <Answer question="Why did yesterday’s run go that way?" answer={why} level={2} brief />
       </div>
 
       <div className="example">
-        <Answer question="What time can you honestly race?" answer={race} level={2}>
+        <Answer question="What time can you honestly race?" answer={race} level={2} brief>
           <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />
         </Answer>
       </div>
@@ -139,17 +152,28 @@ const Landing = () => {
           </ul>
         </section>
         <section className="section">
-          <h2>Watches that work now</h2>
-          <Watches />
+          {linkingOpen ? (
+            <>
+              <h2>Watches that work now</h2>
+              <Watches />
+            </>
+          ) : (
+            <>
+              <h2>Which watches work?</h2>
+              <p>None yet. Linking a watch is not open, so there is nothing to sign up for.</p>
+            </>
+          )}
         </section>
       </div>
 
       <section className="section">
-        <h2>Check your own next run</h2>
+        <h2>{linkingOpen ? 'Check your own next run' : 'See it with a sample runner'}</h2>
         <p className="measure">
-          You sign in on your watch brand’s page, so we never see your password. You can delete everything at any time.
+          {linkingOpen
+            ? 'You sign in on your watch brand’s page, so we never see your password. You can delete everything at any time.'
+            : 'Made-up runs, worked out by the real code. You do not need an account.'}
         </p>
-        <Start me={me} />
+        <Start me={me} waiting={waiting} />
       </section>
     </div>
   )

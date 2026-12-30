@@ -108,55 +108,105 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 ## Store (`server/store/index.js` -> `getStore()`)
 
 `STORE=memory` (dev and test default) or `STORE=supabase` (required in production). The dev server must never pick Supabase just because
-its keys are in `.env`. Both drivers implement and pass the same contract test (Supabase tested against a fake client).
+its keys are in `.env`. Memory and Supabase implement and pass the same contract test (Supabase tested against a fake client).
+`STORE=sample` is the site before it has a database, see below.
 
 ```
-createUser({ displayName, isDemo }) getUser(id) updateUser(id, patch) deleteUser(id)      // delete cascades to everything
+createUser({ displayName, isDemo }) getUser(id) deleteUser(id)                             // delete cascades to everything
+mergeProfile(id, patch, defaults)                                                          // atomic: patch wins, then stored, then defaults
+endSessions(id, iso)                                                                       // sessions that began before this are refused
 upsertConnection({ userId, provider, providerUserId, tokens, meta }) listConnections(userId, { includeUnlinked }) getConnection(userId, id)
 findConnection(provider, providerUserId) updateConnection(id, patch, { linkId }) deleteConnection(userId, id) listActiveConnections({ limit })
 unlinkConnection(userId, id)                                                               // leaves only the account id, status 'unlinked'
 claimSync(connectionId, nowIso, minIntervalSec) -> boolean                                  // atomic
 upsertRuns(userId, runs) -> { added, updated } listRuns(userId, { sinceIso, limit }) getRun(userId, id) updateRun(userId, id, patch) deleteRuns(userId, ids) deleteRunsByProvider(userId, provider)
 addCheckIn listCheckIns(userId, { sinceIso }) deleteCheckIn(userId, id)
-savePrediction (one per user, distance and day) listPredictions(userId)
+savePrediction (one per user, distance and day) listPredictions(userId)                    // goes with the run it was worked out from
 addConsent({ userId, kind, granted, version, at }) listConsents(userId)                    // append-only
-upsertSleep(userId, nights) listSleep(userId, { sinceIso })                                // night: { date, minutes }
+upsertSleep(userId, provider, nights) -> ids listSleep(userId, { sinceIso })               // night: { id, provider, date, minutes }
+deleteSleep(userId, ids) deleteSleepByProvider(userId, provider)
+countHit(key, windowSec) -> number so far deleteLimitsBefore(iso)                          // atomic, see Limits
 markVisit(userId, day)                                                                     // one row per user per day
 getProviderClient(key) saveProviderClient(key, value)                                      // COROS client registration
 accuracySummary() -> { races, inside }                                                     // counts only, demo users excluded
 ```
-`tokens` is always an encrypted string. The store never sees plain tokens. User = `{ id, displayName, isDemo, profile, createdAt }`.
+`tokens` is always an encrypted string. The store never sees plain tokens. User = `{ id, displayName, isDemo, profile, sessionsValidFrom, createdAt }`.
 
 Connection `status` is `active`, `reconnect` or `unlinked`. An unlinked record is only found by `findConnection` and by
 `listConnections` with `includeUnlinked`; it is never synced, and only `upsertConnection` (linking again) brings it back.
 `linkId` changes at every link and unlink. A sync passes the one it started with, so it cannot write old tokens over a new link.
+Two imports of one run never undo each other: every write gives the run a new `rev`, and an import writes only while `rev` is the one
+it read, or else merges again with what is there now. After six tries it fails with `busy`, so nothing is lost in silence.
 `coarseIds` are the runs this link already fetched that came without full detail.
+
+### Limits
+
+All limits are in `server/lib/guards.js`. They hold across server instances, because the count is one `insert ... on conflict` in
+Postgres (`sc_count_hit`). Each instance also counts for itself first, so someone already refused costs no database write.
+The key is an HMAC of the limit's name and the address or runner id, made with `SESSION_SECRET`. The table holds no address and no
+account id. The nightly job deletes finished windows. An IPv6 address counts as its /64.
+
+| Limit | Per | Allows | When the database cannot count |
+| --- | --- | --- | --- |
+| `connect` | address | 30 in 10 min | Refuses (`temporary`). Linking has to write to the database anyway, so going on would only send people to the brand and fail on the way back. |
+| `state` | sign-in | 1 in 20 min | Refuses. This is what makes a sign-in work once. Letting it through would allow a copied cookie to be used again. |
+| `demo` | address | 10 an hour | Refuses. Every sample runner is some hundred new rows. |
+| `accuracy` | address | 60 in 10 min | Refuses. It reads every race, which is the last thing a struggling database needs. |
+| `wording` | runner | 20 an hour | Refuses. It costs money, and the runner still gets the text written by code. |
+| `consent` | runner | 20 times AI on, a day | Refuses. Turning AI off is never limited. |
+| `write` | runner | 60 saves in 10 min | Allows. A runner's own words should not be lost because a count failed. Logging out and deleting are never limited. |
+| `sync` | runner | 10 in 10 min | Allows. `claimSync` already keeps syncs of one link apart. |
+
+A runner can hold 2,000 check-ins. After that `POST /api/checkins` answers 409 `check_ins_full`.
+The database gets 8 seconds for each answer, and a read that ran out of time is not tried again.
+
+### STORE=sample
+
+For putting the site online before a database exists. It needs only `SESSION_SECRET` and `APP_BASE_URL`, is allowed in production, and
+counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
+
+- Only invented runners exist, in this process. No brand is ready, no brand module can be reached, and the store itself refuses real
+  runners, brand links and imported runs. Linking answers `/connect?error=not_ready`. Sync, the webhook and the nightly job do nothing.
+- A request can reach a server instance that never saw the runner. Their session cookie is marked `sample`. From it that instance builds
+  the same runner again, with the same user id and the same run ids: ids are a hash of the user id and the run's own number.
+- What a visitor adds stays on the instance that got it, and may be gone on the next request. That is never an error.
+- A sample session lasts one day and is not renewed, so its dates never look old. An instance holds at most 100 runners and lets go of
+  the one unseen for longest, who is built again on return.
+- Moving to `STORE=supabase` needs nothing else: sample cookies match no one there and count as signed out.
 
 ## Sync
 
 - The first sync asks for 90 days. Later ones look back 14 days before the last complete sync, because a watch that was offline uploads late.
 - Only runs with detail `samples` count as known. Others are asked for again for 3 days, and once after each new link.
+- When two brands have a figure for one night, the longest counts. A watch taken off halfway reports too little.
 - `fetchRuns` gets the runner's `utcOffsetMin` as a fallback, for files that do not say which time zone they are in.
 - A call has 60 seconds (`maxDuration` in `vercel.json`). The budgets in `server/app.js` must fit inside it.
+- The nightly job runs 15 syncs side by side, each for at most 15 seconds, and starts none in the last 13 of its 45 seconds. That leaves
+  32 seconds to start in. At 4 seconds each that is 8 per lane, or 120 a night, so 100 links take one night. At 10 seconds it is about 60,
+  so two nights. If every brand hangs it is 3 per lane, or 45, so three nights. Starting a sync puts a link at the back of the line,
+  whatever comes of it, so a link waits at most (links / links per night) nights, rounded up. No run is lost by waiting, because a sync looks back to
+  14 days before the last complete one. `tests/server/sync.test.js` plays this out with 100 and 200 links.
 - Check-ins on a run that `mergeRuns` drops as a duplicate are read as check-ins on the run that was kept.
 
 ## HTTP API
 
 JSON. Errors: `{ error: { code, message } }`, message safe to show. Writes need a same-origin `Origin` header. Session cookie `sc_session`:
-HttpOnly, SameSite=Lax, Secure in production, 30 days.
+HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last visit and at most 180 days from signing in.
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/me` | `{ user: { id, displayName, isDemo, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect }], consents: { storage, ai, adult }, onboarded, demoAvailable }` |
+| `GET /api/me` | `{ user: { id, displayName, isDemo, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
 | `GET /api/providers` | `{ providers: [{ id, name, status, note, sendsHistory }] }`, status `ready`, `needs_setup`, `awaiting_approval`, `later` |
-| `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
+| `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Must be opened from one of our pages (`Sec-Fetch-Site`, or `Referer` in older browsers), otherwise it goes to `/connect`. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`; the callback adds `denied`, `already_linked` and `invite`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
 | `GET /api/connect/:provider/callback` | 302 to `/welcome` (new) or `/today`; errors go to `/connect?error=<code>` |
-| `DELETE /api/connections/:id?runs=keep\|delete` | `{ ok }`. Revokes at the brand first. The account id can stay behind, see Privacy. |
-| `POST /api/demo` | Creates a sample runner. 404 unless `DEMO_MODE=true` (dev default). |
-| `POST /api/logout` | `{ ok }` |
+| `DELETE /api/connections/:id?runs=keep\|delete` | `{ ok, unconfirmed }`. Revokes at the brand first. The account id can stay behind, see Privacy. |
+| `POST /api/invite` | body `{ code }` -> `{ ok: true }` and a cookie for one hour. 400 `bad_invite`, 429 `too_many`. |
+| `POST /api/notices/:id/read` | `{ ok: true }`. The runner has read that notice. 404 when it is not one of theirs. |
+| `POST /api/demo` | Creates a sample runner. 404 unless `DEMO_MODE=true` (dev default) or `STORE=sample`. |
+| `POST /api/logout` | `{ ok, everywhere }`. Signs out every device and every copy of the cookie. `everywhere` is false when only this browser could be signed out (`STORE=sample`, or a database fault). |
 | `PUT /api/profile` | body: any Profile fields -> `{ profile }` |
-| `PUT /api/consents` | body `{ ai: boolean }` -> `{ consents }` |
-| `POST /api/sync` | `{ results: [{ provider, status, added, message }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only` |
+| `PUT /api/consents` | body `{ ai: boolean }`, `{ storage: true }` or both -> `{ consents, needsConsent }`. `storage: false` is a 400: stopping means unlinking or deleting. |
+| `POST /api/sync` | `{ results: [{ provider, status, added, message }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent` |
 | `GET /api/today?plannedKm=` | `{ safe, weekly, pain, lastRun: { run, explanation, checkedIn } or null, sync: { lastSyncAt } }` |
 | `GET /api/runs?limit=` | `{ runs }` |
 | `GET /api/runs/:id` | `{ run, explanation, checkIn }` |
@@ -167,10 +217,25 @@ HttpOnly, SameSite=Lax, Secure in production, 30 days.
 | `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }` |
 | `GET /api/plan` | `{ plan }` |
 | `GET /api/export` | JSON download of everything held on the runner, without tokens |
-| `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok }`. Revokes, then deletes everything. |
+| `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |
 | `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races |
 | `POST /api/webhooks/garmin/:secret` | 200 |
 | `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET` |
+
+### Invites, consent, notices and unlinking, for the website
+
+- **Invites.** `inviteOnly` is true when `INVITE_CODES` is set. A new account then needs a code: `POST /api/invite { code }` before the brand
+  button. `invited` says that this browser holds a valid one. People who already have an account need no code, so the page has to leave them a
+  way past the field. Someone new who comes back from the brand without a code lands on `/connect?error=invite`, nothing is stored, and our
+  access at the brand is given back. The code is never put in an address.
+- **Consent.** `needsConsent` lists the kinds whose wording changed since the runner agreed: `[]`, `['storage']`, `['ai']` or both.
+  Until renewed, that kind is false in `consents`. Without `storage`, syncs answer `needs_consent` and pushed runs are dropped. Without
+  `ai`, wording answers `no_consent`. Reading, exporting, unlinking and deleting keep working. Renew with `PUT /api/consents { storage: true }`
+  or `{ ai: true }`; decline AI with `{ ai: false }`. Linking a watch again renews `storage` too.
+- **Notices.** `notices` is `[{ id, title, body, at }]`, unread ones only, newest first, plain text. Usually empty. Always empty for sample
+  runners. "I have read this" is `POST /api/notices/:id/read`. [INCIDENTS.md](INCIDENTS.md) says how to send one.
+- **Unlinking.** `unconfirmed` lists the brand ids that did not confirm that our access ended, such as `['coros']`, and is `[]` when all did.
+  Tell the runner to remove Stride Circle in that brand's own app. Our side is done either way: the tokens are deleted.
 
 ## Brands
 
@@ -190,10 +255,19 @@ Brands that send no history make the two sign-up questions essential.
 - Unlinking deletes the tokens and everything else about the link, but keeps the brand name and the runner's account id there.
   There are no passwords, so this is how the runner gets back in. With `runs=delete` it goes too, unless it is the only way back.
   Deleting the account deletes it. The export lists it with status `unlinked`.
-- Unlinking with `runs=delete` deletes that brand's runs. Sleep, check-ins and past race ranges stay until the account is deleted.
+- Unlinking with `runs=delete` deletes that brand's runs and nights, the race ranges worked out from those runs, and the sleep figure other
+  runs took from those nights. Check-ins stay: the runner typed them. A run another brand also sent stays as that brand's copy.
+  If deleting fails, the link stays, so the runner can try again.
+- Why past ranges go too: a range repeats the time, distance and date of the run it came from. The public accuracy figure stays honest without them.
+  It only counts pairs of a range and a race that we still hold, a deletion takes hits and misses alike, and nobody can pick single ranges.
+  A race that is left may then be scored against an older range, which was also made before the race.
 - Nothing that may rest on Garmin data goes to the AI provider until Garmin approves it: the run, any Garmin run from the period
   it is compared with, or sleep once Garmin was linked. `GARMIN_AI_ALLOWED=true` lifts this. Until then the runner gets the text written by code.
 - A visit is counted once a day (`/api/me` or `/api/today`), as a date only.
 - Weather lookups send a position rounded to 0.1 degree and a date, nothing about the runner.
+- Garmin sends pushes to an address that contains `GARMIN_WEBHOOK_SECRET`, and Vercel's request log shows addresses. We found nothing better in the
+  documents we have, and Garmin's own are for approved developers only. Ask them whether pushes are signed or name the sender. Until then our
+  own log only shows `/webhooks/garmin/:secret`, a push only counts for accounts already linked, and
+  [INCIDENTS.md](INCIDENTS.md) says how to change the secret without losing a push.
 - Logs never contain tokens, codes, health values, names or full callback URLs.
 - One request exports everything; one request deletes everything.

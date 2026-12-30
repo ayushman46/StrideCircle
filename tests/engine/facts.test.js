@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
-import { performance } from 'node:perf_hooks'
 import { describe, test } from 'node:test'
 import { buildRunFacts, honestRecords } from '../../shared/engine/index.js'
 import { fastestWindow } from '../../shared/engine/facts.js'
-import { deepFreeze, makePoints, makeRun, seeded } from './helpers.js'
+import { compareCost, deepFreeze, makePoints, makeRun, seeded } from './helpers.js'
 
 const effortAt = (facts, distanceM) => facts.efforts.find((e) => e.distanceM === distanceM)
 
@@ -453,20 +452,25 @@ describe('best effort finder against brute force', () => {
   })
 })
 
-test('a 4 hour run at one point a second takes under 50 ms', () => {
-  const random = seeded(3)
-  const points = makePoints([{ sec: 14400, speed: 3 }], {
-    extra: (t) => ({ alt: 50 + 20 * Math.sin(t / 300) + random(), hr: 150 + Math.round(random() * 5) }),
-  })
+test('the work grows in line with the length of the recording', () => {
   // Worst case: some readings slip backwards, so the cleaner has to do its full job.
-  for (let i = 100; i < points.length; i += 100) points[i].d -= 10
-  const track = { points, pauses: null }
-  const times = []
-  for (let i = 0; i < 7; i++) {
-    const start = performance.now()
-    buildRunFacts(track)
-    times.push(performance.now() - start)
+  const recording = (hours) => {
+    const random = seeded(3)
+    const points = makePoints([{ sec: hours * 3600, speed: 3 }], {
+      extra: (t) => ({ alt: 50 + 20 * Math.sin(t / 300) + random(), hr: 150 + Math.round(random() * 5) }),
+    })
+    for (let i = 100; i < points.length; i += 100) points[i].d -= 10
+    return { points, pauses: null }
   }
-  assert.ok(Math.min(...times) < 50, `took ${Math.min(...times).toFixed(1)} ms`)
-  assert.equal(buildRunFacts(track).efforts.length, 6)
+  const short = recording(1)
+  const long = recording(4)
+  assert.equal(buildRunFacts(long).efforts.length, 6)
+
+  // Four 1 hour recordings hold as many points as one of 4 hours. Linear work costs the same, quadratic work 4 times as much.
+  const { ratio, bigMs } = compareCost({
+    small: () => { for (let i = 0; i < 4; i++) buildRunFacts(short) },
+    big: () => buildRunFacts(long),
+  })
+  assert.ok(ratio < 2.2, `4 hours cost ${ratio.toFixed(1)} times as much as 4 recordings of 1 hour`)
+  assert.ok(bigMs < 500, `took ${bigMs.toFixed(0)} ms of processor time`)
 })

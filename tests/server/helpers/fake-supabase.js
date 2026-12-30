@@ -39,11 +39,21 @@ const parseSchema = (sql) => {
   return tables
 }
 
+/** { name: [parameter names] } of every function in the schema. */
+const parseFunctions = (sql) =>
+  Object.fromEntries(
+    [...sql.replace(/--.*$/gm, '').matchAll(/create or replace function (\w+)\(([^)]*)\)/g)].map(([, name, args]) => [
+      name, args.split(',').map((item) => item.trim().split(' ')[0]),
+    ]),
+  )
+
 const failure = (code) => ({ data: null, error: { code, message: 'private detail that must never be logged' } })
 const comparable = (value) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) ? Date.parse(value) : value)
 
 export const createFakeSupabase = ({ now = () => new Date() } = {}) => {
-  const schema = parseSchema(readFileSync(new URL('../../../sql/001_stride_circle.sql', import.meta.url), 'utf8'))
+  const sql = readFileSync(new URL('../../../sql/001_stride_circle.sql', import.meta.url), 'utf8')
+  const schema = parseSchema(sql)
+  const functions = parseFunctions(sql)
   const data = Object.fromEntries(Object.keys(schema).map((name) => [name, []]))
   let identity = 0
 
@@ -259,5 +269,28 @@ export const createFakeSupabase = ({ now = () => new Date() } = {}) => {
     }
   }
 
-  return { from: (name) => new Query(name), data }
+  // The two functions of the schema, by hand. The real ones are checked against Postgres separately.
+  const bodies = {
+    sc_count_hit({ p_key: key, p_window_sec: windowSec }) {
+      const at = new Date(now()).getTime()
+      const row = data.sc_limits.find((item) => item.key === key)
+      const fresh = { key, hits: 1, resets_at: new Date(at + windowSec * 1000).toISOString() }
+      if (!row) return new Query('sc_limits').add(fresh).row.hits
+      if (comparable(row.resets_at) <= at) Object.assign(row, fresh)
+      else row.hits += 1
+      return row.hits
+    },
+    sc_merge_profile({ p_user_id: id, p_patch: patch, p_defaults: defaults }) {
+      const rows = data.sc_users.filter((user) => user.id === id)
+      for (const row of rows) row.profile = store({ type: 'jsonb' }, { ...defaults, ...row.profile, ...patch })
+      return rows
+    },
+  }
+  const rpc = async (name, args) => {
+    await new Promise((done) => setImmediate(done))
+    if (functions[name]?.toSorted().join() !== Object.keys(args).sort().join()) return failure('PGRST202')
+    return { data: structuredClone(bodies[name](args)), error: null }
+  }
+
+  return { from: (name) => new Query(name), rpc, data }
 }

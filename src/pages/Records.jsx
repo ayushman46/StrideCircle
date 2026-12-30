@@ -15,7 +15,7 @@ const Best = ({ title, best, empty }) => (
         <>
           <span className="row-figure">{formatClock(best.sec)}</span>
           <br />
-          <Link className="small" to={`/runs/${best.runId}`}>
+          <Link className="date-link" to={`/runs/${best.runId}`}>
             {formatDay(best.startAt, { day: 'numeric', month: 'short', year: 'numeric' })}
           </Link>
         </>
@@ -26,6 +26,9 @@ const Best = ({ title, best, empty }) => (
   </div>
 )
 
+const same = ({ nonstop, watch }) =>
+  Boolean(nonstop && watch) && nonstop.runId === watch.runId && formatClock(nonstop.sec) === formatClock(watch.sec)
+
 // Lead with the record where the watch flatters most often: 5 km, then whichever comes first.
 function pickLead(records) {
   const real = records.filter((record) => record.nonstop)
@@ -35,6 +38,16 @@ function pickLead(records) {
     real.find((record) => record.distanceM === 5000) ??
     real[0]
   )
+}
+
+function compare(lead, flattered) {
+  if (!flattered) return 'A watch hides the time you spend stopped. Here are both versions, side by side.'
+  const time = formatClock(flattered.sec)
+  const stopped = formatDuration(flattered.pausedSec)
+  // Two different runs: the stop in one does not explain the time of the other.
+  return flattered.runId === lead.nonstop.runId
+    ? `Your watch says ${time}, because it left out ${stopped} of standing still.`
+    : `On another day your watch showed ${time}, but that leaves out ${stopped} of standing still.`
 }
 
 const Records = () => {
@@ -78,9 +91,7 @@ const Records = () => {
         )}
       </h1>
       <p className="answer-detail">
-        {flattered
-          ? `Your watch says ${formatClock(flattered.sec)}, because it left out ${formatDuration(flattered.pausedSec)} of standing still.`
-          : 'A watch hides the time you spend stopped. Here are both versions, side by side.'}
+        {compare(lead, flattered)}
       </p>
       <ul className="rows section">
         {records.map((record) => (
@@ -88,8 +99,9 @@ const Records = () => {
             <h2>{record.label}</h2>
             <dl className="record-times">
               <Best title="Without stopping" best={record.nonstop} empty="Not yet" />
-              <Best title="What the watch says" best={record.watch} empty="Not known" />
+              {!same(record) && <Best title="What the watch says" best={record.watch} empty="Not known" />}
             </dl>
+            {same(record) && <p className="muted">Your watch says the same.</p>}
             {record.watch?.pausedSec > 0 && (
               <p className="muted">The watch time leaves out {formatDuration(record.watch.pausedSec)} of stopping.</p>
             )}

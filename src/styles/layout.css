@@ -57,7 +57,9 @@
 }
 
 main {
-  flex: 1;
+  /* Keeps the footer below the first screen, so it does not jump down when an answer arrives. */
+  flex: 1 0 auto;
+  min-height: calc(100dvh - 3.75rem);
   width: 100%;
   max-width: calc(var(--wide) + 2 * var(--gutter));
   margin-inline: auto;
@@ -83,6 +85,7 @@ main {
 .foot a {
   display: inline-flex;
   align-items: center;
+  min-width: var(--target);
   min-height: var(--target);
 }
 
@@ -108,7 +111,8 @@ main {
   justify-content: center;
   height: var(--nav-height);
   font-weight: 500;
-  font-size: var(--size-small);
+  /* Five words have to fit side by side, however large the text setting. */
+  font-size: min(var(--size-small), 4.6vw);
   color: var(--muted);
   text-decoration: none;
 }
@@ -168,6 +172,7 @@ main {
   }
 
   .nav a {
+    min-width: var(--target);
     height: var(--target);
     font-size: var(--size-body);
   }

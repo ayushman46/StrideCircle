@@ -18,6 +18,9 @@ const BRAND = 'COROS'
 const MAX_FILES_PER_SYNC = 40
 const SLEEP_BUDGET_MS = 7_500
 const RECORDS_PER_QUERY = 20 // the documented default; no maximum is documented
+// COROS returns the original id when an app registers again, so doing that now and then costs nothing. If
+// COROS ever forgets this app, linking repairs itself instead of failing for everybody.
+const CLIENT_ID_MAX_AGE_MS = 30 * DAY_MS
 
 const day = (ms) => new Date(ms).toISOString().slice(0, 10).replaceAll('-', '')
 const clientKey = (issuer, redirectUri) => `coros:${issuer}:${redirectUri}`
@@ -77,7 +80,20 @@ export function createCoros({ http, now }) {
 
   async function getClientId(server, redirectUri, store) {
     const saved = await store.getProviderClient(clientKey(server.issuer, redirectUri))
-    if (saved?.clientId) return saved.clientId
+    if (saved?.clientId && now() - Date.parse(saved.registeredAt) < CLIENT_ID_MAX_AGE_MS) return saved.clientId
+    try {
+      const clientId = await register(server, redirectUri)
+      await store.saveProviderClient(clientKey(server.issuer, redirectUri), {
+        clientId, registeredAt: new Date(now()).toISOString(),
+      })
+      return clientId
+    } catch (error) {
+      if (saved?.clientId) return saved.clientId
+      throw error
+    }
+  }
+
+  async function register(server, redirectUri) {
     const result = await http.request(server.registrationEndpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -93,7 +109,6 @@ export function createCoros({ http, now }) {
     if (!isOk(result)) throw failFor(result, BRAND)
     const clientId = parseJson(result, BRAND).client_id
     if (!clientId) throw new ProviderError('temporary', 'COROS did not register this app')
-    await store.saveProviderClient(clientKey(server.issuer, redirectUri), { clientId })
     return clientId
   }
 
@@ -136,8 +151,11 @@ export function createCoros({ http, now }) {
     let url = link
     for (let hop = 0; hop < 4; hop += 1) {
       if (!isPublicHttpsUrl(url)) return null
-      // No Authorization header: the link itself is the permission.
-      const result = await http.request(url, { headers: { Accept: '*/*' }, retry: true, maxBytes: MAX_FILE_BYTES })
+      // No Authorization header: the link itself is the permission. COROS does not document which hosts it uses,
+      // so any public host is allowed, and `publicOnly` checks the address that is really connected to.
+      const result = await http.request(url, {
+        headers: { Accept: '*/*' }, retry: true, maxBytes: MAX_FILE_BYTES, publicOnly: true,
+      })
       if (isOk(result)) return result.body
       // Busy is not the same as missing: the run must be asked for again.
       if (result.status >= 500 || result.status === 429) throw failFor(result, BRAND)

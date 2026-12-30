@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createProviders } from '../../server/providers/index.js'
 import { weekWindows } from '../../server/providers/coros.js'
-import { readActivities, readLinks, readSleep } from '../../server/providers/coros-parse.js'
+import { readActivities, readInlineFile, readLinks, readSleep } from '../../server/providers/coros-parse.js'
 import { ALLOWED_TOOLS, createMcpClient } from '../../server/providers/mcp.js'
 import { createHttp } from '../../server/providers/http.js'
 import { isPublicHttpsUrl } from '../../server/providers/util.js'
@@ -132,7 +132,7 @@ test('connecting follows the regional redirect, registers once and uses PKCE', a
   const registration = server.calls.find((call) => call.path === '/connect/register').json()
   assert.equal(registration.token_endpoint_auth_method, 'none')
   assert.deepEqual(registration.redirect_uris, [REDIRECT])
-  assert.deepEqual([...store.clients], [[`coros:${EU}:${REDIRECT}`, { clientId: 'client-1' }]])
+  assert.deepEqual([...store.clients], [[`coros:${EU}:${REDIRECT}`, { clientId: 'client-1', registeredAt: NOW_ISO }]])
   await coros.startAuth({ redirectUri: REDIRECT, state: 'state-2', store })
   assert.equal(server.calls.filter((call) => call.path === '/connect/register').length, 1)
 
@@ -526,4 +526,37 @@ test('an id token from another server or for another app is refused, even when u
   assert.equal(asked, 0)
   assert.equal((await finish(null)).providerUserId, 'mcpus.coros.com:900123')
   assert.equal((await finish({ iss: US, aud: ['client-1', 'client-2'], azp: 'client-1', sub: '7' })).providerUserId, 'mcpus.coros.com:7')
+})
+
+test('an old registration is renewed, and kept when renewing fails', async () => {
+  const start = async (saved, fail) => {
+    const server = corosServer({
+      onRequest: (call) => (call.path !== '/connect/register' ? null : fail ? json({}, 500) : json({ client_id: 'client-2' }, 201)),
+    })
+    const store = memoryStore()
+    store.clients.set(`coros:${US}:${REDIRECT}`, saved)
+    const { url } = await provider(server).startAuth({ redirectUri: REDIRECT, state: 's', store })
+    return new URL(url).searchParams.get('client_id')
+  }
+  const days = (count) => new Date(NOW - count * 86_400_000).toISOString()
+  assert.equal(await start({ clientId: 'client-1', registeredAt: days(3) }), 'client-1')
+  assert.equal(await start({ clientId: 'client-1', registeredAt: days(40) }), 'client-2', 'COROS may have forgotten the first one')
+  assert.equal(await start({ clientId: 'client-1' }), 'client-2')
+  assert.equal(await start({ clientId: 'client-1', registeredAt: days(40) }, true), 'client-1')
+})
+
+test('a file sent as base64 inside JSON or plain text is found, other long text is not taken for a file', async () => {
+  const file = makeFit({ start: daysAgo(1) }).toString('base64')
+  for (const reply of [
+    text(JSON.stringify({ fileName: 'inline.fit', data: file })), text(file),
+    { content: [], structuredContent: { files: [{ content: file }] } },
+  ]) {
+    const server = corosServer({
+      activities: [{ id: 'inline', type: 100, start: daysAgo(1) }],
+      tools: { queryActivityFitFileDownloadUrls: () => text('No links available'), downloadActivityFitFiles: () => reply },
+    })
+    assert.equal((await sync(server)).runs[0]?.distanceM, 4500)
+  }
+  assert.equal(readInlineFile(text(JSON.stringify({ note: 'A'.repeat(400) }))), null)
+  assert.equal(readInlineFile(text('No FIT file is available for this activity, please try again later')), null)
 })

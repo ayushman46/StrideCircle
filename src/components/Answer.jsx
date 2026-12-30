@@ -1,3 +1,4 @@
+import { glue, layOut } from '../lib/words.js'
 import Numbers from './Numbers.jsx'
 
 const SURE = { high: 'fairly sure', medium: 'moderately sure', low: 'not very sure' }
@@ -16,10 +17,13 @@ function split(headline, highlight) {
 /**
  * One answer: the question, the sentence, the reason, how sure it is, and the numbers behind it.
  * Every word comes from the engine. `highlight` puts the yellow on one figure: use it once per screen.
+ * `brief` keeps the caution in the drawer, for the examples on the front page.
  */
-const Answer = ({ question, answer, highlight = false, level = 1, children }) => {
+const Answer = ({ question, answer, highlight = false, level = 1, brief = false, children }) => {
   const Line = `h${level}`
-  const parts = split(answer.headline, highlight)
+  const headline = glue(answer.headline)
+  const parts = split(headline, typeof highlight === 'string' ? glue(highlight) : highlight)
+  const { lead, minor, tucked } = layOut(answer, brief)
   // The reason usually says how sure it is. Add a line only when it does not.
   const sure = answer.confidence && !/\bsure\b/.test(answer.detail ?? '') ? SURE[answer.confidence] : null
 
@@ -34,14 +38,16 @@ const Answer = ({ question, answer, highlight = false, level = 1, children }) =>
             {parts[2]}
           </>
         ) : (
-          answer.headline
+          headline
         )}
       </Line>
       {children}
-      {answer.detail && <p className="answer-detail">{answer.detail}</p>}
+      {lead && <p className="answer-detail">{glue(lead)}</p>}
       {sure && answer.status === 'ok' && <p className="answer-sure">We are {sure} about this.</p>}
-      {answer.caveat && <p className="answer-sure">{answer.caveat}</p>}
-      <Numbers numbers={answer.numbers} />
+      {minor && <p className="answer-sure">{glue(minor)}</p>}
+      <Numbers numbers={answer.numbers} label={brief && tucked ? 'Show the numbers and cautions' : undefined}>
+        {tucked && <p className="answer-sure">{glue(tucked)}</p>}
+      </Numbers>
     </section>
   )
 }

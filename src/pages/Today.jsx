@@ -8,12 +8,16 @@ import Loading from '../components/Loading.jsx'
 import LongestForm from '../components/LongestForm.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
 import PlanInput from '../components/PlanInput.jsx'
+import Sources from '../components/Sources.jsx'
 import SyncButton from '../components/SyncButton.jsx'
+import { renewals } from '../lib/account.js'
 import { brandName } from '../lib/constants.js'
 import { formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
 import { useDebounced, useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
 import { readPlan } from '../lib/plan.js'
 import { useKeepTimeZone, useMe, useToday } from '../lib/queries.js'
+import { blamesWeather } from '../lib/sources.js'
+import { glue } from '../lib/words.js'
 
 const QUESTION = 'How far is safe today?'
 const WEEK = 7 * 86_400_000
@@ -40,7 +44,8 @@ const LastRun = ({ lastRun, onHold }) => {
           <span className="row-main">{formatRunDayShort(run)}</span>
           <span className="row-figure">{formatKm(run.distanceM)}</span>
         </Link>
-        <p>{explanation.headline}</p>
+        <p>{glue(explanation.headline)}</p>
+        <Sources run={run} weather={blamesWeather(explanation)} />
         <Link className="text-link" to={`/runs/${run.id}`}>
           See why
         </Link>
@@ -88,6 +93,7 @@ const Today = () => {
   const { safe, weekly, pain, sync } = today.data
   const lastRun = held ?? today.data.lastRun
   const connections = me?.connections ?? []
+  const asked = renewals(me)
   const broken = connections.filter((connection) => connection.needsReconnect)
   const plan = readPlan({ typed, settled, safe: checked.data?.safe })
   const failed = plan.waiting && plannedKm !== null && checked.isError
@@ -95,12 +101,28 @@ const Today = () => {
   const planned = plan.km === null ? null : (checked.data?.safe.planned ?? null)
   const over = Boolean(planned) && planned.level !== 'within'
   const isSample = me?.user?.isDemo
+  // Before there is a limit, the answer at the top already says to start short. Once is enough.
+  const repeats = weekly?.kind === 'start_short' && safe.status !== 'ok'
+  const showSaved = () => {
+    window.scrollTo(0, 0)
+    document.getElementById('main')?.focus({ preventScroll: true })
+  }
 
   return (
     <div className="page">
       {isSample && (
         <p className="notice">
           You are looking at a sample runner with made-up runs. <Link to="/settings">Leave the sample</Link>
+        </p>
+      )}
+      {asked.includes('storage') && (
+        <p className="notice warn">
+          We fetch no new runs until you agree to the new text. <Link to="/settings">Read it in Settings</Link>
+        </p>
+      )}
+      {asked.includes('ai') && (
+        <p className="notice">
+          The text about AI wording changed, so it is off for now. <Link to="/settings">Read it in Settings</Link>
         </p>
       )}
       {broken.map((connection) => (
@@ -145,12 +167,20 @@ const Today = () => {
         <section className="section">
           <h2>One question to get started</h2>
           {/* This section goes away once saved. Show the answer it made possible. */}
-          <LongestForm
-            onSaved={() => {
-              window.scrollTo(0, 0)
-              document.getElementById('main')?.focus({ preventScroll: true })
-            }}
-          />
+          <LongestForm onSaved={showSaved} />
+        </section>
+      )}
+
+      {safe.status === 'returning' && !safe.rest && (
+        <section className="section">
+          <h2>Did you run without your watch?</h2>
+          <details className="drawer">
+            <summary>Tell us your longest run</summary>
+            <LongestForm onSaved={showSaved} />
+          </details>
+          <Link className="text-link" to="/plan">
+            See a simple 7-day plan
+          </Link>
         </section>
       )}
 
@@ -160,7 +190,7 @@ const Today = () => {
         </div>
       )}
 
-      {weekly && !(weekly.kind === 'see_physio' && pain?.status === 'see_physio') && (
+      {weekly && !repeats && !(weekly.kind === 'see_physio' && pain?.status === 'see_physio') && (
         <section className="section">
           <p className="question">One thing to do this week</p>
           <h2>{weekly.headline}</h2>
@@ -173,7 +203,7 @@ const Today = () => {
 
       {lastRun ? (
         <LastRun key={lastRun.run.id} lastRun={lastRun} onHold={setHeld} />
-      ) : (
+      ) : broken.length > 0 ? null : (
         <section className="section">
           <h2>No runs yet</h2>
           <p>

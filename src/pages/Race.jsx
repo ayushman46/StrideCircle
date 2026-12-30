@@ -33,7 +33,7 @@ const History = ({ history }) => {
             {items.map((item) => (
               <li key={item.raceRunId}>
                 <div className="row-head">
-                  <Link className="row-main" to={`/runs/${item.raceRunId}`}>
+                  <Link className="row-main text-link" to={`/runs/${item.raceRunId}`}>
                     {raceName(item.distanceM)}, {formatDay(item.date)}
                   </Link>
                   <span className="row-figure">{formatClock(item.actualSec)}</span>
@@ -84,56 +84,59 @@ const Race = () => {
           </Answer>
         </div>
       )}
-      <div className="page">
-        <div className="section quiet">
-          <Choices
-            legend="Distance"
-            options={RACES}
-            value={distanceM}
-            onChange={(value) => {
-              setPicked(true)
-              setDistanceM(value)
-            }}
-          />
-          {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
-          <p className="visually-hidden" role="status">
-            {picked && race && !query.isPlaceholderData ? race.headline : ''}
+      {/* Shown with the first answer, so nothing here is pushed down when it arrives. */}
+      {!query.isPending && (
+        <div className="page">
+          <div className="section quiet">
+            <Choices
+              legend="Distance"
+              options={RACES}
+              value={distanceM}
+              onChange={(value) => {
+                setPicked(true)
+                setDistanceM(value)
+              }}
+            />
+            {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
+            <p className="visually-hidden" role="status">
+              {picked && race && !query.isPlaceholderData ? race.headline : ''}
+            </p>
+          </div>
+          {race && (
+            <section className="section">
+              <h2>{ready ? 'Have a newer race time?' : 'Add a race time'}</h2>
+              <p>A real race from the past 90 days makes the range tighter. A parkrun counts.</p>
+              <div ref={box} tabIndex={-1}>
+                <div role="status">{saves > 0 && !editing && !query.isFetching && <p>{savedText(ready)}</p>}</div>
+                {editing || !ready ? (
+                  <RaceTimeForm
+                    onSaved={() => {
+                      setEditing(false)
+                      setSaves(saves + 1)
+                    }}
+                  >
+                    {ready && (
+                      <button type="button" className="link-button" onClick={() => setEditing(false)}>
+                        Cancel
+                      </button>
+                    )}
+                  </RaceTimeForm>
+                ) : (
+                  <button type="button" className="button plain" onClick={() => setEditing(true)}>
+                    Add a race time
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+          {query.data && <History history={query.data.history} />}
+          <p>
+            <Link className="text-link" to="/accuracy">
+              See our accuracy across all runners
+            </Link>
           </p>
         </div>
-        {race && (
-          <section className="section">
-            <h2>{ready ? 'Have a newer race time?' : 'Add a race time'}</h2>
-            <p>A real race from the past 90 days makes the range tighter. A parkrun counts.</p>
-            <div ref={box} tabIndex={-1}>
-              <div role="status">{saves > 0 && !editing && !query.isFetching && <p>{savedText(ready)}</p>}</div>
-              {editing || !ready ? (
-                <RaceTimeForm
-                  onSaved={() => {
-                    setEditing(false)
-                    setSaves(saves + 1)
-                  }}
-                >
-                  {ready && (
-                    <button type="button" className="link-button" onClick={() => setEditing(false)}>
-                      Cancel
-                    </button>
-                  )}
-                </RaceTimeForm>
-              ) : (
-                <button type="button" className="button plain" onClick={() => setEditing(true)}>
-                  Add a race time
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-        {query.data && <History history={query.data.history} />}
-        <p>
-          <Link className="text-link" to="/accuracy">
-            See our accuracy across all runners
-          </Link>
-        </p>
-      </div>
+      )}
     </div>
   )
 }

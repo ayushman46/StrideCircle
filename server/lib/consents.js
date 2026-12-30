@@ -1,5 +1,5 @@
 // The wording version a runner agreed to. Change it whenever the consent text on the site changes.
-export const CONSENT_VERSION = '2026-12-30'
+export const CONSENT_VERSION = '2026-12-31'
 
 /** Consents are append-only. The last record of each kind is the one that counts. */
 export const currentConsents = (records) => {

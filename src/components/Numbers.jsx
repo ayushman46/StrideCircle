@@ -1,4 +1,4 @@
-const Numbers = ({ numbers, label = 'Show the numbers' }) => {
+const Numbers = ({ numbers, label = 'Show the numbers', children }) => {
   if (!numbers?.length) return null
   return (
     <details className="drawer">
@@ -11,6 +11,7 @@ const Numbers = ({ numbers, label = 'Show the numbers' }) => {
           </div>
         ))}
       </dl>
+      {children}
     </details>
   )
 }

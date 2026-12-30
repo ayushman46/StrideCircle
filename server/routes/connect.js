@@ -1,7 +1,7 @@
 import { json, redirect } from '../lib/http.js'
 import { CONSENT_VERSION } from '../lib/consents.js'
 import { providerClientStore, randomToken, safeEqual, seal, sealTokens, unseal } from '../lib/crypto.js'
-import { clientIp } from '../lib/guards.js'
+import { cameFrom, clientIp } from '../lib/guards.js'
 import { clearOauthCookie, oauthCookie, OAUTH_COOKIE, sessionCookie } from '../lib/session.js'
 import { syncUser } from '../lib/sync.js'
 import { isoMinusDays, withTimeout } from '../lib/time.js'
@@ -27,15 +27,20 @@ const linkingUser = (user) => (user && !user.isDemo ? user : null)
 
 /** Opened as a page, not by a script, so every refusal goes back to the connect page with a reason. */
 const start = async ({ ctx, req, params, query, user }) => {
-  // Another site must not be able to send someone here with the consent boxes already ticked.
-  const from = req.headers['sec-fetch-site']
-  if (from === 'cross-site' || from === 'same-site') return redirect('/connect?error=state')
-  // The same link opened from an email or a chat app comes from nowhere: show the boxes instead.
-  if (from === 'none') return redirect('/connect')
   const provider = ctx.getProvider(params.provider)
   if (!provider) return redirect('/connect?error=not_ready')
+  // Another site must not be able to send someone here with the consent boxes already ticked.
+  const from = cameFrom(req, ctx.config.baseUrl)
+  if (from === 'other') return redirect('/connect?error=state')
+  // The same link opened from an email or a chat app comes from nowhere: show the boxes instead.
+  if (from !== 'ours') return redirect('/connect')
   if (query.get('adult') !== '1' || query.get('storage') !== '1') return redirect('/connect?error=consent')
-  if (!ctx.limiter.allow(`connect:${clientIp(req, ctx.env)}`, 30, 10 * 60 * 1000)) return redirect('/connect?error=too_many')
+  try {
+    if (!(await ctx.limiter.allow('connect', clientIp(req, ctx.env)))) return redirect('/connect?error=too_many')
+  } catch (error) {
+    ctx.logError('limit connect', error)
+    return redirect('/connect?error=temporary')
+  }
   if (ctx.listProviders(ctx.env).find((item) => item.id === params.provider)?.status !== 'ready') {
     return redirect('/connect?error=not_ready')
   }
@@ -73,7 +78,7 @@ const start = async ({ ctx, req, params, query, user }) => {
 }
 
 /** Opens the pending link and checks it belongs to this callback. Each one works once. */
-const takePending = ({ ctx, params, query, cookies, user }) => {
+const takePending = async ({ ctx, params, query, cookies, user }) => {
   const pending = unseal(cookies[OAUTH_COOKIE], ctx.config.encryptionKey, STATE_PURPOSE)
   const state = query.get('state')
   const valid =
@@ -82,8 +87,8 @@ const takePending = ({ ctx, params, query, cookies, user }) => {
     pending.exp > ctx.nowMs() &&
     safeEqual(state, pending.state) &&
     pending.userId === (linkingUser(user)?.id ?? null)
-  // The cookie is cleared after use. This also refuses a copy of it, within this server process.
-  return valid && ctx.limiter.allow(`state:${state}`, 1, STATE_MS) ? pending : null
+  // The cookie is cleared after use. This also refuses a copy of it, on any server instance.
+  return valid && (await ctx.limiter.allow('state', state)) ? pending : null
 }
 
 /**
@@ -123,7 +128,7 @@ const linkAccount = async (ctx, providerId, currentUser, linked, consentAt) => {
 /** Prepares the first sync: the runner's time zone, and a fresh look at runs that came without full detail. */
 const prepareSync = async (ctx, providerId, { user, connection }, utcOffsetMin) => {
   if (utcOffsetMin !== null && user.profile?.utcOffsetMin !== utcOffsetMin) {
-    await ctx.store.updateUser(user.id, { profile: { ...user.profile, utcOffsetMin } })
+    await ctx.store.mergeProfile(user.id, { utcOffsetMin })
   }
   if (!connection.syncedTo) return
   // The runner may allow more this time than before, such as location, which gives real splits.
@@ -140,7 +145,13 @@ const callback = async (request) => {
   const fail = (code) => redirect(`/connect?error=${code}`, { 'Set-Cookie': clear })
   if (!provider) return fail('not_ready')
 
-  const pending = takePending(request)
+  let pending
+  try {
+    pending = await takePending(request)
+  } catch (error) {
+    ctx.logError('limit state', error)
+    return fail('temporary')
+  }
   if (!pending) return fail('state')
   if (query.get('error')) return fail('denied')
   const code = query.get('code')

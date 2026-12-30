@@ -1,15 +1,20 @@
 import { useId, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import AiFacts from '../components/AiFacts.jsx'
 import Choices from '../components/Choices.jsx'
 import FormError from '../components/FormError.jsx'
 import InjuriesForm from '../components/InjuriesForm.jsx'
 import LongestForm from '../components/LongestForm.jsx'
+import HealthData from '../components/HealthData.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
+import Unconfirmed from '../components/Unconfirmed.jsx'
+import { renewals } from '../lib/account.js'
+import { waysIn } from '../lib/access.js'
 import { areaName, brandName, raceName, RACES } from '../lib/constants.js'
 import { formatAgo, formatClock, formatDay } from '../lib/format.js'
 import { useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
 import {
+  useAgree,
   useDeleteEverything,
   useLogOut,
   useMe,
@@ -23,10 +28,10 @@ const KEEP = [
   { value: 'delete', label: 'Delete its runs' },
 ]
 
-const Watch = ({ connection }) => {
+const Watch = ({ connection, onUnlinked }) => {
   const [runs, setRuns] = useState('keep')
   const now = useNow()
-  const unlink = useUnlink()
+  const unlink = useUnlink({ onDone: onUnlinked })
   const name = brandName(connection.provider)
 
   return (
@@ -59,7 +64,7 @@ const Watch = ({ connection }) => {
           <p>
             {runs === 'keep'
               ? `Your ${name} runs stay here. We also keep a record of the watch account they came from, so you can sign back in later by linking it again.`
-              : `Every ${name} run stored here is deleted. This cannot be undone. The runs stay in the ${name} app. We keep a record of the watch account only if it is your last way to sign back in.`}
+              : `Every ${name} run stored here is deleted, with the sleep it sent and the race ranges worked out from those runs. This cannot be undone. Your check-ins stay, and the runs stay in the ${name} app. We keep a record of the watch account only if it is your last way to sign back in.`}
           </p>
           <FormError error={unlink.error} />
           <button
@@ -189,16 +194,42 @@ const Answers = ({ profile }) => (
   </section>
 )
 
-const AiChoice = ({ on }) => {
+const StorageRenewal = () => {
+  const agree = useAgree()
+  return (
+    <section className="section">
+      <h2>We changed what you agree to</h2>
+      <p>
+        Stride Circle stores your runs, heart rate, sleep and what you say about pain and injuries. This is health data. It
+        is used only to work out your answers. We fetch no new runs until you agree.
+      </p>
+      <HealthData />
+      <FormError error={agree.error} />
+      <button type="button" className="button" disabled={agree.isPending} onClick={() => agree.mutate()}>
+        I agree
+      </button>
+    </section>
+  )
+}
+
+const AiChoice = ({ on, changed }) => {
   const save = useSaveAiChoice()
   return (
     <section className="section">
       <h2>AI wording is {on ? 'on' : 'off'}</h2>
+      {changed && <p>You had it on. This text has changed since, so please choose again.</p>}
       <AiFacts />
       <FormError error={save.error} />
-      <button type="button" className="button plain" disabled={save.isPending} onClick={() => save.mutate(!on)}>
-        {on ? 'Turn off AI wording' : 'Turn on AI wording'}
-      </button>
+      <div className="actions">
+        <button type="button" className="button plain" disabled={save.isPending} onClick={() => save.mutate(!on)}>
+          {on ? 'Turn off AI wording' : 'Turn on AI wording'}
+        </button>
+        {changed && (
+          <button type="button" className="link-button" disabled={save.isPending} onClick={() => save.mutate(false)}>
+            Leave it off
+          </button>
+        )}
+      </div>
     </section>
   )
 }
@@ -207,6 +238,7 @@ const DeleteEverything = () => {
   const id = useId()
   const [typed, setTyped] = useState('')
   const remove = useDeleteEverything()
+  const open = useLocation().hash === '#delete'
   const armed = typed.trim() === 'DELETE'
 
   const submit = (event) => {
@@ -216,7 +248,7 @@ const DeleteEverything = () => {
   }
 
   return (
-    <details className="drawer">
+    <details className="drawer" id="delete" open={open}>
       <summary>Delete everything</summary>
       <form className="stack" onSubmit={submit}>
         <p>
@@ -252,6 +284,8 @@ const Settings = () => {
   const profile = me.user?.profile ?? {}
   const linked = me.connections.length
   const watches = useFocusOnChange(linked)
+  const [unconfirmed, setUnconfirmed] = useState([])
+  const asked = renewals(me)
   const leaving = me.user?.isDemo
     ? 'This closes the sample runner on this device. You cannot come back to it, but you can open a new one.'
     : linked
@@ -261,25 +295,35 @@ const Settings = () => {
   return (
     <div className="page">
       <h1>Settings</h1>
+      {asked.includes('storage') && <StorageRenewal />}
       <section className="section">
         <h2 ref={watches} tabIndex={-1}>
           Linked watches
         </h2>
+        <div role="status">
+          <Unconfirmed brands={unconfirmed} />
+        </div>
         {linked > 0 ? (
           <ul className="rows">
             {me.connections.map((connection) => (
-              <Watch key={connection.id} connection={connection} />
+              <Watch
+                key={connection.id}
+                connection={connection}
+                onUnlinked={(result) => setUnconfirmed(result.unconfirmed ?? [])}
+              />
             ))}
           </ul>
         ) : (
           <p>{me.user?.isDemo ? 'This is a sample runner, so no watch is linked.' : 'No watch is linked.'}</p>
         )}
-        <Link className="button plain" to="/connect">
-          {linked ? 'Link another watch' : 'Link your watch'}
-        </Link>
+        {waysIn(me).linkingOpen && (
+          <Link className="button plain" to="/connect">
+            {linked ? 'Link another watch' : 'Link your watch'}
+          </Link>
+        )}
       </section>
       <Answers profile={profile} />
-      <AiChoice on={Boolean(me.consents?.ai)} />
+      <AiChoice on={Boolean(me.consents?.ai)} changed={asked.includes('ai')} />
       <section className="section">
         <h2>Your data</h2>
         <p>The download is one file with everything we hold about you.</p>

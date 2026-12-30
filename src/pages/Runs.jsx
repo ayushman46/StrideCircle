@@ -6,6 +6,7 @@ import { raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDayShort } from '../lib/format.js'
 import { useNow, useTitle } from '../lib/hooks.js'
 import { useRuns } from '../lib/queries.js'
+import { sourcesOf } from '../lib/sources.js'
 
 const PAGE = 50
 const MOST = 500
@@ -19,6 +20,7 @@ const about = (run) =>
     run.isRace && `${raceName(run.raceDistanceM ?? run.distanceM)} race`,
     run.pausedSec >= 10 && `stopped for ${formatDuration(run.pausedSec)}`,
     run.name,
+    sourcesOf(run).brand && `data by ${sourcesOf(run).brand}`,
   ]
     .filter(Boolean)
     .join(', ')

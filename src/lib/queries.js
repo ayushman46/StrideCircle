@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { afterDelete } from './account.js'
 import { query, request } from './api.js'
 import { offsetToSend, utcOffsetMin } from './dates.js'
 import { keys } from './keys.js'
@@ -97,12 +98,19 @@ export const useRemoveCheckIn = () =>
 export const useMarkRace = (id) =>
   useWrite((patch) => request(`/runs/${encodeURIComponent(id)}`, { method: 'PUT', body: patch }), { apply: applyRun })
 
-export const useUnlink = () =>
+// `onDone` belongs to the page, because the row that asked is gone by the time the answer is in.
+export const useUnlink = ({ onDone } = {}) =>
   useWrite(
     ({ id, runs }) =>
       request(`/connections/${encodeURIComponent(id)}${query({ runs })}`, { method: 'DELETE' }),
     // Deleted runs must not flash up again from memory, so drop them instead of marking them old.
-    { me: true, apply: (client) => client.removeQueries({ queryKey: keys.runner }) },
+    {
+      me: true,
+      apply: (client, result) => {
+        client.removeQueries({ queryKey: keys.runner })
+        onDone?.(result)
+      },
+    },
   )
 
 export const useWording = (id) =>
@@ -110,15 +118,43 @@ export const useWording = (id) =>
     mutationFn: () => request(`/runs/${encodeURIComponent(id)}/wording`, { method: 'POST' }),
   })
 
-export function useSaveAiChoice() {
+function useConsent(toBody) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (ai) => request('/consents', { method: 'PUT', body: { ai } }),
-    onSuccess: async ({ consents }) => {
+    mutationFn: (choice) => request('/consents', { method: 'PUT', body: toBody(choice) }),
+    onSuccess: async ({ consents, needsConsent = [] }) => {
       // An account request that left before this choice must not bring the old one back.
       await client.cancelQueries({ queryKey: keys.me })
-      client.setQueryData(keys.me, (me) => (me?.user ? { ...me, consents } : me))
+      client.setQueryData(keys.me, (me) => (me?.user ? { ...me, consents, needsConsent } : me))
     },
+  })
+}
+
+export const useSaveAiChoice = () => useConsent((ai) => ({ ai }))
+
+/** Agrees to the storage text again, after it changed. */
+export const useAgree = () => useConsent(() => ({ storage: true }))
+
+export function useReadNotice({ onRead }) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id) => request(`/notices/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+    onSuccess: async (_result, id) => {
+      await client.cancelQueries({ queryKey: keys.me })
+      onRead()
+      client.setQueryData(keys.me, (me) =>
+        me?.notices ? { ...me, notices: me.notices.filter((notice) => notice.id !== id) } : me,
+      )
+    },
+  })
+}
+
+/** The code goes in the body, never in an address. The answer is a cookie, and the account then says `invited`. */
+export function useSendInvite() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (code) => request('/invite', { method: 'POST', body: { code } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.me }),
   })
 }
 
@@ -142,17 +178,17 @@ function useLeave(mutationFn, to) {
   const client = useQueryClient()
   return useMutation({
     mutationFn,
-    onSuccess: () => {
+    onSuccess: (result) => {
       forgetRunner(client)
       // The Back button can bring this page back exactly as it was left. Load it again if that happens.
       window.addEventListener('pageshow', (event) => event.persisted && window.location.reload())
-      window.location.replace(to)
+      window.location.replace(to(result))
       return new Promise(() => {})
     },
   })
 }
 
-export const useLogOut = () => useLeave(() => request('/logout', { method: 'POST' }), '/')
+export const useLogOut = () => useLeave(() => request('/logout', { method: 'POST' }), () => '/')
 
 export const useDeleteEverything = () =>
-  useLeave(() => request('/me', { method: 'DELETE', body: { confirm: 'DELETE' } }), '/?deleted=1')
+  useLeave(() => request('/me', { method: 'DELETE', body: { confirm: 'DELETE' } }), afterDelete)

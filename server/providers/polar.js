@@ -19,6 +19,7 @@ const SPORTS = {
   TRIATHLON_RUNNING: 'run',
   TRAIL_RUNNING: 'trail',
   CROSS_COUNTRY_RUNNING: 'trail',
+  OBSTACLE_COURSE_RACING: 'run', // Polar's own FIT files call it running, sub-sport obstacle
   OFFROADDUATHLON_RUNNING: 'trail',
   OFFROADTRIATHLON_RUNNING: 'trail',
   TREADMILL_RUNNING: 'treadmill',
@@ -32,9 +33,10 @@ export function polarSport(exercise) {
 }
 
 export function isoDurationSec(text) {
-  const match = /^PT(?:([\d.]+)H)?(?:([\d.]+)M)?(?:([\d.]+)S)?$/.exec(text ?? '')
+  const match = /^P(?:(\d+)D)?(?:T(?:([\d.]+)H)?(?:([\d.]+)M)?(?:([\d.]+)S)?)?$/.exec(text ?? '')
   if (!match) return null
-  const seconds = Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0)
+  const [days, hours, minutes, rest] = match.slice(1).map((part) => Number(part ?? 0))
+  const seconds = days * 86_400 + hours * 3600 + minutes * 60 + rest
   return seconds > 0 ? seconds : null
 }
 
@@ -102,13 +104,13 @@ export function createPolar({ http, env, now }) {
   async function readFile(exercise, tokens) {
     const id = encodeURIComponent(exercise.id)
     const kinds = [
-      ['fit', (bytes) => parseFit(gunzipIfNeeded(bytes))],
-      ['tcx', (bytes) => parseTcx(gunzipIfNeeded(bytes).toString('utf8'))],
+      ['fit', '*/*', (bytes) => parseFit(gunzipIfNeeded(bytes))],
+      ['tcx', 'application/vnd.garmin.tcx+xml', (bytes) => parseTcx(gunzipIfNeeded(bytes).toString('utf8'))],
     ]
     let later = false
-    for (const [kind, parse] of kinds) {
+    for (const [kind, accept, parse] of kinds) {
       try {
-        const result = await read(`/exercises/${id}/${kind}`, tokens, { maxBytes: MAX_FILE_BYTES, headers: { Accept: '*/*' } })
+        const result = await read(`/exercises/${id}/${kind}`, tokens, { maxBytes: MAX_FILE_BYTES, headers: { Accept: accept } })
         if (result.status === 401 || result.status === 429) throw failFor(result, BRAND)
         if (result.status >= 500) later = true
         if (!isOk(result)) continue

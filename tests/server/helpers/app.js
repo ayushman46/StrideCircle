@@ -119,14 +119,14 @@ export const send = async (handler, method, url, { headers = {}, body, raw, pars
   }
 }
 
-/** A browser with its own cookies. Writes carry the site's Origin unless a test says otherwise. */
+/** A browser with its own cookies, on one of our pages. Writes carry the site's Origin unless a test says otherwise. */
 export const createBrowser = (app) => {
   const jar = new Map()
   const call = async (method, path, { headers = {}, ...options } = {}) => {
     const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ')
     const response = await send(app.handler, method, `/api${path}`, {
       ...options,
-      headers: { ...(cookie && { cookie }), ...(method !== 'GET' && { origin: BASE }), ...headers },
+      headers: { 'sec-fetch-site': 'same-origin', ...(cookie && { cookie }), ...(method !== 'GET' && { origin: BASE }), ...headers },
     })
     readCookies(jar, response.headers['set-cookie'])
     return response

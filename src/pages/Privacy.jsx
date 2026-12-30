@@ -10,30 +10,53 @@ const Privacy = () => {
       <DraftNote />
       <h1>Privacy</h1>
       <p className="lead">
-        We keep what is needed to answer three questions about your running, and throw the rest away. You can download
-        or delete all of it yourself.
+        We keep what is needed to answer three questions about your running, and throw the rest away. Some of it is
+        health data. You can download or delete all of it yourself.
       </p>
 
-      <h2>What we store</h2>
+      <h2>What we store, and why</h2>
       <ul>
         <li>
-          For each run: start time, sport, name, distance, clock time, watch time, stops, climbing, average and highest
-          heart rate, your fastest standard distances, and the time, stops and average heart rate for each kilometre.
+          <strong>Each run</strong>, to work out your answers: start time, sport, name, distance, clock time, watch time,
+          stops, climbing, average and highest heart rate, your fastest standard distances, and the time, stops and
+          average heart rate for each kilometre.
         </li>
         <li>
-          Where the run started, rounded to 0.1 degree, which is about 11 km. We use it to look up the weather, and we
-          store the temperature and humidity.
+          <strong>Where each run started</strong>, rounded to 0.1 degree, which is about 11 km, and the weather there.
+          Heat can explain a slower run.
         </li>
-        <li>How long you slept each night, if your watch brand sends it.</li>
-        <li>What you type in: pain, effort and notes in check-ins, your longest run, race times and past injuries.</li>
-        <li>The race ranges we gave you, so we can check them against your results.</li>
-        <li>What you agreed to and when, and one line for each day you open the site.</li>
         <li>
-          Your account number at the watch brand, your first name if the brand sends it, and how far your clock is from
-          UTC, so your runs land on the right day.
+          <strong>How long you slept each night</strong>, if your watch brand sends it. A short night can explain a slower
+          run.
         </li>
-        <li>The key your watch brand gives us to fetch runs, encrypted with AES-256-GCM.</li>
+        <li>
+          <strong>What you type in</strong>: pain, effort and notes in check-ins, past injuries, your longest run, race
+          times and race goal. Pain that comes back changes our advice. The rest fills gaps your watch leaves.
+        </li>
+        <li>
+          <strong>The race ranges we gave you</strong>, to check them against your results.
+        </li>
+        <li>
+          <strong>Your account number at the watch brand</strong>, and your first name if the brand sends it, to know it
+          is you when you come back. There are no passwords.
+        </li>
+        <li>
+          <strong>The key your watch brand gives us</strong> to fetch runs, encrypted with AES-256-GCM.
+        </li>
+        <li>
+          <strong>How far your clock is from UTC</strong>, so your runs land on the right day.
+        </li>
+        <li>
+          <strong>What you agreed to and when</strong>, to prove that you agreed.
+        </li>
+        <li>
+          <strong>One line for each day you open the site</strong>, to count how many people come back.
+        </li>
       </ul>
+      <p>
+        Heart rate, sleep, pain and past injuries are health data. We use your data only for the reasons above. We do not
+        sell it, show adverts or use it to train AI.
+      </p>
 
       <h2>What we throw away</h2>
       <ul>
@@ -44,30 +67,63 @@ const Privacy = () => {
 
       <h2>What you agree to</h2>
       <ul>
-        <li>Before you link a watch, you confirm you are 18 or over and agree to us storing your runs.</li>
+        <li>Before you link a watch, you confirm you are 18 or over and agree to us storing this data.</li>
         <li>AI wording is a separate choice. It is off until you turn it on, and you can turn it off again.</li>
+        <li>If this text changes in a way that matters, we ask you again before we fetch more runs.</li>
+        <li>You can take back your agreement at any time with Delete everything in Settings.</li>
       </ul>
+      <p>
+        You do not have to give us anything, but without runs, or a longest run you type in, there are no answers to give.
+        The answers are advice. Nothing is decided about you.
+      </p>
 
       <h2>AI</h2>
       <p>
-        Code works out every number. AI can only reword a finished explanation, and only if you turn it on. We then send
-        the finished explanation and its numbers to Groq. Those can include your average heart rate, how long you slept
-        and how hard you said the run felt. We do not send your name, account, location, notes, route or
-        the date you ran. AI wording is not available for Garmin runs yet, so an explanation that uses one
-        is not sent.
+        Code works out every number. AI can only reword a finished explanation, and only if you turn it on and ask for it.
+        We then send the finished explanation and its numbers to Groq. Those can include your average heart rate, how long
+        you slept and how hard you said the run felt. We do not send your name, account, location, notes, route or the
+        date you ran.
       </p>
-      <p>We do not use your runs to train AI models.</p>
+      <p>
+        Groq says it does not keep this by default, but may hold it for up to 30 days while it looks into a fault or
+        misuse. AI wording is not available for Garmin runs yet, so an explanation that uses one is not sent.
+      </p>
 
-      <h2>Who handles the data for us</h2>
+      <h2>Who else handles your data</h2>
       <ul>
-        <li>Supabase stores the database.</li>
-        <li>Vercel runs the website.</li>
-        <li>Groq rewords explanations, only if you turn AI wording on.</li>
         <li>
-          Open-Meteo gives us past weather. It receives the rounded position and a date, and nothing about who you are.
+          <strong>Supabase</strong> stores the database.
+        </li>
+        <li>
+          <strong>Vercel</strong> runs the website, and keeps short request logs that include your internet address.
+        </li>
+        <li>
+          <strong>Open-Meteo</strong> gives us past weather. It receives the rounded position and a range of dates, up to
+          92 days, and nothing about who you are. Its own logs can hold these for 90 days.
+        </li>
+        <li>
+          <strong>Groq</strong>, in the United States, rewords an explanation, only if you turn AI wording on.
         </li>
       </ul>
-      <p>Your watch brand sends us your runs under its own privacy policy. We do not sell your data or show adverts.</p>
+      <p>
+        These companies may handle data outside your country. Your watch brand sends us your runs under its own privacy
+        policy, and knows that you linked us.
+      </p>
+
+      <h2>How long we keep it</h2>
+      <ul>
+        <li>We keep your data until you delete it. New runs keep arriving for as long as a watch is linked.</li>
+        <li>
+          Unlinking a watch deletes its key. You choose whether its runs stay. If you delete them, the sleep it sent and
+          the race ranges worked out from its runs go too. Your check-ins and typed answers stay until you remove them.
+        </li>
+        <li>
+          If you keep the runs, or that watch is your last way to sign back in, we also keep your account number at that
+          brand. Delete everything removes that too.
+        </li>
+        <li>After you delete everything, a copy can stay in database backups for up to 7 days.</li>
+        <li>Sample runners are deleted by themselves within two days.</li>
+      </ul>
 
       <h2>Cookies</h2>
       <p>
@@ -75,22 +131,20 @@ const Privacy = () => {
         minutes and checks that the brand’s reply is meant for you. There are no tracking cookies.
       </p>
 
-      <h2>Download or delete</h2>
+      <h2>What you can do</h2>
       <ul>
-        <li>Download my data gives you one file with everything we hold about you. Watch keys are left out.</li>
+        <li>Download everything we hold about you, in one file. Watch keys are left out.</li>
+        <li>Change your answers and race details, and remove check-ins.</li>
+        <li>Turn AI wording off.</li>
+        <li>Unlink a watch, and keep or delete its runs.</li>
         <li>
-          Delete everything cuts the link to your watch brands, then deletes your runs, check-ins, answers and past race
-          ranges.
-        </li>
-        <li>
-          You can also unlink one watch and choose to keep or delete its runs. If you keep them, or if that
-          watch is your last way to sign back in, we also keep a record of the watch account. Delete everything removes
-          that too.
+          Delete everything. This cuts the link to your watch brands, then deletes your runs, sleep, check-ins, answers and
+          past race ranges.
         </li>
       </ul>
       <p>
-        All three are in <Link to="/settings">Settings</Link>. We keep your data until you delete it. Sample
-        runners are deleted by themselves within two days.
+        All of these are in <Link to="/settings">Settings</Link>, except check-ins, which are on the{' '}
+        <Link to="/check-in">Check in page</Link>.
       </p>
 
       <h2>Our own logs</h2>
@@ -102,9 +156,19 @@ const Privacy = () => {
         inside our range. It appears only once there are 20 races.
       </p>
 
+      <h2>If something goes wrong</h2>
+      <p>
+        If your data may have been exposed, we will tell you what happened and what to do. The message stays at the top of
+        every page when you are signed in, until you say that you have read it.
+      </p>
+
+      <h2>Children</h2>
+      <p>Stride Circle is for people aged 18 or over.</p>
+
       <h2>Contact</h2>
       <p>
-        Questions or complaints about your data: <Contact />.
+        Questions or complaints about your data: <Contact />. You can also complain to the data protection authority where
+        you live.
       </p>
     </div>
   )

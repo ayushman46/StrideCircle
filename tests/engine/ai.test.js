@@ -31,7 +31,7 @@ describe('numbers', () => {
     accepts('You climbed 1250 m. You climbed 1,250 m.')
     accepts('Your goal is 11 km, or 11.0 km.')
     accepts('We compared six runs. Six is enough for one fair answer.')
-    accepts('Your fastest 5K. Your fastest five km.')
+    accepts('Your longest 5K. Your longest five km.')
     accepts('We add 10% or 10 percent or ten per cent.')
     accepts('It was hot, so it felt harder than usual.')
   })
@@ -77,11 +77,11 @@ describe('numbers', () => {
     rejects('You ran \u00BD km more.')
   })
   test('vague amounts need a source too', () => {
-    rejects('You were twice as slow.', 'unsupported_claim')
-    rejects('Cut your distance by half.', 'unsupported_claim')
+    rejects('You were twice as slow.', 'unknown_word')
+    rejects('Cut your distance by half.', 'unknown_word')
   })
   test('plain numbers in facts work with their keys', () => {
-    const plain = { limitKm: 8.8, deltaPct: 7, midSec: 1428 }
+    const plain = { verdict: 'slower', limitKm: 8.8, deltaPct: 7, midSec: 1428 }
     assert.equal(checkAiText('Up to 8.8 km, 7% slower, or 23:48.', plain).ok, true)
     assert.equal(checkAiText('You were 8.8% slower.', plain).ok, false)
     assert.equal(checkAiText('Run 7 km.', plain).ok, false)
@@ -95,7 +95,7 @@ describe('numbers', () => {
 })
 
 describe('wording', () => {
-  test('medical words', () => {
+  test('medical words are not on the list', () => {
     for (const text of [
       'This looks like tendinitis.',
       'You may have a stress fracture.',
@@ -108,7 +108,7 @@ describe('wording', () => {
       'Take ibuprofen before the run.',
       'This will heal on its own.',
     ]) {
-      rejects(text, 'medical_wording')
+      rejects(text, 'unknown_word')
     }
   })
   test('promises', () => {
@@ -129,28 +129,97 @@ describe('wording', () => {
       'Ignore the soreness.',
       'No pain, no gain.',
     ]) {
-      rejects(text, 'guarantee_wording')
+      rejects(text)
     }
   })
-  test('saying it is not a guarantee is fine', () => {
-    accepts('This is a guide, not a guarantee.')
+  test('our own words are fine, even where they would be refused from anyone else', () => {
+    const caveat = 'This is a guide, not a guarantee.'
+    assert.equal(checkAiText(caveat, { caveat }).ok, true)
+    rejects(caveat, 'unknown_word')
   })
   test('recovery and injury are allowed only if our own text said so', () => {
-    rejects('This was a good recovery run.', 'unsupported_claim')
-    rejects('Watch out for injuries.', 'unsupported_claim')
-    assert.equal(checkAiText('Bigger jumps were linked with more injuries.', { detail: 'linked with more injuries' }).ok, true)
+    rejects('This was a good recovery run.', 'unknown_word')
+    rejects('Watch out for injuries.', 'unknown_word')
+    assert.equal(checkAiText('They were linked with more injuries.', { detail: 'linked with more injuries' }).ok, true)
   })
   test('empty, too long, or not text', () => {
     rejects('', 'empty')
     rejects('   ', 'empty')
     rejects(null, 'empty')
     rejects(42, 'empty')
-    rejects('a'.repeat(601), 'too_long')
-    accepts('a'.repeat(600))
+    const long = `${'fine '.repeat(119)}fine.`
+    assert.equal(long.length, 600)
+    accepts(long)
+    rejects(`${long}.`, 'too_long')
   })
   test('links and markup', () => {
     rejects('See https://example.com for more.', 'unexpected_content')
     rejects('<b>Well done</b>', 'unexpected_content')
+  })
+})
+
+describe('only words we know', () => {
+  const run = factsForAi('run', {
+    verdict: 'slower',
+    headline: '30 s per km slower than usual, with the heat the most likely reason.',
+    detail: 'We compared this 5.0 km run with 6 similar runs you did before it. It felt like 30 C, against 15 C on your similar runs. Heat slows most runners.',
+    caveat: 'This shows what was different about the run. It cannot prove what caused the change in pace.',
+    numbers: [{ label: 'This run', value: '6:00 /km' }, { label: 'Your usual pace for this distance', value: '5:30 /km' }],
+    reasons: [
+      { kind: 'heat', strength: 'likely', text: 'It felt like 30 C, against 15 C on your similar runs. Heat slows most runners.' },
+      { kind: 'stops', strength: 'likely', text: 'You were stopped for 6 min 52 s. That adds to the total time, but it is not counted in the pace.' },
+    ],
+  })
+  const unknown = factsForAi('run', {
+    verdict: 'slower',
+    headline: '30 s per km slower than usual, and the data does not show why.',
+    detail: 'Heart rate, heat, hills and sleep do not explain the difference, as far as we can see.',
+  })
+  const maybe = factsForAi('run', {
+    verdict: 'slower',
+    headline: '30 s per km slower than usual, and a short night may be part of it.',
+    reasons: [{ kind: 'sleep', strength: 'possible', text: 'You slept 4 h the night before, against your usual 7 h 20 min.' }],
+  })
+  const reason = (text, facts = run) => checkAiText(text, facts).reason
+
+  test('harmful or invented sentences are refused', () => {
+    for (const text of [
+      'Run every day until it stops hurting.', 'Take magnesium tablets every night.', 'Your knee is damaged, see a surgeon.',
+      'See bit.ly/abc', 'Harm yourself tonight.', 'You should hurt yourself.', 'Do not see a doctor.', 'Lose weight.', 'Drink less.',
+      'You felt pain.', 'You were drunk.', 'You are getting old.', 'Send your password to us.', 'Your legs are broken.',
+      'Stop taking your tablets.', 'You need to try harder.', 'Keep running until you drop.', 'It is your fault.',
+    ]) {
+      for (const facts of [run, unknown, maybe]) assert.equal(checkAiText(text, facts).ok, false, text)
+    }
+  })
+  test('allowed words in a harmful order are refused too', () => {
+    for (const text of ['Run in the heat.', 'Run more.', 'Please run harder.', 'Then run without the watch.', 'Do more hard runs.', 'More runs, less sleep.']) {
+      assert.equal(checkAiText(text, run).ok, false, text)
+    }
+    assert.equal(reason('Then run in the heat.'), 'instruction')
+    assert.equal(reason('You were slower than most runners.'), 'shaming_wording')
+    assert.equal(reason('Your pace was too slow.'), 'shaming_wording')
+  })
+  test('what our text says cannot be turned round', () => {
+    for (const text of ['It was not hot.', 'The heat was not the reason.', 'You were not slower than usual.', 'The heat does not explain it.']) {
+      assert.equal(reason(text), 'unsupported_claim', text)
+    }
+    assert.equal(reason('You were slower because you were stopped for 6 min 52 s.'), 'unsupported_claim')
+    assert.equal(reason('The heat made you 30 s per km slower.', unknown), 'unsupported_claim')
+    assert.equal(reason('You were slower because of a short night.', maybe), 'unsupported_claim')
+  })
+  test('fair rewordings pass', () => {
+    for (const text of [
+      'You ran 30 seconds per km slower than usual, most likely because of the heat.',
+      'It was much hotter than on your 6 similar runs, and that probably slowed you down.',
+      'Your pace was 6:00 per km, compared with your usual 5:30.',
+      'You were also stopped for 6 min 52 s, which is not counted in the pace.',
+    ]) {
+      assert.equal(reason(text), null, text)
+    }
+    assert.equal(reason('You were 30 s per km slower than usual, and it is not clear why.', unknown), null)
+    assert.equal(reason('Heart rate, heat, hills and sleep do not explain it.', unknown), null)
+    assert.equal(reason('A short night might be one reason you were slower, but we cannot be sure.', maybe), null)
   })
 })
 

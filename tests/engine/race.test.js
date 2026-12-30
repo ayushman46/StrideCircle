@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { honestRecords, raceRange, scorePredictions } from '../../shared/engine/index.js'
-import { ago, effort, makeRun, NOW } from './helpers.js'
+import { ago, effort, makeRun, NOW, seeded } from './helpers.js'
 
 const race = (runs, distanceM, profile = {}) => raceRange({ runs, profile, distanceM, nowIso: NOW })
 const width = (a) => (a.highSec - a.lowSec) / a.midSec
@@ -35,10 +35,15 @@ describe('honestRecords', () => {
 describe('raceRange', () => {
   const recent5k = makeRun({ id: 'five', startAt: ago(3), distanceM: 6000, efforts: [effort(5000, 1500)] })
 
-  test('Riegel from the best effort', () => {
+  const raced5k = { ...recent5k, isRace: true, raceDistanceM: 5000, officialTimeSec: 1500 }
+
+  test('Riegel from a race', () => {
+    assert.equal(race([raced5k], 10000).midSec, Math.round(1500 * 2 ** 1.06))
+    assert.equal(race([raced5k], 10000).basis.kind, 'race')
+  })
+  test('the basis is the effort itself, as it was run', () => {
     const answer = race([recent5k], 10000)
     assert.equal(answer.status, 'ok')
-    assert.equal(answer.midSec, Math.round(1500 * 2 ** 1.06))
     assert.deepEqual(answer.basis, {
       kind: 'effort',
       distanceM: 5000,
@@ -55,16 +60,49 @@ describe('raceRange', () => {
     }
   })
 
-  test('the slow side is wider than the fast side', () => {
-    const answer = race([recent5k], 5000)
-    assert.ok(answer.highSec - answer.midSec > answer.midSec - answer.lowSec)
+  test('a race gives an even range, an everyday run leaves more room at the fast end', () => {
+    const fromRace = race([raced5k], 5000)
+    assert.ok(Math.abs(fromRace.highSec - 1500 - (1500 - fromRace.lowSec)) <= 1)
+    // Eight runs at one pace: the best 5 km is no quicker than any other day, so it was not a race effort.
+    const everyday = Array.from({ length: 8 }, (_, i) => makeRun({ startAt: ago(2 + i * 4), distanceM: 6000, pace: 305, efforts: [effort(5000, 1500)] }))
+    const answer = race(everyday, 5000)
+    assert.ok(answer.lowSec < 1500 * 0.85 && answer.highSec > 1500 && answer.midSec < 1500)
+    assert.equal(answer.confidence, 'low')
+    assert.match(answer.headline, /not seen you run hard/)
+    assert.match(answer.caveat, /race faster than they train/)
+  })
+  test('a run much quicker than usual, or with a much higher heart rate, counts as hard', () => {
+    const easy = (more) => Array.from({ length: 8 }, (_, i) => makeRun({ startAt: ago(5 + i * 4), distanceM: 6000, pace: 365, ...more }))
+    const quick = race([...easy(), recent5k], 5000)
+    assert.match(quick.headline, /honestly aim/)
+    assert.equal(quick.confidence, 'medium')
+    const slightly = makeRun({ startAt: ago(3), distanceM: 6000, avgHr: 172, efforts: [effort(5000, 1700)] })
+    assert.match(race([...easy({ avgHr: 150 }), slightly], 5000).headline, /honestly aim/)
+    assert.match(race([...easy({ avgHr: 170 }), slightly], 5000).headline, /not seen you run hard/)
+  })
+  test('a hot or hilly race leaves room for a cool, flat one', () => {
+    const hot = race([{ ...raced5k, weather: { apparentC: 30 } }], 5000)
+    const hilly = race([{ ...raced5k, elevationGainM: 180 }], 5000)
+    for (const answer of [hot, hilly]) assert.ok(answer.lowSec < race([raced5k], 5000).lowSec - 20)
+  })
+  test('a marathon from a short race, without long runs, is slower than the usual formula', () => {
+    const run = makeRun({ startAt: ago(5), distanceM: 10000, isRace: true, raceDistanceM: 10000, officialTimeSec: 3000 })
+    const formula = 3000 * 4.2195 ** 1.06
+    const long = makeRun({ startAt: ago(9), distanceM: 32000, pace: 380 })
+    assert.ok(race([run], 42195).midSec > formula * 1.07)
+    assert.ok(race([run, long], 42195).midSec < formula * 1.03)
+  })
+  test('a treadmill effort is trusted less', () => {
+    const indoors = race([{ ...recent5k, sport: 'treadmill' }], 5000)
+    assert.ok(width(indoors) > width(race([recent5k], 5000)))
+    assert.match(indoors.detail, /treadmill/)
   })
 
   test('widens with distance and with age, and narrows for a race', () => {
     const near = race([recent5k], 5000)
     const far = race([recent5k], 10000)
     const old = race([{ ...recent5k, startAt: ago(80) }], 5000)
-    const raced = race([{ ...recent5k, isRace: true, raceDistanceM: 5000, officialTimeSec: 1500 }], 5000)
+    const raced = race([raced5k], 5000)
     assert.ok(width(far) > width(near))
     assert.ok(width(old) > width(near))
     assert.ok(width(raced) < width(near))
@@ -73,7 +111,7 @@ describe('raceRange', () => {
   test('uses the exact range from the contract', () => {
     const run = makeRun({ startAt: ago(30), distanceM: 6000, isRace: true, raceDistanceM: 5000, officialTimeSec: 2000 })
     const answer = race([run], 5000)
-    assert.deepEqual([answer.lowSec, answer.midSec, answer.highSec], [1940, 2000, 2080])
+    assert.deepEqual([answer.lowSec, answer.midSec, answer.highSec], [1910, 2000, 2090])
   })
 
   test('the lowest prediction wins', () => {
@@ -152,6 +190,34 @@ describe('raceRange', () => {
     assert.equal(answer.midSec, 3000)
     const old = { declaredRace: { distanceM: 10000, timeSec: 3000, date: '2026-01-01' } }
     assert.equal(race([], 10000, old).status, 'needs_input')
+  })
+
+  test('about 8 in 10 made-up races land inside, for people who race, train or only jog', () => {
+    const random = seeded(77)
+    const spread = (size) => (random() + random() + random() - 1.5) * size // roughly a bell curve
+    const seen = { racer: [], mixed: [], jogger: [] }
+    for (let n = 0; n < 450; n++) {
+      const kind = ['racer', 'mixed', 'jogger'][n % 3]
+      const best5k = 1100 + random() * 1300
+      const jog = (best5k / 5) * (1.15 + random() * 0.15)
+      const power = 1.07 + spread(0.03)
+      const runs = Array.from({ length: 12 }, (_, i) => {
+        const distanceM = 5200 + random() * 7000
+        const pace = jog * (1 + spread(0.08))
+        return makeRun({ startAt: ago(2 + i * 6), distanceM, pace, efforts: [effort(5000, pace * 5 * (0.97 + random() * 0.02))] })
+      })
+      const hard = best5k * (1.01 + spread(0.05))
+      if (kind === 'racer') Object.assign(runs[4], { distanceM: 5000, isRace: true, raceDistanceM: 5000, officialTimeSec: hard, efforts: [] })
+      if (kind === 'mixed') Object.assign(runs[4], { timerSec: hard * 1.2, efforts: [effort(5000, hard)] })
+      const target = [5000, 10000, 21097.5][Math.floor(random() * 3)]
+      const actual = best5k * (target / 5000) ** power * (1.005 + spread(0.06))
+      const answer = race(runs, target)
+      seen[kind].push(actual >= answer.lowSec && actual <= answer.highSec)
+    }
+    for (const [kind, hits] of Object.entries(seen)) {
+      const share = hits.filter(Boolean).length / hits.length
+      assert.ok(share >= 0.75 && share <= 0.97, `${kind}: ${Math.round(share * 100)}% inside`)
+    }
   })
 
   test('bad distances ask for one', () => {

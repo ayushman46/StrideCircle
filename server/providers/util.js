@@ -73,8 +73,12 @@ export function resolveUrl(location, base) {
   }
 }
 
-/** Hosts that must never be fetched from a link someone else supplied. */
+/**
+ * False for links that must never be fetched because someone else supplied them. This looks at the name only.
+ * Where the name leads is checked while connecting, see public-fetch.js.
+ */
 export function isPublicHttpsUrl(value) {
+  if (typeof value !== 'string' || value.length > 8192) return false
   let url
   try {
     url = new URL(value)
@@ -82,7 +86,7 @@ export function isPublicHttpsUrl(value) {
     return false
   }
   // URL() already turns forms like 2130706433 or 0x7f.1 into dotted numbers.
-  const host = url.hostname.toLowerCase().replace(/\.$/, '')
+  const host = url.hostname.toLowerCase().replace(/\.{1,253}$/, '')
   return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
     host.includes('.') && !host.startsWith('[') && !/^[\d.]+$/.test(host) &&
     !/(^|\.)(localhost|local|localdomain|internal|intranet|lan|home|corp|arpa|test|example|invalid)$/.test(host)

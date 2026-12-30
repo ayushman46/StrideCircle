@@ -1,7 +1,7 @@
 import { formatDay, formatKm } from './format.js'
 import { recentBreak, recentJumps } from './jumps.js'
 import { areaName, painPattern, recentPain } from './pain.js'
-import { raceRange } from './race.js'
+import { bestEffort } from './race.js'
 import { safeDistance } from './safe.js'
 import { credibleRuns, DAY_MS, floor1, latestOffset, list, localDay, median, positive, toMs } from './util.js'
 
@@ -29,18 +29,14 @@ function lookAt({ runs, profile, checkIns, nowIso }) {
   }
 }
 
-/** Has the runner gone nearly as well as their best in the last 6 weeks? If so, the race estimate is fresh enough. */
-function hasRecentTest({ race, usable, profile, nowMs, nowIso }) {
-  if (race.status !== 'ok') return false
+/** The best effort that says something about `target`, and whether the last 6 weeks hold one nearly as good. */
+function testState({ usable, profile, nowMs, target }) {
+  const { best, candidates } = bestEffort({ usable, profile, nowMs, target })
   const sinceMs = nowMs - 42 * DAY_MS
-  const declaredMs = toMs(profile?.declaredRace?.date)
-  const recent = raceRange({
-    runs: usable.filter((r) => r.startMs >= sinceMs).map((r) => r.run),
-    profile: declaredMs !== null && declaredMs >= sinceMs ? { declaredRace: profile.declaredRace } : null,
-    distanceM: race.distanceM,
-    nowIso,
-  })
-  return recent.status === 'ok' && recent.midSec <= race.midSec * 1.05
+  return {
+    hasAny: best !== null,
+    isFresh: candidates.some((e) => e.ms >= sinceMs && e.predicted <= best.predicted * 1.05),
+  }
 }
 
 /** The one thing worth doing this week. */
@@ -132,14 +128,14 @@ export function weeklyAction({ runs, profile, checkIns, nowIso } = {}) {
   // Judge the estimate at a distance the test can speak for: a strong 5 km says nothing about a marathon.
   const testM = safe.limitKm >= 6 ? 5000 : 1609.34
   const targetM = Math.min(positive(profile?.goalDistanceM) ?? 5000, testM * 4.5)
-  const race = raceRange({ runs, profile, distanceM: targetM, nowIso })
-  if (!painTwoWeeks.max && safe.limitKm >= 2.5 && usable.length && !hasRecentTest({ race, usable, profile, nowMs, nowIso })) {
-    const test = testM === 5000 ? '5 km' : '1 mile'
+  const test = testState({ usable, profile, nowMs, target: targetM })
+  if (!painTwoWeeks.max && safe.limitKm >= 2.5 && usable.length && !test.isFresh) {
+    const distance = testM === 5000 ? '5 km' : '1 mile'
     return {
       kind: 'test_effort',
-      headline: `Run one strong ${test} without stopping this week.`,
+      headline: `Run one strong ${distance} without stopping this week.`,
       detail: `${
-        race.status === 'ok' ? 'Your race estimate rests on an effort from more than 6 weeks ago.' : 'We have no recent effort to base a race estimate on.'
+        test.hasAny ? 'Your race estimate rests on an effort from more than 6 weeks ago.' : 'We have no recent effort to base a race estimate on.'
       } Pick a day you feel fresh, warm up first, and hold a pace you can keep to the end.`,
     }
   }

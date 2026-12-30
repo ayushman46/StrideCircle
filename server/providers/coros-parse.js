@@ -1,10 +1,15 @@
+import { MAX_FILE_BYTES } from '../import/index.js'
 import { parseWithBigIds } from './mcp.js'
 import { toNumber } from './util.js'
 
 // COROS says its tool replies are written for AI apps and can change at any time. These readers
 // accept JSON, "key: value" text and Markdown tables, and take only what we need from them.
+//
+// Every pattern here must stay linear in the length of the text, because a reply can be long and Node does
+// nothing else while a pattern runs. So: after ^ with the m flag only [ \t], never \s, and bounded counts.
 
 const key = (name) => name.toLowerCase().replace(/[^a-z]/g, '')
+const MAX_FENCED = 50
 const LABEL_KEYS = new Set(['labelid', 'activityid'])
 const TYPE_KEYS = new Set(['sporttype', 'sporttypecode', 'sportcode'])
 const NAME_KEYS = new Set(['sport', 'sportname', 'sporttypename'])
@@ -17,6 +22,7 @@ export function replyText(result) {
 }
 
 function tryJson(text) {
+  if (!/^\s*[{[]/.test(text)) return null // not an object or list, and a failed JSON.parse is slow
   try {
     const value = parseWithBigIds(text)
     return value && typeof value === 'object' ? value : null
@@ -37,8 +43,10 @@ export function replyJson(result) {
       found.push(whole)
       continue
     }
-    for (const match of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) {
-      const value = tryJson(match[1])
+    // The odd parts sit between two fences. The last part has no closing fence.
+    const parts = text.split('```')
+    for (let i = 1; i < Math.min(parts.length - 1, MAX_FENCED * 2); i += 2) {
+      const value = tryJson(parts[i].replace(/^json/i, ''))
       if (value) found.push(value)
     }
   }
@@ -119,10 +127,11 @@ function fromText(text) {
   const lines = text.split(/\r?\n/)
   const table = fromTable(lines)
   if (table.length) return table
-  const count = (block) => (block.match(new RegExp(LABEL, 'gi')) ?? []).length
-  const splits = [/^(?=[#\s*]*\d+[.)]\s)/m, /\n\s*\n/, /\r?\n/]
+  const labels = new RegExp(LABEL, 'gi')
+  const count = (block) => (block.match(labels) ?? []).length
+  const splits = [/^(?=[#* \t]*\d{1,6}[.)]\s)/m, /\n[ \t\r]*\n/, /\r?\n/]
   for (const split of splits) {
-    const blocks = text.split(split)
+    const blocks = text.split(split).filter((block) => /\w/.test(block))
     if (blocks.some((block) => count(block) > 1)) continue
     const records = blocks.map(fromBlock).filter(Boolean)
     if (records.length) return records
@@ -149,8 +158,8 @@ export function readActivities(result) {
   }
   const text = replyText(result)
   if (!seen.size) fromText(text).forEach(add)
-  const claimed = Number(text.match(/\b(\d+)\s+(?:sport\s+)?(?:records?|activit(?:y|ies))\b/i)?.[1] ?? 0)
-  const looksListed = claimed > 0 || /^\s*\d+[.)]\s.*\d{4}-\d\d-\d\d/m.test(text) || LABEL.test(text)
+  const claimed = Number(text.match(/\b(\d{1,6})[ \t]{1,9}(?:sport[ \t]{1,9})?(?:records?|activit(?:y|ies))\b/i)?.[1] ?? 0)
+  const looksListed = claimed > 0 || /^[ \t]*\d{1,6}[.)]\s.*\d{4}-\d\d-\d\d/m.test(text) || LABEL.test(text)
   return { activities: [...seen.values()], unreadable: !seen.size && looksListed }
 }
 
@@ -161,6 +170,13 @@ export function nameSaysRun(name) {
   return /bik|cycl|\bride\b|swim|walk|hik|ski|snow|row|strength|gym|yoga|pilates|cardio|climb|boulder|surf|paddl|kayak|mountaineer|skat|jump|tennis|golf|sail/i.test(name)
     ? false
     : null
+}
+
+/** The link without the punctuation that ends the sentence around it. */
+function trimLink(link) {
+  let end = link.length
+  while (end > 0 && ').,;]'.includes(link[end - 1])) end -= 1
+  return link.slice(0, end)
 }
 
 /** Download links from a reply, best guess first. The caller still checks each address. */
@@ -175,27 +191,63 @@ export function readLinks(result) {
   }
   for (const part of result?.content ?? []) if (part?.type === 'resource_link' && part.uri) links.add(part.uri)
   for (const match of replyText(result).matchAll(/https:\/\/[^\s<>"'`|\\]+/gi)) {
-    links.add(match[0].replace(/[).,;\]]+$/, ''))
+    links.add(trimLink(match[0]))
   }
   return [...links].sort((a, b) => Number(/\.fit\b/i.test(b)) - Number(/\.fit\b/i.test(a)))
 }
 
-/** FIT bytes sent inside a reply as base64, or null. */
+const MAX_BASE64 = Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4
+
+/** The bytes when text is base64 of a FIT file or of a gzip file, or null. */
+function decodeFile(value) {
+  const base64 = value.trim().replace(/^data:[^,]*;base64,/i, '')
+  if (base64.length < 32 || base64.length > MAX_BASE64 || !/^[\w+/=-]+$/.test(base64)) return null
+  const head = Buffer.from(base64.slice(0, 24), 'base64')
+  const isFile = head.toString('latin1', 8, 12) === '.FIT' || (head[0] === 0x1f && head[1] === 0x8b)
+  return isFile ? Buffer.from(base64, 'base64') : null
+}
+
+/**
+ * FIT bytes sent inside a reply as base64, or null. COROS does not document how the file is wrapped, so a
+ * base64 string is also accepted as plain text or as any value in JSON, once its bytes show it is a file.
+ */
 export function readInlineFile(result) {
   for (const part of result?.content ?? []) {
     const blob = part?.resource?.blob ?? (part?.type === 'resource' ? part.blob : null)
     if (typeof blob === 'string' && blob.length > 16) return Buffer.from(blob, 'base64')
   }
-  return null
+  for (const part of result?.content ?? []) {
+    const file = typeof part?.text === 'string' ? decodeFile(part.text) : null
+    if (file) return file
+  }
+  let found = null
+  for (const json of replyJson(result)) {
+    walk(json, (object) => {
+      for (const value of Object.values(object)) found ??= typeof value === 'string' ? decodeFile(value) : null
+    })
+  }
+  return found
 }
 
 function minutesOf(text) {
-  const words = String(text)
-  const hours = words.match(/(\d+)\s*h(?:ours?|rs?)?\b|(\d+)\s*h(?=\d|\s*\d)/i)
-  const minutes = words.match(/(\d+)\s*m(?:in(?:ute)?s?)?\b/i)
-  if (hours || minutes) return Number(hours?.[1] ?? hours?.[2] ?? 0) * 60 + Number(minutes?.[1] ?? 0)
-  const clock = words.match(/^\s*(\d{1,2}):(\d\d)(?::\d\d)?\b/)
+  const words = String(text).slice(0, 200).trim()
+  const hours = words.match(/(\d{1,4})[ \t]{0,9}h(?:(?:ours?|rs?)?\b|(?=[ \t]{0,9}\d))/i)
+  const minutes = words.match(/(\d{1,4})[ \t]{0,9}m(?:in(?:ute)?s?)?\b/i)
+  if (hours || minutes) return Number(hours?.[1] ?? 0) * 60 + Number(minutes?.[1] ?? 0)
+  const clock = words.match(/^(\d{1,2}):(\d\d)(?::\d\d)?\b/)
   return clock ? Number(clock[1]) * 60 + Number(clock[2]) : null
+}
+
+/** The value after the first line that starts with one of these labels, on that line or on the next one. */
+function valueAfter(lines, label) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const at = lines[i].search(label)
+    const colon = at === -1 ? -1 : lines[i].indexOf(':', at)
+    if (colon === -1) continue
+    const value = [lines[i].slice(colon + 1), lines[i + 1] ?? ''].map((text) => text.replaceAll('*', '').trim()).find(Boolean)
+    if (value) return value
+  }
+  return null
 }
 
 /** Nights from querySleepOverview: [{ date, minutes }], date being the wake-up date. */
@@ -220,14 +272,14 @@ export function readSleep(result) {
     })
   }
   if (nights.size) return [...nights].map(([date, minutes]) => ({ date, minutes }))
-  const blocks = replyText(result).split(/^(?=[#*\s]*\d{4}-\d\d-\d\d\b)/m)
+  const blocks = replyText(result).split(/^(?=[#* \t]*\d{4}-\d\d-\d\d\b)/m)
   for (const block of blocks) {
-    const date = block.match(/^[#*\s]*(\d{4}-\d\d-\d\d)\b/)?.[1]
-    const line = (pattern) => block.match(pattern)?.[1]
-    const text = line(/main sleep(?! window)[^:\n]*:\s*\**\s*([^\n]+)/i) ??
-      line(/(?:daily|total) sleep[^:\n]*:\s*\**\s*([^\n]+)/i) ??
-      line(/\bsleep(?: duration| time)?\s*:\s*\**\s*([^\n]+)/i)
-    if (date && text) add(date, minutesOf(text))
+    const date = block.match(/^[#* \t]*(\d{4}-\d\d-\d\d)\b/)?.[1]
+    if (!date) continue
+    const lines = block.split('\n').map((line) => line.slice(0, 500))
+    const text = valueAfter(lines, /main sleep(?! window)/i) ?? valueAfter(lines, /(?:daily|total) sleep/i) ??
+      valueAfter(lines, /\bsleep(?: duration| time)?[ \t*]{0,9}:/i)
+    if (text) add(date, minutesOf(text))
   }
   return [...nights].map(([date, minutes]) => ({ date, minutes }))
 }

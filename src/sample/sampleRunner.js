@@ -3,7 +3,7 @@ export const SAMPLE_NOW = '2026-06-18T06:00:00.000Z'
 
 const DAY = 86_400_000
 
-function makeRun({ ago, km, pace, hr, feels = 15, climb = 6, stopped = 0, best5k = null }) {
+function makeRun({ ago, km, pace, hr, feels = 15, climb = 6, stopped = 0, race5k = null }) {
   const timerSec = Math.round(km * pace)
   const splits = Array.from({ length: Math.floor(km) }, (_, index) => ({
     km: index + 1,
@@ -28,21 +28,21 @@ function makeRun({ ago, km, pace, hr, feels = 15, climb = 6, stopped = 0, best5k
     maxHr: hr + 17,
     startLat: null,
     startLon: null,
-    efforts: best5k ? [{ distanceM: 5000, nonstopSec: best5k, watchSec: best5k, watchPausedSec: 0 }] : [],
+    efforts: race5k ? [{ distanceM: 5000, nonstopSec: race5k, watchSec: race5k, watchPausedSec: 0 }] : [],
     splits,
     detail: 'samples',
     weather: { tempC: feels - 1, apparentC: feels, dewPointC: 10, humidity: 60 },
     sleepMin: null,
-    isRace: false,
-    raceDistanceM: null,
-    officialTimeSec: null,
+    isRace: Boolean(race5k),
+    raceDistanceM: race5k ? 5000 : null,
+    officialTimeSec: race5k,
   }
 }
 
 export const sampleRuns = [
   makeRun({ ago: 1, km: 8.1, pace: 378, hr: 152, feels: 29, stopped: 96 }),
   makeRun({ ago: 4, km: 10.4, pace: 362, hr: 149, feels: 17 }),
-  makeRun({ ago: 7, km: 6, pace: 338, hr: 163, feels: 14, best5k: 1652 }),
+  makeRun({ ago: 7, km: 5, pace: 330, hr: 170, feels: 14, race5k: 1652 }),
   makeRun({ ago: 9, km: 8, pace: 356, hr: 150, feels: 16 }),
   makeRun({ ago: 13, km: 7.6, pace: 353, hr: 151, feels: 15 }),
   makeRun({ ago: 17, km: 9.2, pace: 360, hr: 149, feels: 14 }),

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, LIMITS } from '../../server/app.js'
 import { REFRESH_MS } from '../../server/lib/sync.js'
 import { createMemoryStore } from '../../server/store/memory.js'
+import { createSupabaseStore } from '../../server/store/supabase.js'
 import { signSession, verifySession, SESSION_COOKIE } from '../../server/lib/session.js'
 import { seal, unseal } from '../../server/lib/crypto.js'
 import { BASE, createBrowser, createTestApp, send, signedIn } from './helpers/app.js'
+import { createFakeSupabase } from './helpers/fake-supabase.js'
 
 const SECRET = 'x'.repeat(48)
 const KEY = Buffer.alloc(32, 7)
@@ -26,7 +28,9 @@ describe('routing', () => {
 
   it('keeps the query and path parameters after a rewrite', async () => {
     const app = createTestApp()
-    const response = await send(app.handler, 'GET', '/api/index?__path=connect/coros/start&adult=1&storage=1')
+    const response = await send(app.handler, 'GET', '/api/index?__path=connect/coros/start&adult=1&storage=1', {
+      headers: { 'sec-fetch-site': 'same-origin' },
+    })
     assert.equal(response.status, 302)
     assert.match(response.location, /^https:\/\/brand\.example\//)
   })
@@ -155,7 +159,7 @@ describe('same-origin check', () => {
     assert.equal(await status({ origin: 'https://evil.example' }), 403)
     assert.equal(await status({ origin: 'null' }), 403)
     assert.equal(await status({ origin: 'http://localhost:5173.evil.example' }), 403)
-    assert.equal(await status({ origin: undefined }), 403)
+    assert.equal(await status({ origin: undefined, 'sec-fetch-site': undefined }), 403)
     assert.equal(await status({ origin: undefined, 'sec-fetch-site': 'same-site' }), 403)
     assert.equal(await status({ origin: undefined, 'sec-fetch-site': 'same-origin' }), 200)
     assert.equal(await status({ origin: BASE }), 200)
@@ -223,6 +227,57 @@ describe('sessions', () => {
     assert.ok(secure.headers['strict-transport-security'])
   })
 
+  it('logs out every device and every copied cookie, and lets the runner back in', async () => {
+    for (const store of [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]) {
+      const app = createTestApp({ store })
+      const phone = await signedIn(app)
+      const { user } = await phone.me()
+      app.clock.now = '2026-12-30T10:05:00.000Z'
+      const laptop = await signedIn(app)
+      const thief = createBrowser(app)
+      for (const [name, value] of phone.jar) thief.jar.set(name, value)
+      assert.equal((await laptop.me()).user.id, user.id)
+      app.clock.now = '2027-01-02T10:00:00.000Z'
+      await thief.get('/me') // renewed by a visit, and still no better than the session it began with
+      app.clock.now = '2027-01-02T11:00:00.000Z'
+      assert.deepEqual((await laptop.post('/logout')).json, { ok: true, everywhere: true })
+      for (const browser of [phone, laptop, thief]) assert.equal((await browser.get('/runs')).status, 401)
+      assert.equal((await thief.me()).user, null)
+      app.clock.now = '2027-01-02T11:01:00.000Z'
+      await phone.link()
+      assert.equal((await phone.me()).user.id, user.id)
+      assert.equal((await thief.get('/runs')).status, 401)
+    }
+  })
+
+  it('still clears this browser when the log-out cannot be stored, and says so', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    app.store.endSessions = async () => {
+      throw new Error('database away')
+    }
+    assert.deepEqual((await browser.post('/logout')).json, { ok: true, everywhere: false })
+    assert.equal(browser.jar.size, 0)
+    assert.deepEqual(app.logs.map((entry) => entry.where), ['logout'])
+  })
+
+  it('ends 180 days after signing in, however often it is used', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const start = Date.parse(app.clock.now)
+    for (let day = 20; day < 180; day += 20) {
+      app.clock.now = new Date(start + day * 86_400_000).toISOString()
+      const response = await browser.get('/me')
+      assert.ok(response.json.user, `day ${day}`)
+      const left = Number(response.headers['set-cookie'].match(/Max-Age=(\d+)/)[1]) / 86_400
+      assert.equal(left, Math.min(30, 180 - day))
+    }
+    app.clock.now = new Date(start + 179.9 * 86_400_000).toISOString()
+    assert.ok((await browser.me()).user)
+    app.clock.now = new Date(start + 180 * 86_400_000).toISOString()
+    assert.equal((await browser.me()).user, null)
+  })
+
   it('logs out, and survives a nonsense cookie', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)
@@ -287,6 +342,32 @@ describe('starting up', () => {
     assert.throws(() => start({ APP_BASE_URL: 'nonsense' }), /APP_BASE_URL/)
   })
 
+  it('names everything that is wrong at once, and never repeats a value', () => {
+    const env = {
+      NODE_ENV: 'production', STORE: 'supabase', SUPABASE_URL: 'private-address', SUPABASE_SERVICE_ROLE_KEY: 'private-role',
+      SESSION_SECRET: 'private-short', TOKEN_ENCRYPTION_KEY: 'private-key', APP_BASE_URL: 'private-site',
+    }
+    assert.throws(() => createApp({ env }), ({ message }) => {
+      for (const name of ['SUPABASE_URL', 'SESSION_SECRET', 'TOKEN_ENCRYPTION_KEY', 'APP_BASE_URL']) assert.match(message, new RegExp(name))
+      assert.doesNotMatch(message, /private|\n/)
+      return true
+    })
+    assert.throws(() => createApp({ env: { STORE: 'private-name' } }), ({ message }) => /STORE must be/.test(message) && !/private/.test(message))
+  })
+
+  it('says so once when the nightly job has no secret in production', () => {
+    const lines = []
+    const logger = { error: (entry) => lines.push(entry) }
+    const production = { ...good, NODE_ENV: 'production' }
+    start(production, { store: createMemoryStore(), logger })
+    assert.deepEqual(lines.map((entry) => entry.where), ['settings'])
+    assert.match(lines[0].name, /CRON_SECRET/)
+    start({ ...production, CRON_SECRET: 'private' }, { store: createMemoryStore(), logger })
+    start({ ...production, STORE: 'sample' }, { logger })
+    start({}, { store: createMemoryStore(), logger })
+    assert.equal(lines.length, 1)
+  })
+
   it('refuses the memory store in production', () => {
     assert.throws(() => start({ VERCEL_ENV: 'production' }, {}), /STORE=supabase/)
   })
@@ -303,12 +384,48 @@ describe('starting up', () => {
     const code = `
       const { default: handler } = await import('./api/index.js')
       const res = { setHeader() {}, end(text) { console.log(this.statusCode, text) } }
-      await handler({ method: 'GET', url: '/api/me', headers: {} }, res)
+      for (let i = 0; i < 3; i += 1) await handler({ method: 'GET', url: '/api/me', headers: {} }, res)
     `
-    const bad = runFile(code, { NODE_ENV: 'production' })
-    assert.match(bad.stdout, /^500 .*not_set_up/)
-    assert.match(bad.stderr, /STORE=supabase/)
+    const bad = runFile(code, { NODE_ENV: 'production', TOKEN_ENCRYPTION_KEY: 'private' })
+    assert.match(bad.stdout, /^(500 .*not_set_up.*\n){3}$/)
+    assert.match(bad.stderr, /^Stride Circle cannot start: .*STORE=supabase.*SESSION_SECRET.*TOKEN_ENCRYPTION_KEY.*APP_BASE_URL.*\n$/)
+    assert.doesNotMatch(bad.stderr + bad.stdout, /private/)
     const ok = runFile(code, good)
     assert.match(ok.stdout, /^200 \{"user":null/)
+  })
+
+  it('starts on Node 20, which has no WebSocket, and in good time', () => {
+    const code = `
+      delete globalThis.WebSocket
+      Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '20.18.0' } })
+      const began = performance.now()
+      await import('./api/index.js')
+      const { createServiceClient } = await import('./server/store/supabase.js')
+      const client = createServiceClient({ SUPABASE_URL: 'http://localhost:1', SUPABASE_SERVICE_ROLE_KEY: 'x' })
+      console.log(client.realtime.socketAdapter.transport?.name, Math.round(performance.now() - began))
+    `
+    const { stdout, stderr } = runFile(code, good)
+    assert.equal(stderr, '')
+    const [transport, ms] = stdout.trim().split(' ')
+    assert.equal(transport, 'NoWebSocket')
+    assert.ok(Number(ms) < 3000, `${ms} ms`)
+  })
+
+  it('uses nothing that Node 20 lacks', () => {
+    const newer = [
+      /\b(Object|Map)\.groupBy\(/, /\bPromise\.(withResolvers|try)\(/, /\bArray\.fromAsync\(/, /\bRegExp\.escape\(/, /\bIterator\b/,
+      /\.(union|intersection|difference|symmetricDifference|isSubsetOf|isSupersetOf|isDisjointFrom)\(/, /\.(toBase64|toHex)\(/,
+      /\.(values|keys|entries)\(\)\.(map|filter|flatMap|reduce|toArray|some|every|find|take|drop)\(/, /\bawait using\b|\busing \w+ =/,
+      /\bimport\.meta\.(dirname|filename|main)\b/, /\bURL\.parse\(/, /\bnode:sqlite\b/, /\bmatchesGlob\b/, /\bError\.isError\(/,
+    ]
+    const root = fileURLToPath(new URL('../..', import.meta.url))
+    const files = ['api', 'server', 'shared'].flatMap((folder) =>
+      readdirSync(`${root}/${folder}`, { recursive: true }).filter((name) => name.endsWith('.js')).map((name) => `${root}/${folder}/${name}`),
+    )
+    assert.ok(files.length > 40)
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8')
+      for (const pattern of newer) assert.doesNotMatch(text, pattern, file)
+    }
   })
 })

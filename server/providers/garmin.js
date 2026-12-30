@@ -9,6 +9,7 @@ const API = 'https://apis.garmin.com/wellness-api/rest/user'
 const TOKEN_URL = 'https://diauth.garmin.com/di-oauth2-service/oauth/token'
 const BRAND = 'Garmin'
 const MAX_ITEMS = 2_000
+const ACTIVITY_PERMISSION = 'ACTIVITY_EXPORT'
 
 // CHECK BEFORE LAUNCH: Garmin shows the Activity and Health API documents to approved developers only.
 // The field names and activity types below come from public descriptions, not from those documents.
@@ -40,7 +41,7 @@ function trackFrom(samples, startSec) {
         timer: toNumber(sample.timerDurationInSeconds),
         d: toNumber(sample.totalDistanceInMeters),
         alt: toNumber(sample.elevationInMeters),
-        hr: toNumber(sample.heartRate),
+        hr: toNumber(sample.heartRate ?? sample.heartrate),
       }
     })
     .filter((row) => row.t !== null && row.t >= 0)
@@ -104,11 +105,51 @@ function readActivity(item) {
 
 function readSleep(item) {
   const total = toNumber(item.durationInSeconds)
-  const stages = ['deepSleepDurationInSeconds', 'lightSleepDurationInSeconds', 'remSleepInSeconds']
-    .reduce((sum, field) => sum + (toNumber(item[field]) ?? 0), 0)
+  // Public descriptions disagree on the name of the REM field, so both are read.
+  const rem = toNumber(item.remSleepInSeconds) ?? toNumber(item.remSleepDurationInSeconds) ?? 0
+  const stages = ['deepSleepDurationInSeconds', 'lightSleepDurationInSeconds']
+    .reduce((sum, field) => sum + (toNumber(item[field]) ?? 0), rem)
   const sec = stages || (total === null ? 0 : total - (toNumber(item.awakeDurationInSeconds) ?? 0))
   if (!item.userId || !/^\d{4}-\d\d-\d\d$/.test(item.calendarDate ?? '') || !(sec > 0)) return null
   return { providerUserId: String(item.userId), date: item.calendarDate, minutes: Math.round(sec / 60) }
+}
+
+/**
+ * One night per runner and date. Garmin sends a night again under the same summaryId when it has better
+ * numbers, so then the last one counts. Different ids on one date are separate sleeps: the longest is the night.
+ */
+function readNights(items) {
+  const byId = new Map()
+  for (const [i, item] of list(items).entries()) {
+    const night = readSleep(item)
+    if (night) byId.set(`${night.providerUserId}:${night.date}:${item.summaryId ?? `no-id-${i}`}`, night)
+  }
+  const nights = new Map()
+  for (const night of byId.values()) {
+    const key = `${night.providerUserId}:${night.date}`
+    if (!(nights.get(key)?.minutes >= night.minutes)) nights.set(key, night)
+  }
+  return [...nights.values()]
+}
+
+/** Whether Garmin may send us activities. null when the answer says nothing we can read. */
+function allowsActivities(permissions) {
+  if (Array.isArray(permissions)) return permissions.includes(ACTIVITY_PERMISSION)
+  if (!permissions || typeof permissions !== 'object') return null
+  if (typeof permissions[ACTIVITY_PERMISSION] === 'boolean') return permissions[ACTIVITY_PERMISSION]
+  return 'permissions' in permissions ? allowsActivities(permissions.permissions) : null
+}
+
+/** Garmin's own example of this reply is a list inside braces, which is not JSON, so that form is read too. */
+function readPermissions(text) {
+  for (const candidate of [text, text.trim().slice(1, -1)]) {
+    try {
+      return allowsActivities(JSON.parse(candidate))
+    } catch {
+      // try the next form
+    }
+  }
+  return null
 }
 
 /** One item we cannot read must not lose the rest of the push. */
@@ -123,8 +164,11 @@ function safely(work) {
 export function parseGarminWebhook(body) {
   const pushed = body && typeof body === 'object' ? body : {}
   const runs = new Map()
-  // Details last, so they replace the plain summary of the same run.
-  for (const item of [...list(pushed.activities), ...list(pushed.activityDetails)]) {
+  // Details last, so they replace the plain summary of the same run. A run the runner corrected or typed in
+  // at Garmin Connect arrives as manuallyUpdatedActivities, in the same shape as activities.
+  for (const item of [
+    ...list(pushed.activities), ...list(pushed.manuallyUpdatedActivities), ...list(pushed.activityDetails),
+  ]) {
     const read = safely(() => readActivity(item))
     if (!read) continue
     const key = `${read.providerUserId}:${read.run.providerRunId}`
@@ -132,12 +176,15 @@ export function parseGarminWebhook(body) {
   }
   const gone = list(pushed.deregistrations).map((item) => item.userId)
   // Without the activity permission Garmin sends nothing more, which is the same as disconnected.
-  for (const item of [pushed.userPermissionsChange].flat().filter(Boolean)) {
-    if (Array.isArray(item.permissions) && !item.permissions.includes('ACTIVITY_EXPORT')) gone.push(item.userId)
-  }
+  // Several changes by one runner can share a push, and only the last of them counts.
+  const allowed = new Map()
+  const changes = list([pushed.userPermissionsChange].flat())
+  changes.sort((a, b) => (toNumber(a.changeTimeInSeconds) ?? 0) - (toNumber(b.changeTimeInSeconds) ?? 0))
+  for (const item of changes) allowed.set(item.userId, allowsActivities(item.permissions))
+  for (const [userId, activities] of allowed) if (activities === false) gone.push(userId)
   return {
     runs: [...runs.values()],
-    sleep: list(pushed.sleeps).map(readSleep).filter(Boolean),
+    sleep: readNights(pushed.sleeps),
     disconnected: [...new Set(gone.filter(Boolean).map(String))],
   }
 }
@@ -153,6 +200,17 @@ export function createGarmin({ http, env, now }) {
     method: 'POST', headers: FORM_HEADERS, body: formBody({ ...keys(), ...fields }),
   })
   const auth = (tokens) => ({ Authorization: `Bearer ${tokens.accessToken}`, Accept: 'application/json' })
+  const removeRegistration = (tokens) => http.request(`${API}/registration`, { method: 'DELETE', headers: auth(tokens) })
+
+  /** Runners can untick permissions while connecting, and Garmin still completes the sign-in. */
+  async function refusedActivities(tokens) {
+    try {
+      const result = await http.request(`${API}/permissions`, { headers: auth(tokens), retry: true })
+      return isOk(result) && readPermissions(result.body.toString('utf8')) === false
+    } catch {
+      return false // this check may never cost anyone a sign-in that worked
+    }
+  }
 
   return {
     id: 'garmin',
@@ -185,6 +243,11 @@ export function createGarmin({ http, env, now }) {
       if (!isOk(user)) throw failFor(user, BRAND)
       const { userId } = parseJson(user, BRAND)
       if (!userId) throw new ProviderError('temporary', 'Garmin did not say which account this is')
+      if (await refusedActivities(tokens)) {
+        // Garmin counts this runner as linked. Undo that, because we are not keeping the link.
+        await removeRegistration(tokens).catch(() => {})
+        throw new ProviderError('denied', 'We need permission to read your activities. Connect again and leave that box ticked')
+      }
       return { providerUserId: String(userId), displayName: null, tokens, meta: {} }
     },
 
@@ -206,7 +269,7 @@ export function createGarmin({ http, env, now }) {
     },
 
     async revoke({ tokens }) {
-      const result = await http.request(`${API}/registration`, { method: 'DELETE', headers: auth(tokens) })
+      const result = await removeRegistration(tokens)
       if (!isOk(result) && result.status !== 401 && result.status !== 404) throw failFor(result, BRAND)
     },
 

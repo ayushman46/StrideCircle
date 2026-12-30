@@ -26,7 +26,7 @@ const RaceTimeForm = ({ initial, submitLabel = 'Save my race time', onSaved, chi
 
   return (
     <form className="stack" onSubmit={submit} noValidate>
-      <Choices legend="Distance" options={RACES} value={distanceM} onChange={setDistanceM} />
+      <Choices legend="Race distance" options={RACES} value={distanceM} onChange={setDistanceM} />
       <TimeField legend="Your finish time" value={time} onChange={setTime} error={errors.time} />
       <div className="field">
         <label htmlFor={`${id}-date`}>Date</label>

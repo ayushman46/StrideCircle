@@ -141,3 +141,51 @@ test('clocks that round differently do not add up to a pause', () => {
     .parseWebhook({ activityDetails: [{ userId: 'u1', activityId: 5, summary, samples }] })
   assert.ok(run.pausedSec >= 60 && run.pausedSec <= 62, `paused ${run.pausedSec}`)
 })
+
+test('activities left unticked at Garmin is refused at once, and the half-made link is undone', async () => {
+  const connect = async (permissions, status = 200) => {
+    const { garmin, calls } = make((call) => {
+      if (call.host === 'diauth.garmin.com') return json({ access_token: 'garmin-access', refresh_token: 'garmin-refresh', expires_in: 86400 })
+      if (call.path.endsWith('/user/id')) return json({ userId: 'user-1' })
+      if (call.path.endsWith('/user/permissions')) return new Response(permissions, { status })
+      return new Response(null, { status: 204 })
+    })
+    const code = await garmin.finishAuth({ code: 'c', redirectUri: REDIRECT, secret: 'v' }).then(() => 'ok', (error) => error.code)
+    return [code, calls.some((call) => call.method === 'DELETE' && call.path === '/wellness-api/rest/user/registration')]
+  }
+  for (const refused of ['["HEALTH_EXPORT"]', '{"permissions":["HEALTH_EXPORT","WORKOUT_IMPORT"]}', '{["HEALTH_EXPORT",\n "MCT_EXPORT"]}', '[]', '{"ACTIVITY_EXPORT":false}']) {
+    assert.deepEqual(await connect(refused), ['denied', true], refused)
+  }
+  // The last form is how Garmin's guide prints the reply. An answer we cannot read never blocks a sign-in.
+  for (const fine of ['["ACTIVITY_EXPORT"]', '{"permissions":["ACTIVITY_EXPORT"]}', '{["ACTIVITY_EXPORT",\n "HEALTH_EXPORT"]}', '', 'oops', '{"status":"ok"}', 'null']) {
+    assert.deepEqual(await connect(fine), ['ok', false], fine)
+  }
+  assert.deepEqual(await connect('', 500), ['ok', false])
+})
+
+test('a run corrected at Garmin Connect replaces the summary from the same push', () => {
+  const { garmin } = make(() => null)
+  const { runs } = garmin.parseWebhook({
+    activities: [{ userId: 'u', summaryId: '7', activityId: 7, ...summary() }],
+    manuallyUpdatedActivities: [{ userId: 'u', summaryId: '7', activityId: 7, manual: true, ...summary({ distanceInMeters: 5000 }) }],
+  })
+  assert.deepEqual(runs.map(({ run }) => [run.providerRunId, run.distanceM]), [['7', 5000]])
+})
+
+test('one night per date: a better version replaces, a second sleep must be longer', () => {
+  const { garmin } = make(() => null)
+  const night = (summaryId, minutes, extra = {}) => ({ userId: 'u', summaryId, calendarDate: '2026-12-20', durationInSeconds: minutes * 60, ...extra })
+  const read = (...sleeps) => garmin.parseWebhook({ sleeps }).sleep.map((item) => item.minutes)
+  assert.deepEqual(read(night('a', 420), night('a', 400)), [400], 'the final version of the same night')
+  assert.deepEqual(read(night('a', 420), night('nap', 40)), [420])
+  assert.deepEqual(read(night('nap', 40), night('a', 420)), [420])
+  assert.deepEqual(read(night('a', 420, { deepSleepDurationInSeconds: 6000, lightSleepDurationInSeconds: 14_000, remSleepDurationInSeconds: 4000 })), [400])
+})
+
+test('of several permission changes only the last counts, in every shape Garmin might use', () => {
+  const { garmin } = make(() => null)
+  const gone = (...userPermissionsChange) => garmin.parseWebhook({ userPermissionsChange }).disconnected
+  assert.deepEqual(gone({ userId: 'u', permissions: ['ACTIVITY_EXPORT'], changeTimeInSeconds: 20 }, { userId: 'u', permissions: [], changeTimeInSeconds: 10 }), [])
+  assert.deepEqual(gone({ userId: 'u', permissions: [], changeTimeInSeconds: 20 }, { userId: 'u', permissions: ['ACTIVITY_EXPORT'], changeTimeInSeconds: 10 }), ['u'])
+  assert.deepEqual(gone({ userId: 'u', permissions: { ACTIVITY_EXPORT: false } }, { userId: 'v', permissions: { HEALTH_EXPORT: false } }, { userId: 'w' }), ['u'])
+})

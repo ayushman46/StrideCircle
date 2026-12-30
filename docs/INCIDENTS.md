@@ -11,6 +11,17 @@ within 72 hours, and affected people told without delay. Other countries have th
 4. If the site itself is the problem: turn it off in Vercel.
 5. Save database and hosting logs before they expire. Do not delete anything.
 
+## Changing Garmin's webhook secret
+
+It is part of an address, so it can be read in Vercel's request log. Change it when somebody leaves the team, when a log was shared, and once a year.
+
+1. Make a new one: `openssl rand -hex 32`.
+2. Set `GARMIN_WEBHOOK_SECRET` to `<old>,<new>` and deploy. Both work now.
+3. In Garmin's developer site, point every webhook at the address with the new one. Wait until a push arrives.
+4. Set `GARMIN_WEBHOOK_SECRET` to `<new>` alone and deploy. The old address answers 404 from then on.
+
+If the old one was misused, skip step 2 and set the new one alone. Pushes sent before Garmin has the new address may be lost.
+
 ## First day: understand it
 
 - Which tables, which people, which dates?

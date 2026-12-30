@@ -6,6 +6,8 @@ const NOBODY = {
   connections: [],
   consents: { storage: false, ai: false, adult: false },
   onboarded: false,
+  needsConsent: [],
+  notices: [],
 }
 
 /** Drops everything held about the runner: answers, and what was sent or received while saving. */

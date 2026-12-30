@@ -53,7 +53,7 @@ const plan = async ({ ctx, user }) => {
 
 const accuracy = async ({ ctx, req }) => {
   // It reads every race, and adding anything to the address gets past the shared cache.
-  if (!ctx.limiter.allow(`accuracy:${clientIp(req, ctx.env)}`, 60, 10 * 60 * 1000)) throw tooMany()
+  if (!(await ctx.limiter.allow('accuracy', clientIp(req, ctx.env)))) throw tooMany()
   const { races, inside } = await ctx.store.accuracySummary()
   const ready = races >= MIN_RACES_TO_PUBLISH
   return json(

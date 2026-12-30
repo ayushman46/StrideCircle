@@ -1,4 +1,5 @@
 import { ProviderError } from './errors.js'
+import { createPublicFetch } from './public-fetch.js'
 
 const MAX_RETRY_WAIT_MS = 5_000
 
@@ -26,20 +27,37 @@ export async function readLimited(response, maxBytes) {
   }
 }
 
-const retryAfter = (headers) => {
-  const seconds = Number(headers.get('retry-after'))
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : null
+const numbers = (text) => String(text ?? '').split(',').map((part) => (part.trim() === '' ? NaN : Number(part)))
+
+/**
+ * Seconds to wait, from Retry-After or from Polar's RateLimit-* headers. Those hold two values each,
+ * for the 15 minute and the 24 hour limit, and only the limit that is used up matters.
+ */
+function retryAfter(headers) {
+  const asked = headers.get('retry-after')
+  const seconds = Number(asked)
+  if (Number.isFinite(seconds) && seconds > 0) return seconds
+  const date = asked ? Date.parse(asked) : NaN
+  if (date > Date.now()) return Math.ceil((date - Date.now()) / 1000)
+  const [reset, usage, limit] = ['reset', 'usage', 'limit'].map((name) => numbers(headers.get(`ratelimit-${name}`)))
+  const usedUp = reset.filter((value, i) => value > 0 && usage[i] >= limit[i])
+  if (usedUp.length) return Math.max(...usedUp)
+  return reset[0] > 0 ? reset[0] : null
 }
 
 /**
+ * Tests pass `fetchImpl`, which then answers every request. In production, requests marked `publicOnly` go
+ * through `publicFetch`, which refuses to connect to a private address.
+ *
  * One request at a time, always with a timeout and a size limit. Redirects are never followed
  * automatically, so an Authorization header cannot leak to another host.
  * Returns { status, headers, body, url }. Status codes are the caller's job, see failFor().
  */
-export function createHttp({ fetchImpl, sleep = defaultSleep, timeoutMs = 12_000 } = {}) {
-  const doFetch = (url, init) => (fetchImpl ?? globalThis.fetch)(url, init)
-
-  async function once(url, { method, headers, body, maxBytes, readBody }) {
+export function createHttp({
+  fetchImpl, publicFetch = fetchImpl ?? createPublicFetch(), sleep = defaultSleep, timeoutMs = 12_000,
+} = {}) {
+  async function once(url, { method, headers, body, maxBytes, readBody, publicOnly }) {
+    const doFetch = publicOnly ? publicFetch : fetchImpl ?? globalThis.fetch
     const controller = new AbortController()
     let timer
     const timeout = new Promise((_, reject) => {
@@ -66,8 +84,8 @@ export function createHttp({ fetchImpl, sleep = defaultSleep, timeoutMs = 12_000
 
   /** `retry` is for reads only. Token calls and anything that changes state must leave it off. */
   async function request(url, options = {}) {
-    const { method = 'GET', headers = {}, body, maxBytes = 5 * 1024 * 1024, retry = false, readBody } = options
-    const init = { method, headers, body, maxBytes, readBody }
+    const { method = 'GET', headers = {}, body, maxBytes = 5 * 1024 * 1024, retry = false, readBody, publicOnly = false } = options
+    const init = { method, headers, body, maxBytes, readBody, publicOnly }
     let result = null
     let failure = null
     try {

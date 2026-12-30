@@ -81,26 +81,29 @@ const SplitsChart = ({ splits }) => {
       </p>
       <details className="drawer">
         <summary>Show every kilometre</summary>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Kilometre</th>
-              <th scope="col">Time</th>
-              <th scope="col">Stopped</th>
-              <th scope="col">Heart rate</th>
-            </tr>
-          </thead>
-          <tbody>
-            {splits.map((split) => (
-              <tr key={split.km}>
-                <th scope="row">{split.km}</th>
-                <td>{formatClock(split.sec)}</td>
-                <td>{split.pausedSec == null ? 'Not known' : split.pausedSec ? formatDuration(split.pausedSec) : 'No'}</td>
-                <td>{split.avgHr ? Math.round(split.avgHr) : 'Not known'}</td>
+        {/* Very large text can make the table wider than a phone. It scrolls by itself, and the page stays put. */}
+        <div className="table-scroll" role="region" aria-label="Every kilometre" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Kilometre</th>
+                <th scope="col">Time</th>
+                <th scope="col">Stopped</th>
+                <th scope="col">Heart rate</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {splits.map((split) => (
+                <tr key={split.km}>
+                  <th scope="row">{split.km}</th>
+                  <td>{formatClock(split.sec)}</td>
+                  <td>{split.pausedSec == null ? 'Not known' : split.pausedSec ? formatDuration(split.pausedSec) : 'No'}</td>
+                  <td>{split.avgHr ? Math.round(split.avgHr) : 'Not known'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </details>
     </div>
   )

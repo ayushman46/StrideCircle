@@ -1,21 +1,13 @@
+import { glue, planWords } from '../lib/words.js'
 import KmField from './KmField.jsx'
-
-function compare({ jumpPct, level }, painful) {
-  const gap =
-    jumpPct === 0
-      ? 'the same as your longest recent run.'
-      : `${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'} than your longest recent run.`
-  // With recent pain the advice is to rest or run less, so "inside the limit" would be the wrong thing to say.
-  if (painful) return `That is ${gap}`
-  return `${level === 'within' ? 'Inside the limit' : 'Past the limit'}: ${gap}`
-}
 
 /**
  * The plan's distance, checked as it is typed. `answer` is the engine's answer for exactly that distance, or null
  * while it is on its way (`waiting`).
  */
 const PlanInput = ({ value, onChange, answer, invalid, waiting = false, painful = false, failed = false }) => {
-  const planned = answer?.planned
+  const words = answer?.planned ? planWords(answer, painful) : null
+  const over = Boolean(words) && answer.planned.level !== 'within'
   return (
     <div className="plan-input">
       <KmField
@@ -24,14 +16,14 @@ const PlanInput = ({ value, onChange, answer, invalid, waiting = false, painful 
         onChange={onChange}
         error={invalid ? 'Enter a distance in kilometres, such as 8 or 8.5.' : null}
       />
-      <div className={planned && planned.level !== 'within' ? 'plan-result over' : 'plan-result'} aria-live="polite">
-        {planned ? (
-          <>
+      <div className="plan-result" aria-live="polite">
+        {words ? (
+          <div className={over ? 'plan-words over' : 'plan-words'}>
             <p>
-              <strong>{compare(planned, painful)}</strong>
+              <strong>{glue(words.strong)}</strong>
             </p>
-            <p>{answer.headline}</p>
-          </>
+            {words.rest && <p>{words.rest}</p>}
+          </div>
         ) : waiting ? (
           !failed && <p className="muted">Checking that distance</p>
         ) : (

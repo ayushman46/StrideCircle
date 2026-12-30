@@ -7,13 +7,18 @@ import { isoMinusDays } from '../lib/time.js'
 export const WEBHOOK_LIMIT_BYTES = 5 * 1024 * 1024
 
 const sync = async ({ ctx, user }) => {
-  if (!ctx.limiter.allow(`sync:${user.id}`, 10, 10 * 60 * 1000)) throw tooMany()
+  if (!(await ctx.limiter.allow('sync', user.id))) throw tooMany()
   return json({ results: await syncUser(ctx, user) })
 }
 
+/**
+ * Garmin's pushes carry no signature we know of, so the secret is part of the address. It must never reach a log:
+ * errors are logged under the route's pattern, not its address. Two secrets, split by a comma, both work while
+ * one replaces the other (docs/INCIDENTS.md).
+ */
 const garminWebhook = async ({ ctx, params, readBody }) => {
-  const expected = ctx.env.GARMIN_WEBHOOK_SECRET
-  if (!expected || !safeEqual(params.secret, expected)) throw notFound()
+  const secrets = (ctx.env.GARMIN_WEBHOOK_SECRET ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+  if (!secrets.some((secret) => safeEqual(params.secret, secret))) throw notFound()
   const provider = ctx.getProvider('garmin')
   if (!provider) throw notFound()
   await storePushed(ctx, 'garmin', provider.parseWebhook(await readBody()))
@@ -29,6 +34,7 @@ const cron = async ({ ctx, req }) => {
     ctx.logError('demo clean-up', error)
     return 0
   })
+  await ctx.store.deleteLimitsBefore(ctx.nowIso()).catch((error) => ctx.logError('limit clean-up', error))
   return json({ ...(await syncDue(ctx)), demosDeleted })
 }
 

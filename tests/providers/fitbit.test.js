@@ -18,7 +18,7 @@ const event = (sec, type) => ({ eventTime: at(sec), eventUtcOffset: '19800s', ex
 
 /** 4.5 km in 1500 s of running with a 120 s pause at 600 s, as Google describes it. */
 const point = (id = '7797422996486764704', extra = {}) => ({
-  name: `users/111/dataTypes/exercise/dataPoints/${id}`,
+  dataPointName: `users/111/dataTypes/exercise/dataPoints/${id}`,
   exercise: {
     interval: { startTime: START, startUtcOffset: '19800s', endTime: at(1620), endUtcOffset: '19800s' },
     exerciseType: 'RUNNING',
@@ -37,7 +37,7 @@ const point = (id = '7797422996486764704', extra = {}) => ({
 })
 const serve = (points, tcx) => (call) => {
   if (call.path.endsWith(':exportExerciseTcx')) return tcx?.(call) ?? new Response('', { status: 404 })
-  if (call.path.endsWith('/exercise/dataPoints')) return json({ dataPoints: points, nextPageToken: '' })
+  if (call.path.endsWith('/exercise/dataPoints:reconcile')) return json({ dataPoints: points, nextPageToken: '' })
 }
 const sync = (fitbit, scope, extra = {}) => fitbit.fetchRuns({ tokens: tokens(scope), meta: {}, sinceIso: SINCE_ISO, nowIso: NOW_ISO, knownIds: new Set(), ...extra })
 
@@ -132,14 +132,16 @@ test('with no splits only the totals are kept, and unknown pauses stay unknown',
 test('every page is read, and other sports, old runs and known runs are left out', async () => {
   const old = point('old')
   old.exercise.interval.startTime = '2026-12-10T09:00:00Z'
-  const { fitbit, calls } = make((call) => (call.query.get('page_token')
+  const { fitbit, calls } = make((call) => (call.query.get('pageToken')
     ? json({ dataPoints: [point('b', { exerciseType: 'TRAIL_RUN' }), old] })
     : json({ dataPoints: [point('a'), point('ride', { exerciseType: 'BIKING' }), point('known')], nextPageToken: 'next page' })))
   const { runs } = await sync(fitbit, NO_LOCATION, { knownIds: ['known'] })
   assert.deepEqual(runs.map((run) => [run.providerRunId, run.sport]), [['a', 'run'], ['b', 'trail']])
-  assert.equal(calls[0].query.get('page_size'), '25')
+  assert.equal(calls[0].query.get('pageSize'), '25')
   assert.equal(calls[0].query.get('filter'), 'exercise.interval.civil_start_time >= "2026-12-09T10:00:00"')
-  assert.equal(calls[1].query.get('page_token'), 'next page')
+  assert.equal(calls[1].query.get('pageToken'), 'next page')
+  // `list` answers with the same run once per source. Google's guides say to read the reconciled stream.
+  assert.ok(calls.every((call) => call.path === '/v4/users/me/dataTypes/exercise/dataPoints:reconcile'))
 })
 
 test('sleep takes the main sleep of each wake-up date', async () => {
@@ -149,6 +151,7 @@ test('sleep takes the main sleep of each wake-up date', async () => {
   ] }))
   const ask = (scope) => fitbit.fetchSleep({ tokens: tokens(scope), meta: {}, sinceIso: SINCE_ISO, nowIso: NOW_ISO })
   assert.deepEqual(await ask(ALL), [{ date: '2026-12-28', minutes: 407 }, { date: '2026-12-29', minutes: 390 }])
+  assert.equal(calls[0].path, '/v4/users/me/dataTypes/sleep/dataPoints:reconcile')
   assert.equal(calls[0].query.get('filter'), 'sleep.interval.civil_end_time >= "2026-12-10"')
   assert.deepEqual(await ask(`${SCOPE}.activity_and_fitness.readonly`), [])
   assert.equal(calls.length, 1)
@@ -192,4 +195,11 @@ test('a rejected client secret is our problem and does not cut the link', async 
   await assert.rejects(refresh('invalid_client', 401), { code: 'temporary' })
   await assert.rejects(refresh('unauthorized_client', 400), { code: 'temporary' })
   await assert.rejects(refresh('invalid_grant', 400), { code: 'reconnect' })
+})
+
+test('the run id is read from either endpoint shape and is the one the TCX export wants', async () => {
+  const { fitbit, calls } = make(serve([point('9'), { ...point('8'), dataPointName: undefined, name: 'users/111/dataTypes/exercise/dataPoints/8' }]))
+  const { runs } = await sync(fitbit)
+  assert.deepEqual(runs.map((run) => run.providerRunId).sort(), ['8', '9'])
+  assert.deepEqual(calls.slice(1).map((call) => call.path.split('/').at(-1)).sort(), ['8:exportExerciseTcx', '9:exportExerciseTcx'])
 })

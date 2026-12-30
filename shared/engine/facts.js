@@ -282,6 +282,9 @@ function bestEfforts(nodes) {
   }
   if (n - 1 > first) blocks.push([first, n - 1])
 
+  // Without pauses the two clocks tell the same time, so one search answers both.
+  const sameClock = blocks.length === 1 && blocks[0][0] === 0 && blocks[0][1] === n - 1 && wall[n - 1] - wall[0] === timer[n - 1] - timer[0]
+
   const efforts = []
   for (const { distanceM } of DISTANCES) {
     let nonstop = null
@@ -289,7 +292,7 @@ function bestEfforts(nodes) {
       const found = fastestWindow(dist, wall, wall, distanceM, from, to)
       if (found && (!nonstop || found.sec < nonstop.sec)) nonstop = found
     }
-    const watch = fastestWindow(dist, timer, wall, distanceM, 0, n - 1)
+    const watch = sameClock ? nonstop : fastestWindow(dist, timer, wall, distanceM, 0, n - 1)
     if (!nonstop && !watch) continue
     const gainedNothing = nonstop !== null && Math.round(nonstop.sec) <= Math.round(watch.sec)
     efforts.push({
@@ -311,11 +314,9 @@ function bestEfforts(nodes) {
  */
 export function fastestWindow(dist, clock, wall, length, from, to) {
   if (dist[to] - dist[from] < length - EPS) return null
-  let best = null
-  const consider = (sec, wallSec) => {
-    if (sec <= 0) return
-    if (!best || sec < best.sec - EPS || (sec <= best.sec + EPS && wallSec < best.wallSec)) best = { sec, wallSec }
-  }
+  // Plain numbers rather than objects: this runs for every point of every recording, several times over.
+  let bestSec = Infinity
+  let bestWall = Infinity
 
   // Window starts at a node: find the earliest moment the distance is reached.
   let j = from
@@ -326,10 +327,13 @@ export function fastestWindow(dist, clock, wall, length, from, to) {
     if (j > to) break
     const step = dist[j] - dist[j - 1]
     const f = Math.min(1, (target - dist[j - 1]) / step)
-    consider(
-      clock[j - 1] + f * (clock[j] - clock[j - 1]) - clock[i],
-      wall[j - 1] + f * (wall[j] - wall[j - 1]) - wall[i],
-    )
+    const sec = clock[j - 1] + f * (clock[j] - clock[j - 1]) - clock[i]
+    if (sec <= 0 || sec > bestSec + EPS) continue
+    const wallSec = wall[j - 1] + f * (wall[j] - wall[j - 1]) - wall[i]
+    if (sec < bestSec - EPS || wallSec < bestWall) {
+      bestSec = sec
+      bestWall = wallSec
+    }
   }
 
   // Window ends at a node: find the latest moment it could have started.
@@ -341,12 +345,15 @@ export function fastestWindow(dist, clock, wall, length, from, to) {
     const step = i + 1 <= end ? dist[i + 1] - dist[i] : 0
     const f = step > 0 ? Math.max(0, (target - dist[i]) / step) : 0
     const next = Math.min(i + 1, end)
-    consider(
-      clock[end] - (clock[i] + f * (clock[next] - clock[i])),
-      wall[end] - (wall[i] + f * (wall[next] - wall[i])),
-    )
+    const sec = clock[end] - (clock[i] + f * (clock[next] - clock[i]))
+    if (sec <= 0 || sec > bestSec + EPS) continue
+    const wallSec = wall[end] - (wall[i] + f * (wall[next] - wall[i]))
+    if (sec < bestSec - EPS || wallSec < bestWall) {
+      bestSec = sec
+      bestWall = wallSec
+    }
   }
-  return best
+  return bestSec === Infinity ? null : { sec: bestSec, wallSec: bestWall }
 }
 
 // ---- splits, climb, heart rate ----

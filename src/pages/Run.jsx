@@ -7,6 +7,7 @@ import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
 import Loading from '../components/Loading.jsx'
 import Numbers from '../components/Numbers.jsx'
+import Sources from '../components/Sources.jsx'
 import SplitsChart from '../components/SplitsChart.jsx'
 import StopLane from '../components/StopLane.jsx'
 import TimeField from '../components/TimeField.jsx'
@@ -16,6 +17,7 @@ import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMarkRace, useMe, useRun, useWording } from '../lib/queries.js'
 import { raceChoices } from '../lib/races.js'
 import { isBlankTime, timeProblem, toFields, toSeconds } from '../lib/time.js'
+import { glue } from '../lib/words.js'
 
 const KINDS = {
   hills: 'hills',
@@ -37,6 +39,7 @@ const AI_OFF = {
 }
 
 // The best reason is already told in full above, so here it only gets its label and its numbers.
+// Stops have their own part further down, with the same words and numbers.
 const Reasons = ({ reasons, told }) => (
   <section className="section">
     <h2>{reasons.length === 1 ? 'The reason we found' : 'The reasons we found'}</h2>
@@ -47,7 +50,7 @@ const Reasons = ({ reasons, told }) => (
             <span className="strength">
               {reason.strength === 'likely' ? 'Likely' : 'Possible'}: {KINDS[reason.kind] ?? reason.kind}.
             </span>{' '}
-            {!told?.includes(reason.text) && reason.text}
+            {!told?.includes(reason.text) && glue(reason.text)}
           </p>
           <Numbers numbers={Array.isArray(reason.numbers) ? reason.numbers : null} />
         </li>
@@ -91,10 +94,12 @@ const Clock = ({ run }) => (
         <dt>Start to finish</dt>
         <dd>{formatClock(run.elapsedSec)}</dd>
       </div>
-      <div>
-        <dt>What the watch shows</dt>
-        <dd>{formatClock(run.timerSec)}</dd>
-      </div>
+      {formatClock(run.elapsedSec) !== formatClock(run.timerSec) && (
+        <div>
+          <dt>On your watch</dt>
+          <dd>{formatClock(run.timerSec)}</dd>
+        </div>
+      )}
     </dl>
     <StopLane timerSec={run.timerSec} elapsedSec={run.elapsedSec} />
     <p>
@@ -224,7 +229,7 @@ const facts = (run) =>
     formatKm(run.distanceM),
     run.elevationGainM != null && `${Math.round(run.elevationGainM)} m of climbing`,
     run.avgHr && `average heart rate ${Math.round(run.avgHr)}`,
-    run.weather?.tempC != null && `${Math.round(run.weather.tempC)} °C`,
+    run.weather?.tempC != null && `${Math.round(run.weather.tempC)} °C air temperature`,
   ]
     .filter(Boolean)
     .join(', ')
@@ -250,6 +255,7 @@ const Run = () => {
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />
 
   const { run, explanation, checkIn } = query.data
+  const reasons = (explanation.reasons ?? []).filter((reason) => reason.kind !== 'stops')
   const splits = (run.splits ?? []).filter((split) => split.sec > 0)
 
   return (
@@ -260,7 +266,8 @@ const Run = () => {
         highlight
       />
       <p className="answer-sure">{facts(run)}</p>
-      {explanation.reasons?.length > 0 && <Reasons reasons={explanation.reasons} told={explanation.detail} />}
+      <Sources run={run} />
+      {reasons.length > 0 && <Reasons reasons={reasons} told={explanation.detail} />}
       {/* A new explanation, after a check-in or a race mark, must not keep the old rewording under it. */}
       {me?.consents?.ai && <AiWording key={`${id} ${explanation.headline} ${explanation.detail}`} id={id} />}
       <Clock run={run} />

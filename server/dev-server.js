@@ -21,6 +21,7 @@ const port = Number(process.env.API_PORT) || 8787
 const server = express()
 server.disable('x-powered-by')
 server.use('/api', createApp())
-server.listen(port, () => {
+// This machine only: other people on the same network must not reach it.
+server.listen(port, '127.0.0.1', () => {
   console.log(`API on http://localhost:${port} (store: ${process.env.STORE}, sample runner: ${process.env.DEMO_MODE})`)
 })

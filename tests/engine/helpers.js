@@ -90,3 +90,23 @@ export function strings(value) {
   if (value === null || typeof value !== 'object') return []
   return Object.values(value).flatMap(strings)
 }
+
+/**
+ * How much more `big` costs than `small`, in processor time, so a busy machine does not change the answer. They take turns
+ * and only the cheapest try of each counts, so a slow moment, warming up or a clean-up of memory does not either.
+ */
+export function compareCost({ small, big, tries = 12 }) {
+  const cost = (work) => {
+    const before = process.cpuUsage()
+    work()
+    const { user, system } = process.cpuUsage(before)
+    return (user + system) / 1000
+  }
+  let smallMs = Infinity
+  let bigMs = Infinity
+  for (let i = 0; i < tries; i++) {
+    smallMs = Math.min(smallMs, cost(small))
+    bigMs = Math.min(bigMs, cost(big))
+  }
+  return { ratio: bigMs / smallMs, smallMs, bigMs }
+}

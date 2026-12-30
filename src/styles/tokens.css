@@ -1,3 +1,17 @@
+/* Stand-ins sized like Barlow, so text keeps its place when the real font arrives. */
+@font-face {
+  font-family: 'Barlow stand-in';
+  src: local('Arial');
+  size-adjust: 94.6%;
+}
+
+@font-face {
+  font-family: 'Barlow Condensed stand-in';
+  src: local('Arial Bold'), local('Arial-BoldMT');
+  font-weight: 600 700;
+  size-adjust: 75.3%;
+}
+
 :root {
   color-scheme: light dark;
 
@@ -25,8 +39,8 @@
   --s7: 3rem;
   --s8: 4.5rem;
 
-  --text: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
-  --bib: 'Barlow Condensed', 'Arial Narrow', Arial, sans-serif;
+  --text: 'Barlow', 'Barlow stand-in', 'Helvetica Neue', Arial, sans-serif;
+  --bib: 'Barlow Condensed', 'Barlow Condensed stand-in', 'Arial Narrow', Arial, sans-serif;
   --size-small: 0.9375rem;
   --size-body: 1.0625rem;
   --size-lead: 1.1875rem;

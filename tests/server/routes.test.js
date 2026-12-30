@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { createSupabaseStore } from '../../server/store/supabase.js'
 import { createBrowser, createTestApp, NOW, providerError, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
+import { createFakeSupabase } from './helpers/fake-supabase.js'
 
 const daysAgo = (days, fields = {}) =>
   makeRun({ providerRunId: `d${days}`, startAt: new Date(Date.parse(NOW) - days * 86_400_000).toISOString(), ...fields })
@@ -268,6 +270,22 @@ describe('profile', () => {
     assert.equal((await browser.me()).onboarded, true)
     assert.equal((await browser.put('/profile', { utcOffsetMin: -720 })).json.profile.utcOffsetMin, -720)
     assert.equal((await browser.me()).onboarded, true)
+  })
+
+  it('keeps both saves when the time zone and the sign-up form arrive together', async () => {
+    for (const store of [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]) {
+      const browser = await signedIn(createTestApp({ store }))
+      await Promise.all([
+        browser.put('/profile', { utcOffsetMin: 330 }),
+        browser.put('/profile', { declaredLongestKm: 12, pastInjuries: ['knee'], goalDistanceM: 10000, planWanted: true }),
+        browser.put('/profile', { utcOffsetMin: 330 }),
+      ])
+      const { user: { profile }, onboarded } = await browser.me()
+      assert.deepEqual(
+        [profile.utcOffsetMin, profile.declaredLongestKm, profile.pastInjuries, profile.goalDistanceM, profile.planWanted, onboarded],
+        [330, 12, ['knee'], 10000, true, true],
+      )
+    }
   })
 
   it('refuses values that make no sense', async () => {

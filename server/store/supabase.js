@@ -7,9 +7,11 @@ import { importableRun, mergeStoredRun, uniqueByKey, RACE_FIELDS, RUN_FIELDS } f
 
 const PAGE = 1000 // PostgREST returns at most 1000 rows unless asked for more pages.
 const CHUNK = 100
+const MAX_PASSES = 6 // each extra pass means that somebody else saved the same run in between
+const ANSWER_MS = 8000
 
 const COLUMN = {
-  userId: 'user_id', displayName: 'display_name', isDemo: 'is_demo', createdAt: 'created_at',
+  userId: 'user_id', displayName: 'display_name', sessionsValidFrom: 'sessions_valid_from', isDemo: 'is_demo', createdAt: 'created_at',
   providerUserId: 'provider_user_id', syncClaimedAt: 'sync_claimed_at', lastSyncAt: 'last_sync_at', syncedTo: 'synced_to',
   providerRunId: 'provider_run_id', startAt: 'start_at', utcOffsetMin: 'utc_offset_min', distanceM: 'distance_m',
   elapsedSec: 'elapsed_sec', timerSec: 'timer_sec', pausedSec: 'paused_sec', pauseCount: 'pause_count',
@@ -21,7 +23,7 @@ const column = (field) => COLUMN[field] ?? field
 const toRow = (source, fields) =>
   Object.fromEntries(fields.filter((field) => source[field] !== undefined).map((field) => [column(field), source[field]]))
 
-const TIME_FIELDS = new Set(['createdAt', 'syncClaimedAt', 'lastSyncAt', 'syncedTo', 'startAt', 'madeAt', 'at'])
+const TIME_FIELDS = new Set(['createdAt', 'sessionsValidFrom', 'syncClaimedAt', 'lastSyncAt', 'syncedTo', 'startAt', 'madeAt', 'at'])
 const fromRow = (row, fields) =>
   Object.fromEntries(
     fields.map((field) => {
@@ -30,7 +32,7 @@ const fromRow = (row, fields) =>
     }),
   )
 
-const USER = ['id', 'displayName', 'isDemo', 'profile', 'createdAt']
+const USER = ['id', 'displayName', 'isDemo', 'profile', 'sessionsValidFrom', 'createdAt']
 const CONNECTION = [
   'id', 'userId', 'provider', 'providerUserId', 'tokens', 'meta', 'status', 'linkId', 'coarseIds',
   'syncClaimedAt', 'lastSyncAt', 'syncedTo', 'createdAt',
@@ -38,6 +40,7 @@ const CONNECTION = [
 const LINKED = ['active', 'reconnect']
 const RUN = ['id', 'userId', 'provider', 'providerRunId', ...RUN_FIELDS, ...RACE_FIELDS]
 const CHECK_IN = ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note']
+const NIGHT = ['id', 'provider', 'date', 'minutes']
 const PREDICTION = ['id', 'userId', 'distanceM', 'day', 'madeAt', 'lowSec', 'midSec', 'highSec', 'confidence', 'basis']
 const CONSENT = ['userId', 'kind', 'granted', 'version', 'at']
 
@@ -60,6 +63,11 @@ export const createSupabaseStore = ({ getClient }) => {
   const from = (table) => {
     client ??= getClient()
     return client.from(table)
+  }
+
+  const call = (name, args) => {
+    client ??= getClient()
+    return client.rpc(name, args)
   }
 
   // Database messages can quote row values, so only the error code is kept.
@@ -98,8 +106,13 @@ export const createSupabaseStore = ({ getClient }) => {
     async getUser(id) {
       return one(from('sc_users').select('*').eq('id', id), USER)
     },
-    async updateUser(id, patch) {
-      return one(from('sc_users').update(toRow(patch, ['displayName', 'profile'])).eq('id', id).select(), USER)
+    // One update inside the database. Reading the profile here first would let two saves undo each other.
+    async mergeProfile(id, patch, defaults = {}) {
+      const [row] = await run(call('sc_merge_profile', { p_user_id: id, p_patch: patch, p_defaults: defaults }))
+      return row ? fromRow(row, USER) : null
+    },
+    async endSessions(id, iso) {
+      await run(from('sc_users').update({ sessions_valid_from: iso }).eq('id', id))
     },
     async deleteUser(id) {
       return (await removed(from('sc_users').delete().eq('id', id))) > 0
@@ -201,8 +214,9 @@ export const createSupabaseStore = ({ getClient }) => {
       for (const [provider, all] of byProvider) {
         for (const group of chunks(all, CHUNK)) {
           let waiting = group
-          // The second pass only sees runs that another import wrote between our read and our write.
-          for (let pass = 0; pass < 2 && waiting.length; pass += 1) {
+          // Later passes only see runs that something else wrote between our read and our write.
+          for (let pass = 0; waiting.length; pass += 1) {
+            if (pass === MAX_PASSES) throw new StoreError('busy')
             const known = await run(
               from('sc_runs')
                 .select('*')
@@ -210,7 +224,7 @@ export const createSupabaseStore = ({ getClient }) => {
                 .eq('provider', provider)
                 .in('provider_run_id', waiting.map((item) => item.providerRunId)),
             )
-            const existing = new Map(known.map((row) => [row.provider_run_id, fromRow(row, RUN)]))
+            const existing = new Map(known.map((row) => [row.provider_run_id, { ...fromRow(row, RUN), rev: row.rev }]))
             const again = []
             // Race columns are never part of an import, so they stay as the runner set them.
             const fresh = waiting.filter((item) => !existing.has(item.providerRunId))
@@ -236,8 +250,9 @@ export const createSupabaseStore = ({ getClient }) => {
               return fields ? [{ item, stored, fields }] : []
             })
             await eachLimit(changed, 8, async ({ item, stored, fields }) => {
-              // Only while the detail is what we merged with, so a poorer copy cannot replace a richer one.
-              const query = from('sc_runs').update(toRow(fields, RUN_FIELDS)).eq('id', stored.id).eq('detail', stored.detail)
+              // Only while the run is still the one we merged with. Otherwise merge again with what is there now.
+              const row = { ...toRow(fields, RUN_FIELDS), rev: randomUUID() }
+              const query = from('sc_runs').update(row).eq('id', stored.id).eq('rev', stored.rev)
               if ((await run(query.select('id'))).length) result.updated += 1
               else again.push(item)
             })
@@ -258,7 +273,7 @@ export const createSupabaseStore = ({ getClient }) => {
       return one(from('sc_runs').select('*').eq('user_id', userId).eq('id', id), RUN)
     },
     async updateRun(userId, id, patch) {
-      const row = toRow(patch, [...RUN_FIELDS, ...RACE_FIELDS])
+      const row = { ...toRow(patch, [...RUN_FIELDS, ...RACE_FIELDS]), rev: randomUUID() }
       return one(from('sc_runs').update(row).eq('user_id', userId).eq('id', id).select(), RUN)
     },
     async deleteRuns(userId, ids) {
@@ -292,18 +307,23 @@ export const createSupabaseStore = ({ getClient }) => {
     // The first prediction of a day stays. Replacing it could swap a prediction made before
     // a race for one made after it.
     async savePrediction({ userId, distanceM, madeAt, lowSec, midSec, highSec, confidence = null, basis = null }) {
-      const rows = await run(
-        from('sc_predictions')
-          .upsert(
-            {
-              user_id: userId, distance_m: distanceM, day: new Date(madeAt).toISOString().slice(0, 10), made_at: madeAt,
-              low_sec: lowSec, mid_sec: midSec, high_sec: highSec, confidence, basis,
-            },
-            { onConflict: 'user_id,distance_m,day', ignoreDuplicates: true },
-          )
-          .select('id'),
-      )
-      return rows.length === 1
+      const basisRunId = basis?.runId ?? null
+      const save = from('sc_predictions')
+        .upsert(
+          {
+            user_id: userId, distance_m: distanceM, day: new Date(madeAt).toISOString().slice(0, 10), made_at: madeAt,
+            low_sec: lowSec, mid_sec: midSec, high_sec: highSec, confidence, basis, basis_run_id: basisRunId,
+          },
+          { onConflict: 'user_id,distance_m,day', ignoreDuplicates: true },
+        )
+        .select('id')
+      try {
+        return (await run(save)).length === 1
+      } catch (error) {
+        // The run it rests on was deleted a moment ago, so there is nothing to save. Not so if the runner is gone.
+        if (error.code === 'missing_user' && basisRunId && (await this.getUser(userId))) return false
+        throw error
+      }
     },
     async listPredictions(userId) {
       const rows = await readAll(() =>
@@ -323,16 +343,28 @@ export const createSupabaseStore = ({ getClient }) => {
       return rows.map((row) => fromRow(row, CONSENT))
     },
 
-    async upsertSleep(userId, nights) {
-      const rows = uniqueByKey(nights, (night) => night.date).map(({ date, minutes }) => ({ user_id: userId, date, minutes }))
-      if (rows.length) await run(from('sc_sleep').upsert(rows, { onConflict: 'user_id,date' }))
+    async upsertSleep(userId, provider, nights) {
+      const rows = uniqueByKey(nights, (night) => night.date).map(({ date, minutes }) => ({ user_id: userId, provider, date, minutes }))
+      if (!rows.length) return []
+      const saved = await run(from('sc_sleep').upsert(rows, { onConflict: 'user_id,provider,date' }).select('id'))
+      return saved.map((row) => row.id)
     },
     async listSleep(userId, { sinceIso } = {}) {
       const rows = await readAll(() => {
-        const query = from('sc_sleep').select('date, minutes').eq('user_id', userId)
-        return (sinceIso ? query.gte('date', sinceIso.slice(0, 10)) : query).order('date')
+        const query = from('sc_sleep').select('*').eq('user_id', userId)
+        return (sinceIso ? query.gte('date', sinceIso.slice(0, 10)) : query).order('date').order('provider')
       })
-      return rows.map(({ date, minutes }) => ({ date, minutes }))
+      return rows.map((row) => fromRow(row, NIGHT))
+    },
+    async deleteSleep(userId, ids) {
+      let count = 0
+      for (const group of chunks(ids, CHUNK)) {
+        count += await removed(from('sc_sleep').delete().eq('user_id', userId).in('id', group))
+      }
+      return count
+    },
+    async deleteSleepByProvider(userId, provider) {
+      return removed(from('sc_sleep').delete().eq('user_id', userId).eq('provider', provider))
     },
 
     async markVisit(userId, day) {
@@ -347,6 +379,13 @@ export const createSupabaseStore = ({ getClient }) => {
     },
     async saveProviderClient(key, value) {
       await run(from('sc_provider_clients').upsert({ key, value }, { onConflict: 'key' }))
+    },
+
+    async countHit(key, windowSec) {
+      return run(call('sc_count_hit', { p_key: key, p_window_sec: windowSec }))
+    },
+    async deleteLimitsBefore(iso) {
+      return (await run(from('sc_limits').delete().lt('resets_at', iso).select('key'))).length
     },
 
     async accuracySummary() {
@@ -365,11 +404,26 @@ export const createSupabaseStore = ({ getClient }) => {
   }
 }
 
+/** A database that does not answer must not hold a request until the platform ends it. */
+const fetchInTime = async (url, init) => {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(ANSWER_MS) })
+  } catch (error) {
+    // Under this name the client gives up. Any other error on a read makes it try three more times.
+    throw error?.name === 'TimeoutError' ? Object.assign(new Error('No answer'), { name: 'AbortError' }) : error
+  }
+}
+
+/** Live updates are not used. The client still looks for a WebSocket when it starts, which Node 20 does not have. */
+class NoWebSocket {}
+
 export const createServiceClient = (env) => {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error('STORE=supabase needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.')
   }
   return createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchInTime },
+    realtime: { transport: NoWebSocket },
   })
 }

@@ -11,7 +11,9 @@ export const ALLOWED_TOOLS = Object.freeze([
 ])
 
 const PROTOCOL_VERSION = '2025-11-25'
-const MAX_REPLY_BYTES = 40 * 1024 * 1024 // a base64 FIT file can come back inside a reply
+const MAX_REPLY_BYTES = 512 * 1024 // lists and sleep: a few kilobytes of text in practice
+const MAX_FILE_REPLY_BYTES = 40 * 1024 * 1024 // a base64 FIT file can come back inside a reply
+const FILE_TOOLS = new Set(['queryActivityFitFileDownloadUrls', 'downloadActivityFitFiles'])
 const MAX_REDIRECTS = 3
 const LIMIT_WORDS = /quota|allowance|too many|rate.?limit|limit\W+(\w+\W+){0,3}(reached|exceeded|used)|(daily|download|usage|call|file)s?\W+limit|exceed\w*\W+(\w+\W+){0,4}limit/i
 
@@ -44,12 +46,21 @@ function readReply(text, id) {
 async function readEvents(response, id, maxBytes) {
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
-  let pending = ''
   let size = 0
-  const take = (block) => {
-    const data = block.split('\n').filter((line) => line.startsWith('data:'))
-      .map((line) => line.slice(5).replace(/^ /, '')).join('\n')
-    return data ? readReply(data, id) : null
+  let line = [] // pieces of the line that has not ended yet, joined once, so a long line costs no more than its length
+  let data = [] // data lines of the event that has not ended yet
+  const endEvent = () => {
+    const text = data.join('\n')
+    data = []
+    return text ? readReply(text, id) : null
+  }
+  /** Returns the answer when this line, the blank one after an event, completes it. */
+  const endLine = () => {
+    const text = line.join('').replace(/\r$/, '')
+    line = []
+    if (text === '') return endEvent()
+    if (text.startsWith('data:')) data.push(text.slice(text[5] === ' ' ? 6 : 5))
+    return null
   }
   for (;;) {
     const { done, value } = await reader.read()
@@ -58,18 +69,18 @@ async function readEvents(response, id, maxBytes) {
       reader.cancel().catch(() => {})
       throw new ProviderError('temporary', 'The reply was too large')
     }
-    pending = (pending + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n')
-    let end = pending.indexOf('\n\n')
-    while (end !== -1) {
-      const reply = take(pending.slice(0, end))
-      if (reply) {
-        reader.cancel().catch(() => {})
-        return reply
+    const pieces = decoder.decode(value, { stream: !done }).split('\n')
+    for (const [i, piece] of pieces.entries()) {
+      if (i > 0) {
+        const reply = endLine()
+        if (reply) {
+          reader.cancel().catch(() => {})
+          return reply
+        }
       }
-      pending = pending.slice(end + 2)
-      end = pending.indexOf('\n\n')
+      line.push(piece)
     }
-    if (done) return take(pending)
+    if (done) return endLine() ?? endEvent()
   }
 }
 
@@ -83,7 +94,7 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
   let version = null
   let nextId = 1
 
-  async function send(message, { retry }) {
+  async function send(message, { retry, maxBytes = MAX_REPLY_BYTES }) {
     const { id } = message
     const body = JSON.stringify({ jsonrpc: '2.0', ...message })
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -96,8 +107,8 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
         headers,
         body,
         retry,
-        maxBytes: MAX_REPLY_BYTES,
-        readBody: async (response, maxBytes) => {
+        maxBytes,
+        readBody: async (response) => {
           if (!response.body) return null
           if (response.status < 200 || response.status >= 300 || id === undefined) {
             response.body.cancel().catch(() => {})
@@ -148,7 +159,9 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
         const opened = await open()
         if (!isOk(opened)) throw failFor(opened, brand)
       }
-      const result = await send({ id: nextId++, method: 'tools/call', params: { name, arguments: args } }, { retry: true })
+      const result = await send({ id: nextId++, method: 'tools/call', params: { name, arguments: args } }, {
+        retry: true, maxBytes: FILE_TOOLS.has(name) ? MAX_FILE_REPLY_BYTES : MAX_REPLY_BYTES,
+      })
       if (result.status === 404 && sessionId && attempt === 0) {
         // The server forgot our session. Start one new one.
         version = null
@@ -159,7 +172,8 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
       const reply = result.body
       const text = (reply?.result?.content ?? []).map((part) => part?.text ?? '').join('\n')
       if (!reply || reply.error || reply.result?.isError) {
-        const words = `${reply?.error?.message ?? ''} ${text}`
+        // Only the start: these patterns are not made for a long text, and a limit is said at once.
+        const words = `${String(reply?.error?.message ?? '').slice(0, 1000)} ${text.slice(0, 1000)}`
         if (LIMIT_WORDS.test(words)) throw new ProviderError('rate_limited', `${brand} asked us to slow down`)
         const error = new ProviderError('temporary', `${brand} could not answer that right now`)
         error.refusedByTool = Boolean(reply)

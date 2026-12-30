@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { gzipSync } from 'node:zlib'
 import { test } from 'node:test'
 import { createProviders } from '../../server/providers/index.js'
+import { isoDurationSec } from '../../server/providers/polar.js'
 import { NOW, NOW_ISO, REDIRECT, SINCE_ISO, effort, fakeFetch, instantSleep, json, makeFit, makeTcx } from './helpers.js'
 
 const ENV = { POLAR_CLIENT_ID: 'polar-id', POLAR_CLIENT_SECRET: 'polar-secret' }
@@ -175,4 +176,36 @@ test('without an offset from Polar the usual offset of the runner places the run
   const [run] = (await sync(polar, { utcOffsetMin: 330 })).runs
   assert.equal(run.startAt, '2026-12-20T06:00:00.000Z')
   assert.equal(run.utcOffsetMin, 330)
+})
+
+test('the documented rate limit headers are obeyed: no second try, and the right wait', async () => {
+  const limited = (usage, reset, extra = {}) => make(() => new Response('', {
+    status: 429, headers: { 'RateLimit-Usage': usage, 'RateLimit-Limit': '520, 5100', 'RateLimit-Reset': reset, ...extra },
+  }))
+  for (const [usage, reset, wait, extra] of [
+    ['521, 900', '340, 50000', 340],
+    ['12, 5101', '340, 50000', 50000],
+    ['530, 5101', '340, 50000', 50000],
+    ['521, 900', '340, 50000', 60, { 'Retry-After': '60' }],
+  ]) {
+    const { polar, calls } = limited(usage, reset, extra)
+    await assert.rejects(sync(polar), (error) => error.code === 'rate_limited' && error.retryAfterSec === wait)
+    assert.equal(calls.length, 1, 'Polar counts refused requests against the day as well')
+  }
+})
+
+test('each file is asked for with its documented Accept header', async () => {
+  const { polar, calls } = make(serve([exercise()]))
+  await sync(polar)
+  assert.deepEqual(calls.slice(1).map((call) => [call.path.split('/').at(-1), call.headers.get('accept')]),
+    [['fit', '*/*'], ['tcx', 'application/vnd.garmin.tcx+xml']])
+})
+
+test('an obstacle course race is a run, and a duration may hold days', async () => {
+  const { polar } = make(serve([exercise({ detailed_sport_info: 'OBSTACLE_COURSE_RACING', duration: 'P1DT1H', distance: 90_000 })]))
+  const [run] = (await sync(polar)).runs
+  assert.equal(run.sport, 'run')
+  assert.equal(run.timerSec, 90_000)
+  assert.deepEqual(['PT2H44M', 'PT25M10.5S', 'PT45S', 'P1D', 'PT', 'P', 'PT0S', '2:44', null].map(isoDurationSec),
+    [9840, 1510.5, 45, 86_400, null, null, null, null, null])
 })

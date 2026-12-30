@@ -2,14 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
-    <link rel="apple-touch-icon" href="/stridecircle-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Stride Circle: how far is safe to run today?</title>
     <meta name="description" content="Link your running watch once and get three plain answers: how far is safe today, why a run went the way it did, and what time you can honestly race." />
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Stride Circle" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#EEF2F0" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0D1815" />
-    <title>Stride Circle</title>
+
+    <!-- What a chat or a social site shows when somebody shares a link. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Stride Circle" />
+    <meta property="og:title" content="Your plan says 14 km. Is that too far today?" />
+    <meta property="og:description" content="Three plain answers about distance, runs and races, beside Runna, Garmin Coach or any other plan." />
+    <meta property="og:image" content="/social.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Your plan says 14 km. Is that too far today? A track lane shows the plan going past the limit." />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- The two fonts of the first screen, asked for before the styles arrive. Vite gives them their final names. -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource/barlow/files/barlow-latin-400-normal.woff2" />
   </head>
   <body>
     <div id="root"></div>

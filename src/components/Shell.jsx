@@ -1,8 +1,11 @@
 import { Suspense, useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
+import { waysIn } from '../lib/access.js'
+import { usePageName } from '../lib/hooks.js'
 import { useMe } from '../lib/queries.js'
 import Boundary from './Boundary.jsx'
 import Loading from './Loading.jsx'
+import Notices from './Notices.jsx'
 
 const NAV = [
   ['/today', 'Today'],
@@ -20,6 +23,7 @@ const Shell = () => {
   const main = useRef(null)
   const previous = useRef(pathname)
   const signedIn = Boolean(me?.user)
+  const pageName = usePageName()
   const showNav = signedIn && pathname !== '/welcome'
 
   useEffect(() => {
@@ -39,7 +43,7 @@ const Shell = () => {
           <img src="/mark.svg" alt="" width="26" height="26" />
           Stride Circle
         </Link>
-        {me && !signedIn && pathname !== '/connect' && (
+        {me && !signedIn && waysIn(me).linkingOpen && pathname !== '/connect' && (
           <Link className="top-link" to="/connect">
             Link your watch
           </Link>
@@ -67,7 +71,11 @@ const Shell = () => {
           </ul>
         </nav>
       )}
+      <p className="visually-hidden" role="status">
+        {pageName}
+      </p>
       <main id="main" ref={main} tabIndex={-1}>
+        <Notices onRead={() => main.current?.focus()} />
         <Boundary key={pathname}>
           <Suspense fallback={<Loading />}>
             <Outlet />

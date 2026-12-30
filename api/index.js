@@ -1,14 +1,21 @@
 import { createApp } from '../server/app.js'
 
 let app
+let broken = false
 
 /** The only Vercel function. The app is built on the first request and kept while the instance is warm. */
 export default async function handler(req, res) {
-  try {
-    app ??= createApp()
-  } catch (error) {
-    // Refuses to serve with missing or unsafe settings. These messages name settings, never values.
-    console.error(`Stride Circle cannot start: ${error.message}`)
+  if (!app && !broken) {
+    try {
+      app = createApp()
+    } catch (error) {
+      // Refuses to serve with missing or unsafe settings. These messages name settings, never values. Settings
+      // cannot change while an instance runs, so one line is enough.
+      broken = true
+      console.error(`Stride Circle cannot start: ${error.message}`)
+    }
+  }
+  if (broken) {
     res.statusCode = 500
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')

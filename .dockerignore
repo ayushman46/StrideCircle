@@ -1,0 +1,16 @@
+# Everything stays out unless it is named here, so a new file with secrets in it can never slip in.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!public
+!src
+!shared
+!server
+!scripts
+!sql
+# Last, so they win: hidden files such as .env and .DS_Store, at any depth, and the server for local work.
+**/.*
+**/*.local
+server/dev-server.js

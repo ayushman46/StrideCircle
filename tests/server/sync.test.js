@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { unsealTokens } from '../../server/lib/crypto.js'
+import { sealTokens, unsealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
 import { addWeather } from '../../server/lib/weather.js'
+import { createMemoryStore } from '../../server/store/memory.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
 import { createBrowser, createTestApp, NOW, providerError, send, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
@@ -316,6 +317,46 @@ describe('sync', () => {
     }
   })
 
+  it('does not bring nights back when the watch is unlinked while they are being saved', async () => {
+    for (const [runs, left] of [['delete', []], ['keep', ['2026-12-29']]]) {
+      const app = createTestApp()
+      app.brands.coros.state.sleep = [{ date: '2026-12-29', minutes: 400 }]
+      const browser = await signedIn(app)
+      const { id, userId } = await connectionOf(app, browser)
+      app.clock.now = LATER
+      app.brands.coros.state.sleep = [{ date: '2026-12-29', minutes: 410 }, { date: '2026-12-30', minutes: 420 }]
+      const { upsertSleep } = app.store
+      app.store.upsertSleep = async (...args) => {
+        assert.equal((await browser.delete(`/connections/${id}?runs=${runs}`)).status, 200)
+        return upsertSleep.apply(app.store, args)
+      }
+      await browser.post('/sync')
+      assert.deepEqual((await app.store.listSleep(userId)).map((night) => night.date), left)
+    }
+  })
+
+  it('keeps what another sync found while the weather was looked up', async () => {
+    let meanwhile = async () => {}
+    const app = createTestApp({
+      fetchImpl: async () => {
+        await meanwhile()
+        return Response.json(hourly('2026-12-29'))
+      },
+    })
+    const browser = await signedIn(app, { runs: [] })
+    const { userId } = await connectionOf(app, browser)
+    meanwhile = async () => {
+      const [run] = await app.store.listRuns(userId)
+      await app.store.updateRun(userId, run.id, { sleepMin: 415 })
+    }
+    app.brands.coros.state.runs = [makeRun()]
+    app.clock.now = LATER
+    await browser.post('/sync')
+    const [run] = await app.store.listRuns(userId)
+    assert.equal(run.sleepMin, 415)
+    assert.ok(run.weather)
+  })
+
   it('does not bring runs back when they are deleted during a weather lookup', async () => {
     let userId
     const app = createTestApp({
@@ -484,6 +525,45 @@ describe('garmin webhook', () => {
     assert.equal((await push({}, 'undefined')).status, 404)
   })
 
+  it('takes the old and the new secret while one replaces the other', async () => {
+    const { app, push } = await setup()
+    app.env.GARMIN_WEBHOOK_SECRET = 'old-secret, new-secret,'
+    for (const [secret, status] of [['old-secret', 200], ['new-secret', 200], ['hook-secret', 404], ['old-secret, new-secret,', 404], ['', 404], ['%20', 404]]) {
+      assert.equal((await push({}, secret)).status, status, secret)
+    }
+    app.env.GARMIN_WEBHOOK_SECRET = 'new-secret'
+    assert.equal((await push({}, 'old-secret')).status, 404)
+    app.env.GARMIN_WEBHOOK_SECRET = ' , '
+    assert.equal((await push({}, '')).status, 404)
+  })
+
+  it('never puts the secret in a log, whatever goes wrong', async () => {
+    const { app, push } = await setup()
+    const printed = []
+    const real = { log: console.log, error: console.error, warn: console.warn }
+    for (const name of Object.keys(real)) console[name] = (...args) => printed.push(args)
+    try {
+      app.brands.garmin.provider.parseWebhook = () => {
+        throw new Error('cannot read /api/webhooks/garmin/hook-secret')
+      }
+      assert.equal((await push({})).status, 500)
+      app.brands.garmin.provider.parseWebhook = (body) => ({ runs: [], sleep: [], disconnected: [], ...body })
+      app.store.findConnection = async () => {
+        throw new Error('hook-secret')
+      }
+      assert.equal((await push({ runs: [garminRun('g1')] })).status, 500)
+      assert.equal((await push({}, 'wrong-secret')).status, 404)
+      const broken = await send(app.handler, 'POST', '/api/webhooks/garmin/hook-secret', { raw: '{' })
+      assert.equal(broken.status, 400)
+      assert.equal(broken.text.includes('hook-secret'), false)
+    } finally {
+      Object.assign(console, real)
+    }
+    assert.ok(app.logs.length >= 2)
+    assert.doesNotMatch(JSON.stringify([app.logs, printed]), /-secret/)
+    assert.ok(app.logs.some((entry) => entry.where === 'POST /webhooks/garmin/:secret'))
+  })
+
   it('stores runs and sleep for known runners and ignores the rest', async () => {
     const { app, browser, push } = await setup()
     const response = await push({
@@ -581,13 +661,94 @@ describe('nightly sync', () => {
     assert.deepEqual((await cron(app)).json, { synced: 0, failed: 0, skipped: 2, demosDeleted: 0 })
   })
 
+  /**
+   * 100 runners against the real budgets, on a clock the test moves itself. `slow(night, account)` says how many
+   * seconds a brand takes for one runner. Gives the accounts tried in each night, in order.
+   */
+  const nights = async (t, count, slow, runners = 100) => {
+    const first = Date.parse('2026-12-31T01:30:00.000Z')
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: first })
+    const now = () => new Date()
+    const store = createMemoryStore({ now })
+    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, store, now })
+    for (let i = 0; i < runners; i += 1) {
+      const { id } = await store.createUser({})
+      const tokens = sealTokens({ accessToken: 'a' }, readEncryptionKey(app.env), 'coros', `r${i}`)
+      await store.upsertConnection({ userId: id, provider: 'coros', providerUserId: `r${i}`, tokens, meta: { account: `r${i}` } })
+    }
+    const tried = []
+    app.brands.coros.provider.fetchRuns = async ({ meta }) => {
+      tried.at(-1).push(meta.account)
+      await new Promise((resolve) => setTimeout(resolve, slow(tried.length - 1, meta.account) * 1000))
+      return { runs: [makeRun()] }
+    }
+    const totals = []
+    for (let night = 0; night < count; night += 1) {
+      const startedAt = first + night * 86_400_000
+      t.mock.timers.setTime(startedAt)
+      tried.push([])
+      let done = false
+      const answer = cron(app).finally(() => (done = true))
+      while (!done) {
+        for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve))
+        if (!done) t.mock.timers.tick(100)
+      }
+      assert.ok(Date.now() - startedAt <= 50_000, `night ${night} took ${Date.now() - startedAt} ms`)
+      totals.push((await answer).json)
+    }
+    return { tried, totals }
+  }
+
+  it('reaches 100 runners in one night at 4 seconds each', async (t) => {
+    const { tried, totals } = await nights(t, 1, () => 4)
+    assert.equal(new Set(tried[0]).size, 100)
+    assert.deepEqual([totals[0].synced, totals[0].skipped], [100, 0])
+  })
+
+  it('takes turns when there is too little time: nobody is second before everybody was first', async (t) => {
+    const { tried, totals } = await nights(t, 6, (night, account) => 4 + (Number(account.slice(1)) % 7) * 2, 200)
+    const order = tried.flat()
+    assert.equal(new Set(order.slice(0, 200)).size, 200)
+    assert.equal(new Set(order.slice(200)).size, order.length - 200) // and the second round has no third turns
+    assert.ok(order.length > 300 && order.length < 400)
+    const perNight = Math.min(...tried.map((list) => list.length))
+    const waits = [...new Set(order)].map((account) => {
+      const on = tried.flatMap((list, night) => (list.includes(account) ? [night] : []))
+      return Math.max(on[0] + 1, ...on.slice(1).map((night, i) => night - on[i]))
+    })
+    assert.ok(Math.max(...waits) <= Math.ceil(200 / perNight))
+    assert.ok(totals.every((total) => total.synced + total.failed + total.skipped === 200))
+  })
+
+  it('still reaches everybody within 3 nights when every brand hangs', async (t) => {
+    const { tried, totals } = await nights(t, 3, () => 1000)
+    assert.deepEqual(tried.map((list) => list.length), [45, 45, 45])
+    assert.equal(new Set(tried.flat().slice(0, 100)).size, 100)
+    assert.ok(totals.every((total) => total.synced === 0))
+  })
+
+  it('does not let runners whose brand always hangs hold up the others', async (t) => {
+    const hangs = (account) => Number(account.slice(1)) < 20
+    const { tried } = await nights(t, 3, (night, account) => (hangs(account) ? 1000 : 3))
+    // 20 hanging brands cost at most 20 x 15 s of the night's 15 x 32 s, so whoever waits is served the night after.
+    for (const night of [0, 1]) {
+      const reached = new Set([...tried[night], ...tried[night + 1]])
+      assert.equal(reached.size, 100)
+    }
+    assert.ok(tried.every((list) => list.length >= 80))
+  })
+
   it('stops starting work when time is nearly up', async () => {
-    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, limits: { syncMs: 80 } })
-    for (let i = 0; i < 8; i += 1) await signedIn(app, { account: `runner-${i}` })
+    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, limits: { syncMs: 90 } })
+    for (let i = 0; i < 60; i += 1) {
+      if (i % 20 === 0) app.clock.now = `2026-12-30T1${i / 20}:00:00.000Z` // stays under the limit on linking
+      await signedIn(app, { account: `runner-${i}` })
+    }
     app.clock.now = '2026-12-31T10:00:00.000Z'
     app.brands.coros.state.hang = 'fetchRuns'
-    const { failed, skipped } = (await cron(app)).json
-    assert.equal(failed, 5)
-    assert.equal(skipped, 3)
+    const { synced, failed, skipped } = (await cron(app)).json
+    assert.equal(synced, 0)
+    assert.equal(failed + skipped, 60)
+    assert.ok(failed >= 15 && failed <= 45, String(failed))
   })
 })

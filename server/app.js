@@ -1,8 +1,11 @@
 import { buildDemoRunner } from '../shared/demo.js'
 import { readConfig } from './lib/config.js'
-import { assertSameOrigin, createRateLimiter } from './lib/guards.js'
+import { assertSameOrigin, createLimiter, tooMany } from './lib/guards.js'
 import { HttpError, notFound, readJsonBody } from './lib/http.js'
-import { parseCookies, sessionCookie, SESSION_COOKIE, shouldRenew, verifySession } from './lib/session.js'
+import { createSampleOpener } from './lib/sample.js'
+import {
+  isCurrent, parseCookies, sessionCookie, SESSION_COOKIE, shouldRenew, signedInAt, verifySession,
+} from './lib/session.js'
 import { getProvider as defaultGetProvider, listProviders as defaultListProviders } from './providers/index.js'
 import { routes } from './routes/index.js'
 import { getStore } from './store/index.js'
@@ -69,6 +72,9 @@ const findRoute = (method, segments) => {
   throw new HttpError(405, 'method_not_allowed', 'That is not possible here.', { Allow: allowed.join(', ') })
 }
 
+const notYet = (brand) =>
+  brand.status === 'ready' ? { ...brand, status: 'needs_setup', note: 'Linking is not open yet.' } : brand
+
 const defaultLogger = { error: (entry) => console.error(JSON.stringify(entry)) }
 
 /**
@@ -77,7 +83,7 @@ const defaultLogger = { error: (entry) => console.error(JSON.stringify(entry)) }
  */
 export const createApp = ({
   env = process.env,
-  store = getStore(env),
+  store: ownStore,
   getProvider = defaultGetProvider,
   listProviders = defaultListProviders,
   now = () => new Date(),
@@ -86,18 +92,20 @@ export const createApp = ({
   demoRunner = buildDemoRunner,
   limits = {},
 } = {}) => {
-  const config = readConfig(env)
+  const config = readConfig(env, { ownStore: Boolean(ownStore) })
+  const store = ownStore ?? getStore(env)
   const nowMs = () => new Date(now()).getTime()
+  const { sampleOnly } = config
   const ctx = {
     env,
     config,
     store,
-    getProvider,
-    listProviders,
+    // Without a database nothing real can be kept, so no brand can be reached at all.
+    getProvider: sampleOnly ? () => null : getProvider,
+    listProviders: sampleOnly ? (current) => listProviders(current).map(notYet) : listProviders,
     fetchImpl,
     buildDemoRunner: demoRunner,
     limits: { ...LIMITS, ...limits },
-    limiter: createRateLimiter(nowMs),
     cookies: { secret: config.sessionSecret, secure: config.production },
     nowMs,
     nowIso: () => new Date(nowMs()).toISOString(),
@@ -105,12 +113,20 @@ export const createApp = ({
     logError: (where, error) =>
       logger.error({ where, name: error?.name ?? 'Error', code: error?.code ?? null }),
   }
+  ctx.limiter = createLimiter({ store, secret: config.sessionSecret, nowMs, logError: ctx.logError })
 
-  const loadUser = async (req, options) => {
+  if (config.production && !sampleOnly && !env.CRON_SECRET) {
+    logger.error({ where: 'settings', name: 'CRON_SECRET is not set, so the nightly sync is refused', code: null })
+  }
+
+  const openSample = sampleOnly ? createSampleOpener(ctx) : null
+
+  const loadUser = async (req, options, startedMs) => {
     const cookies = parseCookies(req.headers.cookie)
     if (options.auth === 'none') return { cookies, user: null, session: null }
-    const session = verifySession(cookies[SESSION_COOKIE], config.sessionSecret, nowMs())
-    const user = session ? await store.getUser(session.uid) : null
+    const session = verifySession(cookies[SESSION_COOKIE], config.sessionSecret, startedMs)
+    const found = session ? await (openSample ? openSample(session) : store.getUser(session.uid)) : null
+    const user = found && isCurrent(session, found) ? found : null
     if (!user && options.auth !== 'optional') {
       throw new HttpError(401, 'signed_out', 'Connect your watch to sign in.')
     }
@@ -123,11 +139,14 @@ export const createApp = ({
     const { options, params } = route
     setRoute(`${route.method} ${route.path}`)
     if (route.method !== 'GET' && !options.anyOrigin) assertSameOrigin(req, config.baseUrl)
-    const { cookies, user, session } = await loadUser(req, options)
+    const startedMs = nowMs()
+    const { cookies, user, session } = await loadUser(req, options, startedMs)
+    // Leaving and deleting are never held up by a limit.
+    if (user && route.method !== 'GET' && !options.unlimited && !(await ctx.limiter.allow('write', user.id))) throw tooMany()
     const readBody = () => readJsonBody(req, options.bodyLimit ?? BODY_LIMIT_BYTES)
     const result = await route.handler({ ctx, req, params, query, cookies, user, readBody })
-    if (user && !result.headers['Set-Cookie'] && shouldRenew(session, nowMs())) {
-      result.headers['Set-Cookie'] = sessionCookie(user.id, { ...ctx.cookies, nowMs: nowMs() })
+    if (user && !result.headers['Set-Cookie'] && shouldRenew(session, startedMs)) {
+      result.headers['Set-Cookie'] = sessionCookie(user.id, { ...ctx.cookies, nowMs: startedMs, from: signedInAt(session) })
     }
     return result
   }

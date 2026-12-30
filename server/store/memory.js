@@ -8,12 +8,14 @@ const newestFirst = (field) => (a, b) => (a[field] < b[field] ? 1 : a[field] > b
 const pick = (source, fields) =>
   Object.fromEntries(fields.filter((field) => source[field] !== undefined).map((field) => [field, copy(source[field])]))
 
-const USER_FIELDS = ['displayName', 'profile']
 const CONNECTION_FIELDS = ['tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds']
 const isLinked = (row) => Boolean(row) && row.status !== 'unlinked'
 
-/** Keeps everything in this process. For local work and tests only. */
-export const createMemoryStore = ({ now = () => new Date() } = {}) => {
+/**
+ * Keeps everything in this process. For local work and tests only.
+ * `idFor` gets words that describe the new row, so the sample store can give the same row the same id again.
+ */
+export const createMemoryStore = ({ now = () => new Date(), idFor = () => randomUUID() } = {}) => {
   const users = new Map()
   const connections = new Map()
   const runs = new Map()
@@ -23,6 +25,7 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
   const sleep = new Map()
   const visits = new Map()
   const clients = new Map()
+  const limits = new Map()
 
   const timestamp = () => new Date(now()).toISOString()
   const requireUser = (userId) => {
@@ -32,27 +35,35 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
     const row = map.get(id)
     return row && row.userId === userId ? row : null
   }
+  const newId = (map, ...words) => {
+    const id = idFor(...words)
+    return map.has(id) ? randomUUID() : id
+  }
   const ofUser = (map, userId) => [...map.values()].filter((row) => row.userId === userId)
 
   const removeRun = (id) => {
     runs.delete(id)
     for (const checkIn of checkIns.values()) if (checkIn.runId === id) checkIn.runId = null
+    for (const [key, row] of predictions) if (row.basis?.runId === id) predictions.delete(key)
   }
 
   return {
-    async createUser({ displayName = null, isDemo = false }) {
-      const user = { id: randomUUID(), displayName, isDemo, profile: null, createdAt: timestamp() }
+    async createUser({ id = randomUUID(), createdAt = timestamp(), displayName = null, isDemo = false }) {
+      const user = { id, displayName, isDemo, profile: null, sessionsValidFrom: null, createdAt }
       users.set(user.id, user)
       return copy(user)
     },
     async getUser(id) {
       return copy(users.get(id)) ?? null
     },
-    async updateUser(id, patch) {
+    async mergeProfile(id, patch, defaults = {}) {
       const user = users.get(id)
       if (!user) return null
-      Object.assign(user, pick(patch, USER_FIELDS))
+      user.profile = copy({ ...defaults, ...user.profile, ...patch })
       return copy(user)
+    },
+    async endSessions(id, iso) {
+      if (users.has(id)) users.get(id).sessionsValidFrom = iso
     },
     async deleteUser(id) {
       for (const map of [connections, runs, checkIns, predictions, sleep, visits]) {
@@ -149,7 +160,7 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
           Object.assign(existing, copy(merged))
           result.updated += 1
         } else {
-          const id = randomUUID()
+          const id = newId(runs, 'run', userId, run.provider, run.providerRunId)
           runs.set(id, {
             id, userId, provider: run.provider, providerRunId: run.providerRunId,
             ...copy(importableRun(run)), isRace: false, raceDistanceM: null, officialTimeSec: null,
@@ -185,7 +196,8 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
 
     async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }) {
       requireUser(userId)
-      const row = { id: randomUUID(), userId, runId, at, pain, area, side, effort, note }
+      const id = newId(checkIns, 'check-in', userId, runId, at)
+      const row = { id, userId, runId, at, pain, area, side, effort, note }
       checkIns.set(row.id, row)
       return copy(row)
     },
@@ -202,9 +214,9 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
       requireUser(userId)
       const day = new Date(madeAt).toISOString().slice(0, 10)
       const key = `${userId}:${distanceM}:${day}`
-      if (predictions.has(key)) return false
+      if (predictions.has(key) || (basis?.runId && !runs.has(basis.runId))) return false
       predictions.set(key, {
-        id: randomUUID(), userId, distanceM, day, madeAt, lowSec, midSec, highSec, confidence, basis: copy(basis),
+        id: newId(predictions, 'prediction', key), userId, distanceM, day, madeAt, lowSec, midSec, highSec, confidence, basis: copy(basis),
       })
       return true
     },
@@ -222,16 +234,32 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
       return copy(consents.filter((row) => row.userId === userId))
     },
 
-    async upsertSleep(userId, nights) {
+    async upsertSleep(userId, provider, nights) {
       requireUser(userId)
-      for (const { date, minutes } of nights) sleep.set(`${userId}:${date}`, { userId, date, minutes })
+      const ids = uniqueByKey(nights, (night) => night.date).map(({ date, minutes }) => {
+        const key = `${userId}:${provider}:${date}`
+        const id = sleep.get(key)?.id ?? randomUUID()
+        sleep.set(key, { id, userId, provider, date, minutes })
+        return id
+      })
+      return ids
     },
     async listSleep(userId, { sinceIso } = {}) {
       const since = sinceIso?.slice(0, 10)
       return ofUser(sleep, userId)
         .filter((night) => !since || night.date >= since)
-        .sort((a, b) => (a.date < b.date ? -1 : 1))
-        .map(({ date, minutes }) => ({ date, minutes }))
+        .sort((a, b) => (a.date === b.date ? (a.provider < b.provider ? -1 : 1) : a.date < b.date ? -1 : 1))
+        .map(({ id, provider, date, minutes }) => ({ id, provider, date, minutes }))
+    },
+    async deleteSleep(userId, ids) {
+      const gone = [...sleep].filter(([, night]) => night.userId === userId && ids.includes(night.id))
+      for (const [key] of gone) sleep.delete(key)
+      return gone.length
+    },
+    async deleteSleepByProvider(userId, provider) {
+      const gone = [...sleep].filter(([, night]) => night.userId === userId && night.provider === provider)
+      for (const [key] of gone) sleep.delete(key)
+      return gone.length
     },
 
     async markVisit(userId, day) {
@@ -247,6 +275,20 @@ export const createMemoryStore = ({ now = () => new Date() } = {}) => {
     },
     async saveProviderClient(key, value) {
       clients.set(key, copy(value))
+    },
+
+    async countHit(key, windowSec) {
+      const at = new Date(now()).getTime()
+      const open = limits.get(key)
+      const entry = open && open.resetsAt > at ? open : { hits: 0, resetsAt: at + windowSec * 1000 }
+      entry.hits += 1
+      limits.set(key, entry)
+      return entry.hits
+    },
+    async deleteLimitsBefore(iso) {
+      const gone = [...limits].filter(([, entry]) => entry.resetsAt < Date.parse(iso))
+      for (const [key] of gone) limits.delete(key)
+      return gone.length
     },
 
     async accuracySummary() {
