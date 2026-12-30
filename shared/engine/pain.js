@@ -48,7 +48,11 @@ export function recentPain({ checkIns, nowMs, days = 7 }) {
 
 export function painPattern({ checkIns, runs, nowIso } = {}) {
   const nowMs = toMs(nowIso)
-  const usable = nowMs === null ? [] : credibleRuns(runs, nowMs).usable
+  return patternFrom({ checkIns, nowMs, usable: nowMs === null ? [] : credibleRuns(runs, nowMs).usable })
+}
+
+/** The same answer for callers that have already sorted the runs out. */
+export function patternFrom({ checkIns, nowMs, usable }) {
   const all = nowMs === null ? [] : usableCheckIns(checkIns, nowMs).filter((c) => c.pain >= 1)
   const recent = all.filter((c) => c.ms >= nowMs - 21 * DAY_MS)
   if (!recent.length) {
@@ -86,7 +90,7 @@ export function painPattern({ checkIns, runs, nowIso } = {}) {
     const why = {
       3: 'You reported pain that made you stop a run in the last 14 days.',
       2: `You reported it on ${days} in the last 3 weeks.`,
-      1: `You reported it on ${days} in the last 3 weeks, and it is getting worse.`,
+      1: `You reported it on ${days} in the last 3 weeks, and it was worse the last time.`,
     }[top.rank]
     detail = `${why} That is worth having checked in person. This site cannot tell you what is causing it. Until then, rest or keep runs short and easy, and stop if it hurts.`
   } else {

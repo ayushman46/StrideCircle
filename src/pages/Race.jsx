@@ -7,6 +7,7 @@ import Loading from '../components/Loading.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import ResultLane from '../components/ResultLane.jsx'
+import RunCredit from '../components/RunCredit.jsx'
 import { RACES, raceName } from '../lib/constants.js'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
@@ -130,6 +131,7 @@ const Race = () => {
             </section>
           )}
           {query.data && <History history={query.data.history} />}
+          <RunCredit />
           <p>
             <Link className="text-link" to="/accuracy">
               See our accuracy across all runners

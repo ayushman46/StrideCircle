@@ -70,11 +70,9 @@ const NotOpen = ({ me, sentHere }) => (
   </div>
 )
 
-const Connect = () => {
-  useTitle('Link your watch')
+const LinkPage = ({ me }) => {
   const [params] = useSearchParams()
   const { state } = useLocation()
-  const { data: me, isPending } = useMe()
   const providers = useProviders()
   const [adult, setAdult] = useState(null)
   const [storage, setStorage] = useState(null)
@@ -92,10 +90,6 @@ const Connect = () => {
   const askInvite = wantsInvite(me) && !returning
   // The form goes away once the code is right, so take focus along to what comes next.
   const agreeing = useFocusOnChange(askInvite)
-
-  // The account decides which page this is. Wait for it, so the page does not change under somebody's thumb.
-  if (isPending) return <Loading />
-  if (!waysIn(me).linkingOpen) return <NotOpen me={me} sentHere={Boolean(state?.from) && !me.user} />
 
   return (
     <div className="page">
@@ -205,6 +199,17 @@ const Connect = () => {
       )}
     </div>
   )
+}
+
+const Connect = () => {
+  useTitle('Link your watch')
+  const { state } = useLocation()
+  const { data: me, isPending } = useMe()
+
+  // The account decides which page this is. Wait for it, so the page does not change under somebody's thumb.
+  if (isPending) return <Loading />
+  if (!waysIn(me).linkingOpen) return <NotOpen me={me} sentHere={Boolean(state?.from) && !me.user} />
+  return <LinkPage me={me} />
 }
 
 export default Connect

@@ -110,7 +110,8 @@ describe('raceRange', () => {
 
   test('uses the exact range from the contract', () => {
     const run = makeRun({ startAt: ago(30), distanceM: 6000, isRace: true, raceDistanceM: 5000, officialTimeSec: 2000 })
-    const answer = race([run], 5000)
+    const since = makeRun({ startAt: ago(2), distanceM: 6000, pace: 480 })
+    const answer = race([run, since], 5000)
     assert.deepEqual([answer.lowSec, answer.midSec, answer.highSec], [1910, 2000, 2090])
   })
 
