@@ -5,6 +5,7 @@ import RunCredit from '../components/RunCredit.jsx'
 import { formatDay, formatKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { usePlan } from '../lib/queries.js'
+import '../styles/pages/plan.css'
 
 const KIND = { rest: 'Rest', easy: 'Easy run', long: 'Longer run', quality: 'Faster run' }
 
@@ -18,7 +19,7 @@ const Plan = () => {
   const { days, note } = query.data.plan
 
   return (
-    <div className="page">
+    <div className="page plan-page">
       <h1>A simple plan for the next 7 days</h1>
       <p className="lead">
         For weeks with no other plan. If you follow one, check its distances on <Link to="/today">Today</Link>.

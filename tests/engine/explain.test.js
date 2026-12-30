@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { explainRun } from '../../shared/engine/index.js'
-import { ago, effort, makeRun, strings, weather } from './helpers.js'
+import { checkAiText, explainRun, factsForAi } from '../../shared/engine/index.js'
+import { ago, effort, inventedRunner, makeRun, seeded, strings, weather } from './helpers.js'
 
 /** Six ordinary 5 km runs at 5:30 per km, heart rate 150, mild weather, flat, normal sleep. */
 const history = (fields = {}) =>
@@ -79,10 +79,23 @@ describe('reasons', () => {
     const answer = explain(today({ pace: 360, weather: weather(30), avgHr: 154 }))
     assert.deepEqual(kinds(answer), ['heat'])
     assert.equal(answer.reasons[0].strength, 'likely')
-    assert.match(answer.reasons[0].text, /30 C.*15 C/)
+    assert.match(answer.reasons[0].text, /^It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs\./)
+    assert.match(answer.detail, /It felt like 30 \u00b0C, against 15 \u00b0C/)
+    // The rows of figures use the same degree sign as the sentences.
+    assert.deepEqual(answer.reasons[0].numbers.slice(0, 2), [
+      { label: 'Felt like', value: '30 °C' },
+      { label: 'Usual for similar runs', value: '15 °C' },
+    ])
     assert.match(answer.headline, /heat/)
   })
-  test('heat needs both 22 C and 4 C more than usual', () => {
+  test('a usual temperature below zero keeps its sign', () => {
+    const answer = explain(today({ pace: 360, weather: weather(23) }), { runs: history({ weather: weather(-3) }) })
+    assert.match(answer.reasons[0].text, /^It felt like 23 \u00b0C, against -3 \u00b0C on your similar runs\./)
+    const facts = factsForAi('run', answer)
+    assert.equal(checkAiText(answer.detail, facts).reason, null)
+    assert.equal(checkAiText('It felt like 23 \u00b0C, against 3 \u00b0C on your similar runs.', facts).reason, 'unknown_number')
+  })
+  test('heat needs both 22 \u00b0C and 4 \u00b0C more than usual', () => {
     assert.deepEqual(kinds(explain(today({ pace: 360, weather: weather(21) }))), [])
     assert.deepEqual(kinds(explain(today({ pace: 360, weather: weather(22) }))), ['heat'])
     const warm = history({ weather: weather(25) })
@@ -279,5 +292,65 @@ describe('missing data', () => {
     run.pausedSec = 600
     run.timerSec = null
     assert.equal(explain(run).verdict, 'usual')
+  })
+})
+
+describe('temperatures, for 2,000 invented runners', () => {
+  const random = seeded(47)
+  const explained = Array.from({ length: 2000 }, () => inventedRunner(random)).flatMap((input) =>
+    input.runs.slice(0, 3).map((run) => ({ run, answer: explainRun({ run, runs: input.runs, checkIns: input.checkIns }) })),
+  )
+  const sentences = (answer) => [answer.headline, answer.detail, answer.caveat ?? '', ...answer.reasons.map((r) => r.text)]
+  const warm = explained.filter(({ answer }) => /\u00b0/.test(answer.detail))
+  const hot = explained.flatMap(({ run, answer }) => answer.reasons.filter((r) => r.kind === 'heat').map((reason) => ({ run, reason })))
+  const felt = (text) => [...text.matchAll(/(-?\d+) \u00b0C/g)].map((match) => match[1])
+
+  test('heat and a cooler day both come up often enough for this to mean something', () => {
+    assert.ok(hot.length >= 50, `heat: ${hot.length}`)
+    const cooler = warm.filter(({ answer }) => /quicker when it is cooler/.test(answer.detail))
+    assert.ok(cooler.length >= 10, `cooler: ${cooler.length}`)
+  })
+  test('a temperature in a sentence always reads like "29 \u00b0C"', () => {
+    for (const { answer } of explained) {
+      for (const text of sentences(answer)) {
+        assert.doesNotMatch(text, /\d ?C\b/, text) // the old form
+        for (const [written] of text.matchAll(/\S* ?\u00b0\S*/g)) assert.match(written, /^-?\d+ \u00b0C,?$/, text)
+      }
+    }
+  })
+  test('the number is the one that was measured, and the rows of figures match the sentence', () => {
+    for (const { run, reason } of hot) {
+      const [here, usual] = felt(reason.text)
+      assert.equal(here, String(Math.round(run.weather.apparentC)))
+      assert.deepEqual(reason.numbers.slice(0, 2), [
+        { label: 'Felt like', value: `${here} °C` },
+        { label: 'Usual for similar runs', value: `${usual} °C` },
+      ])
+    }
+    for (const { run, answer } of warm) assert.equal(felt(answer.detail)[0], String(Math.round(run.weather.apparentC)))
+  })
+  test('our own sentences and fair rewordings pass the check on AI wording, and a changed temperature does not', () => {
+    for (const { answer } of warm) {
+      const facts = factsForAi('run', answer)
+      const check = (text) => checkAiText(text, facts).reason
+      for (const text of [answer.headline, answer.detail.slice(0, 600), ...answer.reasons.map((r) => r.text)]) {
+        assert.equal(check(text), null, text)
+      }
+      const [ours] = answer.detail.match(/It felt like [^.]+\./)
+      const reworded = [
+        ours.replaceAll(' \u00b0C', ' C'),
+        ours.replaceAll(' \u00b0C', '\u00b0C'),
+        ours.replaceAll('\u00b0C', 'degrees'),
+        ours.replaceAll('\u00b0C', 'degrees Celsius').replace('against', 'compared with'),
+      ]
+      for (const text of reworded) assert.equal(check(text), null, text)
+      const changed = [
+        ours.replace(/-?\d+(?= \u00b0C)/, (degrees) => String(Number(degrees) + 1)),
+        ours.replace(/-?\d+(?= \u00b0C on)/, (degrees) => String(Number(degrees) - 1)),
+        ours.replaceAll('\u00b0C', '\u00b0F'),
+        ours.replaceAll('\u00b0C', 'degrees Fahrenheit'),
+      ]
+      for (const text of changed) assert.equal(check(text), 'unknown_number', text)
+    }
   })
 })

@@ -1,18 +1,50 @@
 const NBSP = '\u00a0'
 
-/** Keeps a number and its unit on one line, so "10 km" or "29 C" never breaks in the middle. */
-export const glue = (text) => text.replace(/(\d) (?=(?:\/km|km|m|h|min|s|C|bpm|beats|weeks?|days?|runs?)\b)/g, `$1${NBSP}`)
+/** Keeps a number and its unit on one line, so "10 km" or "29 °C" never breaks in the middle. */
+export const glue = (text) =>
+  text.replace(/(\d) (?=(?:\/km|km|m|h|min|s|°C|C|bpm|beats|weeks?|days?|runs?)\b)/g, `$1${NBSP}`)
+
+const tidy = (text) => text.replace(/\s{2,}/g, ' ').trim() || null
+
+// Sentences end at a full stop that is followed by a capital letter.
+const sentences = (text) => text.replace(/\.\s+(?=[A-Z])/g, '.\n').split('\n')
 
 /**
- * The order the words of an answer go in. `lead` is read first, `minor` sits under it, `tucked` waits in the drawer.
- * When the answer is to rest, the pain is the reason. How the distance was worked out is not, so that moves away.
+ * A rest answer opens with the reason to rest, then says how the distance was worked out. The working starts at the
+ * first sentence that quotes the first of the answer's numbers. Returns [reason, working]; working is null when the
+ * two cannot be told apart.
+ */
+function restParts(detail, numbers) {
+  const parts = sentences(detail)
+  const at = parts.findIndex((sentence) => sentence.includes(numbers[0].value))
+  if (at < 1) return [detail, null]
+  return [parts.slice(0, at).join(' '), parts.slice(at).join(' ')]
+}
+
+/**
+ * Where the words of an answer go. `lead` is read first, with `sure` (how sure we are, the engine's own sentence,
+ * taken out of the detail it also closes) in a row of its own under it and `minor` under that. `tucked` paragraphs
+ * wait in the drawer with the numbers, and `sureTucked` says the how-sure row waits there too.
+ *
+ * `brief` is for the examples on the front page: true tucks the caution away, 'all' tucks the reason away as well.
+ * When the answer is to rest, the pain is the reason: how the distance was worked out moves into the drawer.
+ * Nothing is ever tucked into a drawer that is not there.
  */
 export function layOut(answer, brief = false) {
-  const detail = answer.detail || null
+  const sure = answer.sure || null
+  const detail = answer.detail ? (sure ? tidy(answer.detail.replace(sure, '')) : answer.detail) : null
   const caveat = answer.caveat || null
-  if (!caveat || !answer.numbers?.length) return { lead: detail, minor: caveat, tucked: null }
-  if (answer.rest) return { lead: caveat, minor: null, tucked: detail }
-  return brief ? { lead: detail, minor: null, tucked: caveat } : { lead: detail, minor: caveat, tucked: null }
+  const open = { lead: detail, sure, sureTucked: false, minor: caveat, tucked: [] }
+  if (!answer.numbers?.length) return open
+  if (brief === 'all') {
+    return { lead: null, sure, sureTucked: Boolean(sure), minor: null, tucked: [detail, caveat].filter(Boolean) }
+  }
+  if (answer.rest && detail) {
+    const [reason, working] = restParts(detail, answer.numbers)
+    if (working) return { lead: reason, sure, sureTucked: Boolean(sure), minor: caveat, tucked: [working] }
+  }
+  if (brief && caveat) return { ...open, minor: null, tucked: [caveat] }
+  return open
 }
 
 /** What to say about a planned distance: a sentence in bold when it matters, then how it compares. */

@@ -1,42 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { painPattern, raceRange, safeDistance, simplePlan, weeklyAction } from '../../shared/engine/index.js'
-import { ago, effort, makeRun, NOW, seeded, strings } from './helpers.js'
+import { randomRunner, seeded, strings } from './helpers.js'
 
 // The weekly tip, the plan and the distance for today are three answers on one screen. For any runner they must agree.
-
-const AREAS = ['knee', 'calf', 'foot', null]
-
-/** An invented runner: how often, how far, how long since the last run, breaks, one-off long runs, walks, pain. */
-function randomRunner(random) {
-  const chance = (p) => random() < p
-  const between = (a, b) => a + random() * (b - a)
-  const everyDays = between(0.6, 9)
-  const usualM = between(900, 16000)
-  const pace = between(260, 480)
-  const runs = []
-  let days = chance(0.2) ? between(8, 45) : between(0.05, 4)
-  while (days < 120) {
-    const isLong = chance(0.12)
-    const distanceM = usualM * between(0.6, 1.4) * (isLong ? between(1.3, 3) : 1)
-    const isWalk = chance(0.03)
-    const secs = pace * between(0.93, 1.07) * (isWalk ? 2 : 1)
-    const efforts = chance(0.2) && distanceM >= 5000 ? [effort(5000, Math.round(secs * 5 * between(0.8, 1)))] : []
-    runs.push(makeRun({ startAt: ago(days), distanceM, pace: secs, efforts, isRace: chance(0.04) }))
-    days += chance(0.03) ? between(14, 50) : everyDays * between(0.5, 1.5)
-  }
-  const checkIns = chance(0.5)
-    ? Array.from({ length: 1 + Math.floor(random() * 5) }, () => ({
-        at: ago(between(0, 24)), pain: Math.floor(random() ** 2 * 4), area: AREAS[Math.floor(random() * 4)], side: 'left',
-      }))
-    : []
-  const profile = {
-    goalDistanceM: chance(0.6) ? [5000, 10000, 21097.5, 42195][Math.floor(random() * 4)] : null,
-    pastInjuries: chance(0.3) ? ['knee'] : [],
-    ...(chance(0.25) ? { declaredLongestKm: Math.round(between(2, 25)), declaredLongestAt: ago(between(0, 40)) } : {}),
-  }
-  return { runs: chance(0.05) ? [] : runs, checkIns, profile, nowIso: NOW }
-}
 
 const kmIn = (text) => [...text.matchAll(/(\d+(?:\.\d+)?) km/g)].map((m) => Number(m[1]))
 
@@ -135,7 +102,9 @@ describe('the plan, the weekly tip and the distance for today', () => {
   test('a past injury is always mentioned, unless something more urgent is', () => {
     each(({ input, safe }) => {
       if (safe.status !== 'ok' || !input.profile.pastInjuries.length) return
-      assert.match(safe.caveat, /past injury|pain|niggle|sore spot|break|days ago|big step|physiotherapist/)
+      // The reason to rest is the most urgent of all, and it opens the answer instead of sitting in the caution.
+      if (safe.rest) assert.match(safe.detail, /^(?:You reported pain|Please see a physiotherapist)/)
+      else assert.match(safe.caveat, /past injury|niggle|sore spot|break|days ago|big step/)
     })
   })
   test('every sentence is calm, and has no broken value in it', () => {

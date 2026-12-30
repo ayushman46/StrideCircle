@@ -15,7 +15,7 @@ const Notice = ({ notice, onRead }) => {
         <p key={index}>{line}</p>
       ))}
       <FormError error={read.error} />
-      <button type="button" className="button plain" disabled={read.isPending} onClick={() => read.mutate(notice.id)}>
+      <button type="button" className="button tonal" disabled={read.isPending} onClick={() => read.mutate(notice.id)}>
         I have read this
       </button>
     </div>
@@ -27,7 +27,7 @@ const Notices = ({ onRead }) => {
   const { data: me } = useMe()
   const notices = unreadNotices(me)
   return (
-    <div className="page" role="alert">
+    <div className="notices" role="alert">
       {notices.map((notice) => (
         <Notice key={notice.id} notice={notice} onRead={onRead} />
       ))}

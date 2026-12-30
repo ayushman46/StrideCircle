@@ -11,6 +11,7 @@ import { connectUrl } from '../lib/api.js'
 import { utcOffsetMin } from '../lib/dates.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useProviders } from '../lib/queries.js'
+import '../styles/pages/connect.css'
 
 const ERRORS = {
   denied: 'You said no on the brand’s page, so nothing was linked. You can try again whenever you like.',
@@ -50,7 +51,7 @@ const Brand = ({ provider, allowed, link }) => (
 
 /** The site before watches can be linked. It says so first and offers what does work: nothing to tick, no dead buttons. */
 const NotOpen = ({ me, sentHere }) => (
-  <div className="page">
+  <div className="page connect-page">
     <h1>Linking a watch is not open yet</h1>
     <p className="lead">There is nothing to sign up for here, and we store nothing about you or your running.</p>
     <section className="section">
@@ -64,7 +65,7 @@ const NotOpen = ({ me, sentHere }) => (
           Open Today
         </Link>
       ) : (
-        <SampleButton main />
+        <SampleButton look="button" />
       )}
     </section>
   </div>
@@ -92,7 +93,7 @@ const LinkPage = ({ me }) => {
   const agreeing = useFocusOnChange(askInvite)
 
   return (
-    <div className="page">
+    <div className="page connect-page">
       {state?.from && !me?.user && (
         <p className="notice">
           You are not signed in, and that page shows your own runs. Link your watch below to open it. If you have linked

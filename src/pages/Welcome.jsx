@@ -7,6 +7,7 @@ import LongestForm from '../components/LongestForm.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import { useTitle } from '../lib/hooks.js'
 import { useMe, useSaveAiChoice, useSaveProfile } from '../lib/queries.js'
+import '../styles/pages/welcome.css'
 
 const STEPS = [
   { title: 'How far have you run lately?', why: 'This sets how far is safe today. Your watch may not send older runs.' },
@@ -73,7 +74,7 @@ const Welcome = () => {
   )
 
   return (
-    <div className="page">
+    <div className="page welcome-page">
       {step === 0 && <p className="notice">{me?.connections?.length ? 'Your watch is linked. ' : ''}Four short questions, and you can skip any of them.</p>}
       <p className="step-count">
         Question {step + 1} of {STEPS.length}

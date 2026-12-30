@@ -5,6 +5,7 @@ import RunCredit from '../components/RunCredit.jsx'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { useRecords } from '../lib/queries.js'
+import '../styles/pages/records.css'
 
 const QUESTION = 'How fast are you without stopping?'
 
@@ -66,7 +67,7 @@ const Records = () => {
 
   if (!records.length) {
     return (
-      <div className="page stack">
+      <div className="page records-page">
         <h1>No records yet</h1>
         <p>
           Records come from runs of at least 1 km that your watch sent in detail. Go for a run, then open Today and
@@ -80,7 +81,7 @@ const Records = () => {
   }
 
   return (
-    <div className="page">
+    <div className="page records-page">
       <p className="question">{QUESTION}</p>
       <h1 className="answer-line">
         {lead ? (

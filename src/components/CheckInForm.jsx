@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { AREAS, PAIN } from '../lib/constants.js'
 import { useSaveCheckIn } from '../lib/queries.js'
 import Choices from './Choices.jsx'
+import Drawer from './Drawer.jsx'
 import FormError from './FormError.jsx'
 
 const SIDES = [
@@ -75,8 +76,7 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
           </p>
         </div>
       )}
-      <details className="drawer">
-        <summary>Add a note</summary>
+      <Drawer label="Add a note">
         <div className="field">
           <label htmlFor={`${id}-note`}>Note</label>
           <p className="hint" id={`${id}-hint`}>
@@ -92,7 +92,7 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
             aria-describedby={`${id}-hint`}
           />
         </div>
-      </details>
+      </Drawer>
       <FormError error={error ?? save.error} />
       <div className="checkin-save actions">
         <button className="button" type="submit" disabled={save.isPending}>

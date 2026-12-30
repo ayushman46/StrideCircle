@@ -7,6 +7,7 @@ import { formatClock, formatDuration, formatKm, formatRunDayShort } from '../lib
 import { useNow, useTitle } from '../lib/hooks.js'
 import { useRuns } from '../lib/queries.js'
 import { sourcesOf } from '../lib/sources.js'
+import '../styles/pages/runs.css'
 
 const PAGE = 50
 const MOST = 500
@@ -37,7 +38,7 @@ const Runs = () => {
   const list = runs.data.runs
   if (!list.length) {
     return (
-      <div className="page stack">
+      <div className="page runs-page">
         <h1>No runs here yet</h1>
         <p>
           Run with your watch as usual and let it sync to its own app. Then open Today and press Check for new runs.
@@ -53,7 +54,7 @@ const Runs = () => {
   const recent = list.filter((run) => now - Date.parse(run.startAt) <= 30 * 86_400_000).length
 
   return (
-    <div className="page">
+    <div className="page runs-page">
       <p className="question">{QUESTION}</p>
       <h1 className="answer-line">
         {recent ? (

@@ -76,7 +76,7 @@ test('on a phone, the bar at the bottom never covers the last thing on the page'
     await expect(heading(page)).toBeVisible()
     const gap = await page.evaluate(() => {
       window.scrollTo(0, document.documentElement.scrollHeight)
-      const bar = document.querySelector('.nav').getBoundingClientRect()
+      const bar = document.querySelector('.tabs').getBoundingClientRect()
       const last = [...document.querySelectorAll('.foot a')].at(-1).getBoundingClientRect()
       return bar.top > window.innerHeight / 2 ? Math.round(bar.top - last.bottom) : 0
     })

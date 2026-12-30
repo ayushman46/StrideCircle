@@ -36,7 +36,8 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   const pain = recentPain({ checkIns, nowMs, days: 7 })
 
   const needsPhysio = pattern.status === 'see_physio'
-  const painCaveat =
+  // When the answer is to rest, this is the reason, so it opens `detail`: before how any distance was worked out.
+  const restText =
     pain.max >= 2
       ? 'You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see a physiotherapist.'
       : needsPhysio
@@ -46,26 +47,28 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   if (!longestRun && !declared) {
     const returning = usable.length > 0
     const skipped = leftOutText(leftOut, nowMs, 0)
+    const known = returning
+      ? `Your last run we know of was on ${formatDay(usable[usable.length - 1].run.startAt, offset)}. After a break we cannot give a fair distance, so begin with a short, easy run and build from there.${skipped}`
+      : `We have no recent runs to work from. One number from you is enough to start.${skipped}`
     return {
       status: returning ? 'returning' : 'needs_input',
       headline: returning
-        ? painCaveat
+        ? restText
           ? 'Rest today, and start short once the pain has gone.'
           : 'Start short today: you have no runs from the last 30 days.'
         : 'Tell us your longest run from the last 30 days.',
-      detail: returning
-        ? `Your last run we know of was on ${formatDay(usable[usable.length - 1].run.startAt, offset)}. After a break we cannot give a fair distance, so begin with a short, easy run and build from there.${skipped}`
-        : `We have no recent runs to work from. One number from you is enough to start.${skipped}`,
+      detail: restFirst(restText, known),
       confidence: 'low',
+      sure: null,
       numbers: [],
-      caveat: painCaveat ?? (returning ? 'After time off, how you feel matters more than any number here.' : null),
+      caveat: returning && !restText ? 'After time off, how you feel matters more than any number here.' : null,
       limitKm: null,
       longestKm: null,
       longestRunId: null,
       longestAt: null,
       basis: 'none',
       planned: null,
-      rest: painCaveat !== null,
+      rest: restText !== null,
     }
   }
 
@@ -85,7 +88,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     { label: 'Longest run in the last 30 days', value: longestText },
     { label: 'Date of that run', value: dayText },
     { label: 'Added on top', value: '10%' },
-    { label: painCaveat ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
+    { label: restText ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
   ]
   if (planned) {
     numbers.push({ label: 'Your plan', value: planText(planned.km) })
@@ -104,13 +107,17 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
 
   return {
     status: 'ok',
-    headline: headline({ limitText, limitKm, planned, painful: painCaveat !== null, ranTodayM, gap, longestM, longestText }),
-    detail: `Your longest run in the last 30 days was ${longestText} on ${dayText}. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${sure}${leftOutText(leftOut, nowMs, longestM)}`,
+    headline: headline({ limitText, limitKm, planned, painful: restText !== null, ranTodayM, gap, longestM, longestText }),
+    detail: restFirst(
+      restText,
+      `Your longest run in the last 30 days was ${longestText} on ${dayText}. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${sure}${leftOutText(leftOut, nowMs, longestM)}`,
+    ),
     confidence,
+    sure,
     numbers,
     caveat: [
-      painCaveat ?? careText({ gap, usable, checkIns, nowMs, pain }) ?? pastInjuryText(profile),
-      painCaveat || useDeclared ? null : startingPointText(recent, longestM),
+      restText ? null : (careText({ gap, usable, checkIns, nowMs, pain }) ?? pastInjuryText(profile)),
+      restText || useDeclared ? null : startingPointText(recent, longestM),
       GUIDE_CAVEAT,
     ].filter(Boolean).join(' '),
     limitKm,
@@ -119,8 +126,13 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     longestAt,
     basis: useDeclared ? 'declared' : 'runs',
     planned,
-    rest: painCaveat !== null,
+    rest: restText !== null,
   }
+}
+
+/** The text of an answer, with the reason to rest in front when there is one. */
+function restFirst(restText, text) {
+  return restText ? `${restText} ${text}` : text
 }
 
 /** Names recent recordings we did not believe, when one would have set the limit. */

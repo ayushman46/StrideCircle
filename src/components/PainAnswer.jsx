@@ -1,10 +1,11 @@
 import { formatDay, formatKm } from '../lib/format.js'
+import Drawer from './Drawer.jsx'
+import { GlyphHeart } from './icons.jsx'
 
 const PainRuns = ({ runs }) => {
   if (!runs?.length) return null
   return (
-    <details className="drawer">
-      <summary>Show the runs before it started</summary>
+    <Drawer label="Show the runs before it started">
       <ul className="plain-list">
         {runs.map((run, index) => (
           <li key={run.runId ?? index}>
@@ -13,25 +14,31 @@ const PainRuns = ({ runs }) => {
           </li>
         ))}
       </ul>
-    </details>
+    </Drawer>
   )
 }
 
 /**
- * What the check-ins add up to. Shown as a notice, never as a diagnosis.
+ * What the check-ins add up to. Shown as a notice, never as a diagnosis: clay when it is time to see somebody,
+ * quiet when it is only worth watching.
  * `level={null}` is for above the page's own h1, where a lower heading would come out of order.
  */
 const PainAnswer = ({ pain, level = 2 }) => {
   if (!pain || pain.status === 'none') return null
-  const Line = `h${level}`
+  const Line = level ? `h${level}` : 'p'
+  const care = pain.status === 'see_physio'
+  const title = <Line className="notice-title">{level ? pain.headline : <strong>{pain.headline}</strong>}</Line>
   return (
-    <section className={pain.status === 'see_physio' ? 'notice warn' : 'notice'} aria-label="Pain">
-      {level ? (
-        <Line>{pain.headline}</Line>
+    <section className={care ? 'notice care' : 'notice'} aria-label="Pain">
+      {care ? (
+        <div className="notice-head">
+          <span className="glyph">
+            <GlyphHeart />
+          </span>
+          {title}
+        </div>
       ) : (
-        <p className="notice-title">
-          <strong>{pain.headline}</strong>
-        </p>
+        title
       )}
       {pain.detail && <p>{pain.detail}</p>}
       <PainRuns runs={pain.runsBefore} />

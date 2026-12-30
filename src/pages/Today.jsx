@@ -3,22 +3,26 @@ import { Link } from 'react-router-dom'
 import Answer from '../components/Answer.jsx'
 import CheckInForm from '../components/CheckInForm.jsx'
 import DistanceLane from '../components/DistanceLane.jsx'
+import Drawer from '../components/Drawer.jsx'
 import ErrorState from '../components/ErrorState.jsx'
+import { Arrow, GlyphRun, GlyphSun, GlyphTick } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import LongestForm from '../components/LongestForm.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
 import PlanInput from '../components/PlanInput.jsx'
 import RunCredit from '../components/RunCredit.jsx'
+import { RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
 import SyncButton from '../components/SyncButton.jsx'
 import { renewals } from '../lib/account.js'
 import { brandName } from '../lib/constants.js'
-import { formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
+import { formatDay, formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
 import { useDebounced, useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
 import { readPlan } from '../lib/plan.js'
 import { useKeepTimeZone, useMe, useToday } from '../lib/queries.js'
 import { blamesWeather } from '../lib/sources.js'
 import { glue } from '../lib/words.js'
+import '../styles/pages/today.css'
 
 const QUESTION = 'How far is safe today?'
 const WEEK = 7 * 86_400_000
@@ -36,30 +40,50 @@ const LastRun = ({ lastRun, onHold }) => {
   }
   // Nobody remembers how a run from last month felt.
   const isFresh = now - Date.parse(run.startAt) < WEEK
+  const asking = isFresh && !checkedIn && !saved && !open
+  const hot = explanation.reasons?.some((reason) => reason.kind === 'heat')
 
   return (
-    <section className="section">
-      <h2>Your last run</h2>
-      <div>
-        <Link className="row-link" to={`/runs/${run.id}`}>
-          <span className="row-main">{formatRunDayShort(run)}</span>
-          <span className="row-figure">{formatKm(run.distanceM)}</span>
-        </Link>
-        <p>{glue(explanation.headline)}</p>
-        <Sources run={run} weather={blamesWeather(explanation)} />
+    <section className="card">
+      <h2 className="title">Your last run</h2>
+      <Link className="run-row" to={`/runs/${run.id}`}>
+        <span className={hot ? 'glyph sun' : 'glyph'}>{hot ? <GlyphSun /> : <GlyphRun />}</span>
+        <span className="when">
+          <b>{formatRunDayShort(run)}</b>
+          {run.name && <span>{run.name}</span>}
+        </span>
+        <span className="dist">
+          {formatKm(run.distanceM)}
+          <Arrow />
+        </span>
+      </Link>
+      <p>{glue(explanation.headline)}</p>
+      <div className="split-row">
         <Link className="text-link" to={`/runs/${run.id}`}>
           See why
+          <Arrow />
         </Link>
+        <Sources run={run} weather={blamesWeather(explanation)} />
       </div>
-      <div ref={box} tabIndex={-1}>
-        <div aria-live="polite">{saved && <p>Check-in saved.</p>}</div>
-        {isFresh && !checkedIn && !saved && !open && (
-          <div className="stack">
+      <div className="check-in-slot" ref={box} tabIndex={-1}>
+        {(asking || open || saved) && <hr className="divide" />}
+        <div aria-live="polite">
+          {saved && (
+            <p className="saved">
+              <span className="glyph small">
+                <GlyphTick />
+              </span>
+              Check-in saved.
+            </p>
+          )}
+        </div>
+        {asking && (
+          <>
             <p>How did your body feel? It takes a few seconds.</p>
-            <button type="button" className="button plain" onClick={() => show(true)}>
+            <button type="button" className="button tonal" onClick={() => show(true)}>
               Check in
             </button>
-          </div>
+          </>
         )}
         {open && (
           <CheckInForm
@@ -83,25 +107,55 @@ const Today = () => {
   const [typed, setTyped] = useState('')
   const settled = useDebounced(typed)
   const plannedKm = parseKm(settled)
+  const now = useNow()
   const { data: me } = useMe()
   // Two answers: the limit stays put at the top while the plan below it changes with every keystroke.
   const today = useToday(null)
   const checked = useToday(plannedKm)
 
-  if (today.isPending) return <Loading question={QUESTION} lane />
+  const connections = me?.connections ?? []
+  const asked = renewals(me)
+  const broken = connections.filter((connection) => connection.needsReconnect)
+  const isSample = me?.user?.isDemo
+  // Known before the answer is, so they are in place while it loads and nothing is pushed down when it arrives.
+  const head = (
+    <>
+      <div className="page-head">
+        <p className="eyebrow">{formatDay(new Date(now).toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      </div>
+      {isSample && (
+        <p className="notice span">
+          You are looking at a sample runner with made-up runs. <Link to="/settings">Leave the sample</Link>
+        </p>
+      )}
+      {asked.includes('storage') && (
+        <p className="notice warn span">
+          We fetch no new runs until you agree to the new text. <Link to="/settings">Read it in Settings</Link>
+        </p>
+      )}
+      {asked.includes('ai') && (
+        <p className="notice span">
+          The text about AI wording changed, so it is off for now. <Link to="/settings">Read it in Settings</Link>
+        </p>
+      )}
+      {broken.map((connection) => (
+        <p className="notice warn span" key={connection.id}>
+          {brandName(connection.provider)} stopped sending runs. <Link to="/connect">Link it again</Link>
+        </p>
+      ))}
+    </>
+  )
+
+  if (today.isPending) return <Loading question={QUESTION} lane wide head={head} />
   if (!today.data) return <ErrorState error={today.error} onRetry={today.refetch} />
 
   const { safe, weekly, pain, sync } = today.data
   const lastRun = held ?? today.data.lastRun
-  const connections = me?.connections ?? []
-  const asked = renewals(me)
-  const broken = connections.filter((connection) => connection.needsReconnect)
   const plan = readPlan({ typed, settled, safe: checked.data?.safe })
   const failed = plan.waiting && plannedKm !== null && checked.isError
   // The marker may trail the box by a moment, because it carries its own distance. The words may not.
   const planned = plan.km === null ? null : (checked.data?.safe.planned ?? null)
   const over = Boolean(planned) && planned.level !== 'within'
-  const isSample = me?.user?.isDemo
   // Before there is a limit, the answer at the top already says to start short. Once is enough.
   const repeats = weekly?.kind === 'start_short' && safe.status !== 'ok'
   const showSaved = () => {
@@ -110,111 +164,96 @@ const Today = () => {
   }
 
   return (
-    <div className="page">
-      {isSample && (
-        <p className="notice">
-          You are looking at a sample runner with made-up runs. <Link to="/settings">Leave the sample</Link>
-        </p>
-      )}
-      {asked.includes('storage') && (
-        <p className="notice warn">
-          We fetch no new runs until you agree to the new text. <Link to="/settings">Read it in Settings</Link>
-        </p>
-      )}
-      {asked.includes('ai') && (
-        <p className="notice">
-          The text about AI wording changed, so it is off for now. <Link to="/settings">Read it in Settings</Link>
-        </p>
-      )}
-      {broken.map((connection) => (
-        <p className="notice warn" key={connection.id}>
-          {brandName(connection.provider)} stopped sending runs. <Link to="/connect">Link it again</Link>
-        </p>
-      ))}
-      {pain?.status === 'see_physio' && <PainAnswer pain={pain} level={null} />}
-
-      <Answer question={QUESTION} answer={safe} highlight={safe.limitKm && !safe.rest ? formatKm(safe.limitKm * 1000) : false}>
-        {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
-        {safe.limitKm > 0 && !safe.rest && (
-          <>
-            <DistanceLane
-              longestKm={safe.longestKm}
-              limitKm={safe.limitKm}
-              plannedKm={planned?.km ?? null}
-              over={over}
-            />
-            <PlanInput
-              value={typed}
-              onChange={setTyped}
-              answer={plan.answer}
-              invalid={plan.invalid}
-              waiting={plan.waiting}
-              painful={weekly?.kind === 'see_physio' || weekly?.kind === 'ease_pain'}
-              failed={failed}
-            />
-          </>
+    <div className="page wide today-page">
+      {head}
+      <div className="column">
+        <Answer
+          question={QUESTION}
+          answer={safe}
+          highlight={safe.limitKm && !safe.rest ? formatKm(safe.limitKm * 1000) : false}
+          scene={safe.rest ? <RestScene /> : null}
+        >
+          {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
+          {safe.limitKm > 0 && !safe.rest && (
+            <>
+              <DistanceLane
+                longestKm={safe.longestKm}
+                limitKm={safe.limitKm}
+                plannedKm={planned?.km ?? null}
+                over={over}
+              />
+              <PlanInput
+                value={typed}
+                onChange={setTyped}
+                answer={plan.answer}
+                invalid={plan.invalid}
+                waiting={plan.waiting}
+                painful={weekly?.kind === 'see_physio' || weekly?.kind === 'ease_pain'}
+                failed={failed}
+              />
+            </>
+          )}
+        </Answer>
+        {failed && (
+          <div className="notice" role="alert">
+            <p className="field-error">{checked.error.message}</p>
+            <button type="button" className="link-button" onClick={() => checked.refetch()}>
+              Check that distance again
+            </button>
+          </div>
         )}
-      </Answer>
-      {failed && (
-        <div role="alert">
-          <p className="field-error">{checked.error.message}</p>
-          <button type="button" className="link-button" onClick={() => checked.refetch()}>
-            Check that distance again
-          </button>
-        </div>
-      )}
 
-      {safe.status === 'needs_input' && (
-        <section className="section">
-          <h2>One question to get started</h2>
-          {/* This section goes away once saved. Show the answer it made possible. */}
-          <LongestForm onSaved={showSaved} />
-        </section>
-      )}
-
-      {safe.status === 'returning' && !safe.rest && (
-        <section className="section">
-          <h2>Did you run without your watch?</h2>
-          <details className="drawer">
-            <summary>Tell us your longest run</summary>
+        {safe.status === 'needs_input' && (
+          <section className="card">
+            <h2 className="title">One question to get started</h2>
+            {/* This section goes away once saved. Show the answer it made possible. */}
             <LongestForm onSaved={showSaved} />
-          </details>
-          <Link className="text-link" to="/plan">
-            See a simple 7-day plan
-          </Link>
-        </section>
-      )}
+          </section>
+        )}
 
-      {pain?.status === 'watch' && (
-        <div className="section quiet">
-          <PainAnswer pain={pain} />
-        </div>
-      )}
+        {safe.status === 'returning' && !safe.rest && (
+          <section className="card">
+            <h2 className="title">Did you run without your watch?</h2>
+            <Drawer label="Tell us your longest run">
+              <LongestForm onSaved={showSaved} />
+            </Drawer>
+            <Link className="text-link" to="/plan">
+              See a simple 7-day plan
+              <Arrow />
+            </Link>
+          </section>
+        )}
+      </div>
 
-      {weekly && !repeats && !(weekly.kind === 'see_physio' && pain?.status === 'see_physio') && (
-        <section className="section">
-          <p className="question">One thing to do this week</p>
-          <h2>{weekly.headline}</h2>
-          {weekly.detail && <p>{weekly.detail}</p>}
-          <Link className="text-link" to="/plan">
-            See a simple 7-day plan
-          </Link>
-        </section>
-      )}
+      <div className="column aside">
+        {pain && pain.status !== 'none' && <PainAnswer pain={pain} />}
 
-      {lastRun ? (
-        <LastRun key={lastRun.run.id} lastRun={lastRun} onHold={setHeld} />
-      ) : broken.length > 0 ? null : (
-        <section className="section">
-          <h2>No runs yet</h2>
-          <p>
-            Go for a run with your watch as usual. When the watch has synced to its own app, come back here and check
-            for new runs.
-          </p>
-        </section>
-      )}
+        {weekly && !repeats && !(weekly.kind === 'see_physio' && pain?.status === 'see_physio') && (
+          <section className="card">
+            <p className="eyebrow">One thing to do this week</p>
+            <h2 className="title">{weekly.headline}</h2>
+            {weekly.detail && <p>{weekly.detail}</p>}
+            <Link className="text-link" to="/plan">
+              See a simple 7-day plan
+              <Arrow />
+            </Link>
+          </section>
+        )}
 
-      <div className="section quiet">
+        {lastRun ? (
+          <LastRun key={lastRun.run.id} lastRun={lastRun} onHold={setHeld} />
+        ) : broken.length > 0 ? null : (
+          <section className="card">
+            <h2 className="title">No runs yet</h2>
+            <p>
+              Go for a run with your watch as usual. When the watch has synced to its own app, come back here and check
+              for new runs.
+            </p>
+          </section>
+        )}
+      </div>
+
+      <div className="span sync-row">
         {connections.length || isSample ? (
           <SyncButton lastSyncAt={sync?.lastSyncAt} auto={connections.length > 0 && !isSample} />
         ) : (

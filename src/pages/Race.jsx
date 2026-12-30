@@ -12,6 +12,7 @@ import { RACES, raceName } from '../lib/constants.js'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useRace } from '../lib/queries.js'
+import '../styles/pages/race.css'
 
 const QUESTION = 'What time can you honestly race?'
 
@@ -79,7 +80,7 @@ const Race = () => {
       {query.isPending && <Loading question={QUESTION} lane />}
       {query.isError && !query.data && <ErrorState error={query.error} onRetry={query.refetch} />}
       {race && (
-        <div className={query.isPlaceholderData ? 'page stale' : 'page'} aria-busy={query.isPlaceholderData}>
+        <div className={query.isPlaceholderData ? 'page race-page stale' : 'page race-page'} aria-busy={query.isPlaceholderData}>
           <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>
             {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
           </Answer>
@@ -87,7 +88,7 @@ const Race = () => {
       )}
       {/* Shown with the first answer, so nothing here is pushed down when it arrives. */}
       {!query.isPending && (
-        <div className="page">
+        <div className="page race-page">
           <div className="section quiet">
             <Choices
               legend="Distance"

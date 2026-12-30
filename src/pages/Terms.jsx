@@ -2,11 +2,12 @@ import { Link } from 'react-router-dom'
 import Contact from '../components/Contact.jsx'
 import DraftNote from '../components/DraftNote.jsx'
 import { useTitle } from '../lib/hooks.js'
+import '../styles/pages/terms.css'
 
 const Terms = () => {
   useTitle('Terms')
   return (
-    <div className="page words">
+    <div className="page words terms-page">
       <DraftNote />
       <h1>Terms</h1>
       <p className="lead">Stride Circle is a second opinion on your running. You decide what to do with it.</p>

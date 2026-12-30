@@ -36,6 +36,7 @@ export function explainRun({ run, runs, checkIns } = {}) {
           ? 'This run has no usable distance or time, so we cannot compare it.'
           : `We need 3 runs of a similar length from the 120 days before this one, and found ${have === 'no' ? 'none' : have}. A few more runs and we can say something fair.`,
       confidence: 'low',
+      sure: null,
       numbers: [
         ...(pace === null ? [] : [{ label: 'This run', value: formatPace(pace) }]),
         { label: 'Similar runs found', value: String(similar.length) },
@@ -84,12 +85,15 @@ export function explainRun({ run, runs, checkIns } = {}) {
         ? 'high'
         : 'medium'
       : 'low'
+  // An ordinary run that we are fairly sure about needs no sentence on how sure we are.
+  const sure = verdict !== 'usual' || confidence !== 'high' ? sureText(confidence, top) : null
 
   return {
     status: 'ok',
     headline: headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler: coolerDay(context) }),
-    detail: detail({ context, effort, top, confidence, count: similar.length }),
+    detail: detail({ context, effort, top, sure, count: similar.length }),
     confidence,
+    sure,
     numbers: [
       { label: 'This run', value: formatPace(pace) },
       { label: 'Your usual pace for this distance', value: formatPace(usual) },
@@ -262,10 +266,10 @@ function heatReason({ run, similar, earlier, verdict, deltaPct }) {
   const coolPaces = comparable.filter((r) => !isHot(r)).map(paceOf)
 
   const numbers = [
-    { label: 'Felt like', value: `${degrees} C` },
-    { label: 'Usual for similar runs', value: `${usualDegrees} C` },
+    { label: 'Felt like', value: `${degrees} °C` },
+    { label: 'Usual for similar runs', value: `${usualDegrees} °C` },
   ]
-  let text = `It felt like ${degrees} C, against ${usualDegrees} C on your similar runs. Heat slows most runners.`
+  let text = `It felt like ${celsius(degrees)}, against ${celsius(usualDegrees)} on your similar runs. Heat slows most runners.`
   if (hotPaces.length >= 3 && coolPaces.length >= 1) {
     const cost = Math.round(median(hotPaces) - median(coolPaces))
     if (cost > 0) {
@@ -403,6 +407,22 @@ function stopsReason(run) {
 
 // ---- words ----
 
+/** A temperature inside a sentence: 29 -> '29 °C'. The rows in `numbers` keep their own form. */
+function celsius(degrees) {
+  return `${degrees} \u00b0C`
+}
+
+/** How sure we are, in one sentence. It closes `detail`, and is also the answer's own `sure` field. */
+function sureText(confidence, top) {
+  return {
+    high: 'We are fairly sure, because there are plenty of similar runs to compare with.',
+    medium: 'We are moderately sure, because there are only a few similar runs to compare with.',
+    low: top
+      ? 'We are not very sure, because we cannot measure how much that mattered.'
+      : 'We are not guessing further, because many everyday things never show up in the data.',
+  }[confidence]
+}
+
 /** 35 -> '35 s per km', 65 -> '1 min 5 s per km' */
 function gapText(sec) {
   return `${formatDuration(Math.abs(sec))} per km`
@@ -452,7 +472,11 @@ function unexplained(context, effort) {
   const missing = Object.keys(known).filter((name) => known[name] === false).map((name) => missingName[name] ?? name)
 
   const parts = []
-  if (cooler) parts.push(`It felt like ${cooler.here} C, against ${cooler.usual} C on your similar runs. Many runners are quicker when it is cooler.`)
+  if (cooler) {
+    parts.push(
+      `It felt like ${celsius(cooler.here)}, against ${celsius(cooler.usual)} on your similar runs. Many runners are quicker when it is cooler.`,
+    )
+  }
   if (checked.length) {
     const names = joinWords(checked, 'and')
     parts.push(
@@ -467,7 +491,7 @@ function joinWords(items, word) {
   return items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} ${word} ${items[items.length - 1]}`
 }
 
-function detail({ context, effort, top, confidence, count }) {
+function detail({ context, effort, top, sure, count }) {
   const { run, similar, verdict } = context
   const parts = [`We compared this ${formatKm(run.distanceM)} run with ${count} similar runs you did before it.`]
   if (verdict === 'usual') {
@@ -492,16 +516,6 @@ function detail({ context, effort, top, confidence, count }) {
     if (here !== null && usual !== null && here - usual >= 5) parts.push('You did this on a hillier route than usual.')
   }
 
-  if (verdict !== 'usual' || confidence !== 'high') {
-    parts.push(
-      {
-        high: 'We are fairly sure, because there are plenty of similar runs to compare with.',
-        medium: 'We are moderately sure, because there are only a few similar runs to compare with.',
-        low: top
-          ? 'We are not very sure, because we cannot measure how much that mattered.'
-          : 'We are not guessing further, because many everyday things never show up in the data.',
-      }[confidence],
-    )
-  }
+  if (sure) parts.push(sure)
   return parts.join(' ')
 }

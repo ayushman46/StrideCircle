@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useTitle } from '../lib/hooks.js'
+import '../styles/pages/more.css'
 
 const LINKS = [
   ['/check-in', 'Check in', 'Tell us how your body feels'],
@@ -13,7 +14,7 @@ const LINKS = [
 const More = () => {
   useTitle('More')
   return (
-    <div className="page">
+    <div className="page more-page">
       <h1>More</h1>
       <ul className="rows lead">
         {LINKS.map(([to, title, sub]) => (

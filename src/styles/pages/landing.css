@@ -1,0 +1,163 @@
+/* The front page. Everything here starts with .landing-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+.landing-page {
+  max-width: var(--page-public);
+  gap: var(--space-8);
+}
+
+.landing-page .hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  padding-top: var(--space-5);
+}
+
+.landing-page .hero-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-content: center;
+}
+
+.landing-page .hero-copy > .small {
+  margin-top: calc(var(--space-2) * -1);
+}
+
+/* The sun, rising behind the top corner of the page. Decoration: it sits under everything and takes no room. */
+.landing-page .hero-sun {
+  position: absolute;
+  z-index: -1;
+  top: -6.5rem;
+  right: -5.5rem;
+  width: 15rem;
+  height: 15rem;
+  border-radius: 50%;
+  background: var(--sun-soft);
+}
+
+.landing-page .hero-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.landing-page .example-note {
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.landing-page .examples,
+.landing-page .pairing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--stack);
+}
+
+/* Two example cards side by side are as tall as each other, with the numbers row at the foot of both. */
+.landing-page .answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.landing-page .answer .numbers {
+  margin-top: auto;
+}
+
+.landing-page .answer .numbers > summary {
+  font-size: var(--text-sm);
+}
+
+/* The closing panel: the accent as a surface. */
+.landing-page .closing {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  padding: var(--space-8) var(--card-pad);
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+  color: var(--on-panel);
+}
+
+.landing-page .closing p {
+  max-width: 30rem;
+  color: var(--on-panel-soft);
+}
+
+.landing-page .closing::after {
+  content: '';
+  position: absolute;
+  right: -5rem;
+  bottom: -9rem;
+  width: 17rem;
+  height: 17rem;
+  border-radius: 50%;
+  background: var(--panel-quiet);
+}
+
+.landing-page .closing > * {
+  position: relative;
+  z-index: 1;
+}
+
+.landing-page .closing :focus-visible {
+  outline-color: var(--on-panel);
+}
+
+.landing-page .closing .field-error {
+  color: var(--on-panel);
+}
+
+@media (min-width: 45rem) {
+  .landing-page .examples,
+  .landing-page .pairing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .landing-page .hero-sun {
+    top: -9rem;
+    right: -4rem;
+    width: 26rem;
+    height: 26rem;
+  }
+
+  .landing-page .closing {
+    padding: var(--space-10) var(--space-9);
+  }
+
+  .landing-page .closing::after {
+    right: -4rem;
+    bottom: -13rem;
+    width: 26rem;
+    height: 26rem;
+  }
+}
+
+@media (min-width: 65rem) {
+  .landing-page {
+    gap: var(--space-10);
+  }
+
+  .landing-page .hero {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: var(--space-9);
+    align-items: center;
+    padding-block: var(--space-8) var(--space-4);
+  }
+
+  .landing-page .hero-sun {
+    top: -7rem;
+    right: -9rem;
+    width: 34rem;
+    height: 34rem;
+  }
+
+  .landing-page .hero .answer {
+    --card-pad: var(--space-7);
+  }
+}

@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import AiFacts from '../components/AiFacts.jsx'
 import Choices from '../components/Choices.jsx'
+import Drawer from '../components/Drawer.jsx'
 import FormError from '../components/FormError.jsx'
 import InjuriesForm from '../components/InjuriesForm.jsx'
 import LongestForm from '../components/LongestForm.jsx'
@@ -22,6 +23,7 @@ import {
   useSaveProfile,
   useUnlink,
 } from '../lib/queries.js'
+import '../styles/pages/settings.css'
 
 const KEEP = [
   { value: 'keep', label: 'Keep my runs' },
@@ -51,8 +53,7 @@ const Watch = ({ connection, onUnlinked }) => {
           Link {name} again
         </Link>
       )}
-      <details className="drawer">
-        <summary>Unlink {name}</summary>
+      <Drawer label={`Unlink ${name}`}>
         <div className="stack">
           <Choices
             legend={`What should happen to the runs from ${name}?`}
@@ -76,7 +77,7 @@ const Watch = ({ connection, onUnlinked }) => {
             {runs === 'delete' ? `Unlink ${name} and delete its runs` : `Unlink ${name}`}
           </button>
         </div>
-      </details>
+      </Drawer>
     </li>
   )
 }
@@ -248,8 +249,7 @@ const DeleteEverything = () => {
   }
 
   return (
-    <details className="drawer" id="delete" open={open}>
-      <summary>Delete everything</summary>
+    <Drawer label="Delete everything" id="delete" open={open}>
       <form className="stack" onSubmit={submit}>
         <p>
           This unlinks your watches and deletes your runs, check-ins, answers and past race ranges. It cannot be undone.
@@ -273,7 +273,7 @@ const DeleteEverything = () => {
           Delete everything
         </button>
       </form>
-    </details>
+    </Drawer>
   )
 }
 
@@ -293,7 +293,7 @@ const Settings = () => {
       : 'Your answers and any runs you kept stay saved. To come back, link again a watch whose runs you kept. If you kept none, link the last watch you unlinked.'
 
   return (
-    <div className="page">
+    <div className="page settings-page">
       <h1>Settings</h1>
       {asked.includes('storage') && <StorageRenewal />}
       <section className="section">

@@ -2,6 +2,7 @@ import ErrorState from '../components/ErrorState.jsx'
 import Loading from '../components/Loading.jsx'
 import { useTitle } from '../lib/hooks.js'
 import { useAccuracy } from '../lib/queries.js'
+import '../styles/pages/accuracy.css'
 
 const QUESTION = 'How often are our race ranges right?'
 
@@ -15,7 +16,7 @@ const Accuracy = () => {
   const { ready, races, inside } = query.data
 
   return (
-    <div className="page">
+    <div className="page accuracy-page">
       <p className="question">{QUESTION}</p>
       {ready ? (
         <>

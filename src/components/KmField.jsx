@@ -1,5 +1,6 @@
 import { useId } from 'react'
 
+/** A distance in kilometres: a well with the unit inside it. */
 const KmField = ({ label, hint, value, onChange, error }) => {
   const id = useId()
   return (
@@ -10,10 +11,9 @@ const KmField = ({ label, hint, value, onChange, error }) => {
           {hint}
         </p>
       )}
-      <div className="with-unit">
+      <div className="field-box">
         <input
           id={id}
-          className="input"
           type="text"
           inputMode="decimal"
           autoComplete="off"

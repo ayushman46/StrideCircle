@@ -1,17 +1,17 @@
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import { formatKm } from '../lib/format.js'
+import { useWidth } from '../lib/measure.js'
+import LaneFlag from './LaneFlag.jsx'
 
-const TOP = 30
-const HEIGHT = 56
-const BOTTOM = TOP + HEIGHT
-// Room to the right of the last mark, wide enough for the plan's plate on a 360 px phone.
+// The stage is 80 px tall: the flag on top, the 28 px track from 44 px down, and the pin standing a little proud.
+const TRACK = 28
+const MID = 44 + TRACK / 2
+// Room to the right of the last mark, so the plan's ring never sits against the end of the lane.
 const ROOM = 1.46
-// The scale holds still for ordinary plans, so the marker is what moves across the line.
+// The scale holds still for ordinary plans, so the ring is what moves along the lane.
 const STILL = 1.75
 
 const km = (value) => formatKm(value * 1000)
-
-const tickStep = (max) => (max <= 25 ? 1 : max <= 60 ? 5 : 10)
 
 function describe({ longestKm, limitKm, plannedKm, over }) {
   const parts = []
@@ -21,89 +21,72 @@ function describe({ longestKm, limitKm, plannedKm, over }) {
   return parts.join(' ')
 }
 
-/** A track lane: how far you have run lately, where the limit is, and where today's plan lands. */
+/**
+ * A lane: filled as far as you have run lately, a flag at the limit, and today's plan as a ring that crosses into
+ * clay hatching when it is past the limit. Everything that depends on the distances is an SVG attribute, in per
+ * cent of the lane, so nothing needs a style attribute.
+ */
 const DistanceLane = ({ longestKm, limitKm, plannedKm = null, over = false }) => {
   const id = useId()
+  const stage = useRef(null)
+  const width = useWidth(stage)
   if (!limitKm) return null
 
   const max = Math.max(limitKm * STILL, (longestKm ?? 0) * ROOM, (plannedKm ?? 0) * ROOM)
   const pct = (value) => `${((value / max) * 100).toFixed(2)}%`
-  const labelSide = (value) => (value / max > 0.5 ? 'end' : 'start')
-
-  const step = tickStep(max)
-  const ticks = Array.from({ length: Math.floor(max / step) }, (_, index) => (index + 1) * step)
-
-  const text = plannedKm ? `Plan ${km(plannedKm)}` : ''
-  const plate = 14 + text.length * 7.8
-  // Behind the marker while it is inside the limit, ahead of it once it has crossed.
-  const behind = !over && plannedKm / max > 0.28
 
   return (
-    <figure className="lane">
-      <svg height="116" aria-hidden="true" focusable="false">
-        <defs>
-          <pattern id={id} width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect className="lane-hatch-ground" width="12" height="12" />
-            <line className="lane-hatch-line" x1="2.5" x2="2.5" y1="0" y2="12" />
-          </pattern>
-        </defs>
-
-        <rect className="lane-surface" x="0" y={TOP} width="100%" height={HEIGHT} />
-        {longestKm > 0 && <rect className="lane-done" x="0" y={TOP} width={pct(longestKm)} height={HEIGHT} />}
-        {over && (
-          <rect
-            x={pct(limitKm)}
-            y={TOP}
-            width={pct(plannedKm - limitKm)}
-            height={HEIGHT}
-            fill={`url(#${id})`}
-          />
-        )}
-        {ticks.map((value) => (
-          <line
-            key={value}
-            className={value < (longestKm ?? 0) ? 'lane-tick on-fill' : 'lane-tick'}
-            x1={pct(value)}
-            x2={pct(value)}
-            y1={BOTTOM - 8}
-            y2={BOTTOM}
-          />
-        ))}
-        <line className="lane-edge" x1="0" x2="100%" y1={TOP} y2={TOP} />
-        <line className="lane-edge" x1="0" x2="100%" y1={BOTTOM} y2={BOTTOM} />
-
-        <line className="lane-limit" x1={pct(limitKm)} x2={pct(limitKm)} y1={TOP - 8} y2={BOTTOM + 6} />
-        <text
-          className="lane-label"
-          x={pct(limitKm)}
-          y={TOP - 12}
-          dx={labelSide(limitKm) === 'end' ? 3 : -3}
-          textAnchor={labelSide(limitKm)}
-        >
-          Limit {km(limitKm)}
-        </text>
-        {longestKm > 0 && (
-          <text
-            className="lane-label"
-            x={pct(longestKm)}
-            y={BOTTOM + 22}
-            dx={labelSide(longestKm) === 'end' ? -4 : 8}
-            textAnchor={labelSide(longestKm)}
-          >
-            Longest lately {km(longestKm)}
-          </text>
-        )}
-
-        {plannedKm && (
-          <svg className={over ? 'lane-marker over' : 'lane-marker'} x={pct(plannedKm)} y="0">
-            <line x1="0" x2="0" y1={TOP + 4} y2={BOTTOM - 4} />
-            <rect x={behind ? -plate : 0} y={TOP + 12} width={plate} height="30" />
-            <text x={behind ? -plate / 2 : plate / 2} y={TOP + 33} textAnchor="middle">
-              {text}
-            </text>
+    <figure className={over ? 'lane over' : 'lane'}>
+      <div className="lane-stage" ref={stage} aria-hidden="true">
+        <div className="lane-track">
+          <svg height={TRACK} focusable="false">
+            <defs>
+              <pattern id={id} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+                <rect className="lane-hatch-ground" width="7" height="7" />
+                <line className="lane-hatch-line" x1="1" x2="1" y1="0" y2="7" />
+              </pattern>
+            </defs>
+            <rect className="lane-room" x="0" y="0" width={pct(limitKm)} height={TRACK} />
+            {longestKm > 0 && (
+              <rect className="lane-fill" x="0" y="0" width={pct(longestKm)} height={TRACK} rx={TRACK / 2} />
+            )}
+            {over && (
+              <rect
+                className="lane-over"
+                x={pct(limitKm)}
+                y="0"
+                width={pct(plannedKm - limitKm)}
+                height={TRACK}
+                fill={`url(#${id})`}
+              />
+            )}
           </svg>
+        </div>
+        <svg className="lane-marks" focusable="false">
+          <line className="lane-pin" x1={pct(limitKm)} x2={pct(limitKm)} y1="37.5" y2="78.5" />
+          <LaneFlag at={limitKm / max} stage={width} label="Limit" value={km(limitKm)} />
+          {plannedKm > 0 && (
+            <svg className="lane-plan" x={pct(plannedKm)} y={MID}>
+              <circle className="halo" r="17" />
+              <circle className="ring" r="11.5" />
+            </svg>
+          )}
+        </svg>
+      </div>
+      <ul className="key" aria-hidden="true">
+        {longestKm > 0 && (
+          <li>
+            <span className="swatch" />
+            Longest lately <b>{km(longestKm)}</b>
+          </li>
         )}
-      </svg>
+        {plannedKm > 0 && (
+          <li>
+            <span className={over ? 'swatch ring over' : 'swatch ring'} />
+            Your plan <b>{km(plannedKm)}</b>
+          </li>
+        )}
+      </ul>
       <figcaption className="visually-hidden">{describe({ longestKm, limitKm, plannedKm, over })}</figcaption>
     </figure>
   )

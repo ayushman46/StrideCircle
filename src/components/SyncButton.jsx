@@ -34,13 +34,13 @@ const SyncButton = ({ lastSyncAt, auto }) => {
 
   const results = sync.data?.results ?? []
   return (
-    <div>
-      <div className="sync-line">
+    <div className="sync">
+      <div className="split-row">
         <button type="button" className="link-button" onClick={() => mutate()} disabled={sync.isPending}>
           {sync.isPending ? 'Checking for new runs' : 'Check for new runs'}
         </button>
         {lastSyncAt && !sync.isPending && (
-          <span className="muted small">Last checked {formatAgo(lastSyncAt, now)}</span>
+          <span className="sources">Last checked {formatAgo(lastSyncAt, now)}</span>
         )}
       </div>
       <div aria-live="polite">

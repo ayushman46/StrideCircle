@@ -177,6 +177,7 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
       : `You can honestly aim for ${name} in ${range}.`,
     detail: `This comes from ${source}, ${formatClock(best.sec)} on ${basisDay}. ${sure}`,
     confidence,
+    sure,
     numbers: [
       { label: 'Fast end', value: formatClock(lowSec) },
       { label: 'Most likely', value: formatClock(midSec) },
@@ -199,6 +200,7 @@ function needsInput(distanceM, headline, detail) {
     headline,
     detail,
     confidence: 'low',
+    sure: null,
     numbers: [],
     caveat: null,
     distanceM,

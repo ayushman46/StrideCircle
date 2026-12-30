@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import Drawer from './Drawer.jsx'
 
 /** What agreeing means, in full: said when a watch is linked and again when the text has changed. */
 const HealthData = () => (
@@ -8,10 +9,8 @@ const HealthData = () => (
       rounded place and dates, to look up the weather, and is not told who you are. Groq, an AI company in the United
       States, gets a finished explanation only if you turn on AI wording, which is a separate choice.
     </p>
-    <details className="drawer">
-      <summary>Show everything we store</summary>
-      <div className="stack">
-        <h3>What is stored</h3>
+    <Drawer label="Show everything we store" small>
+        <h3 className="eyebrow">What is stored</h3>
         <ul className="plain-list">
           <li>Each run’s date, name, distance, times, stops, climbing, average and highest heart rate</li>
           <li>Time, stops and average heart rate for each kilometre, and your fastest standard distances</li>
@@ -21,13 +20,12 @@ const HealthData = () => (
           <li>What you type in: pain, effort and notes in check-ins, race times, past injuries and other answers</li>
           <li>The race ranges we gave you, what you agreed to, and the days you opened the site</li>
         </ul>
-        <h3>What is thrown away</h3>
-        <ul className="plain-list">
+        <h3 className="eyebrow">What is thrown away</h3>
+        <ul className="plain-list not">
           <li>Your GPS route</li>
           <li>Second-by-second heart rate, speed and height</li>
         </ul>
-      </div>
-    </details>
+    </Drawer>
     <p>
       You can change your mind at any time. In Settings, unlink a watch to stop new runs, or delete everything.{' '}
       <Link to="/privacy">Read the privacy page</Link>

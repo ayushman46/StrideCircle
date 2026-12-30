@@ -18,6 +18,7 @@ import { useMarkRace, useMe, useRun, useWording } from '../lib/queries.js'
 import { raceChoices } from '../lib/races.js'
 import { isBlankTime, timeProblem, toFields, toSeconds } from '../lib/time.js'
 import { glue } from '../lib/words.js'
+import '../styles/pages/run.css'
 
 const KINDS = {
   hills: 'hills',
@@ -245,7 +246,7 @@ const Run = () => {
   if (query.isPending) return <Loading question="Why did it go that way?" />
   if (query.error?.status === 404) {
     return (
-      <div className="page stack">
+      <div className="page run-page">
         <h1>We could not find that run</h1>
         <p>It may have been deleted when a watch was unlinked.</p>
         <Link className="button" to="/runs">
@@ -261,7 +262,7 @@ const Run = () => {
   const splits = (run.splits ?? []).filter((split) => split.sec > 0)
 
   return (
-    <div className="page">
+    <div className="page run-page">
       <Answer
         question={`${formatRunDay(run)}, ${formatRunTime(run)}. Why did it go that way?`}
         answer={explanation}

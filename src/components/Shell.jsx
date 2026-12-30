@@ -4,19 +4,52 @@ import { waysIn } from '../lib/access.js'
 import { usePageName } from '../lib/hooks.js'
 import { useMe } from '../lib/queries.js'
 import Boundary from './Boundary.jsx'
+import { IconMore, IconRace, IconRecords, IconRuns, IconSettings, IconToday, Mark } from './icons.jsx'
 import Loading from './Loading.jsx'
 import Notices from './Notices.jsx'
 
 const NAV = [
-  ['/today', 'Today'],
-  ['/runs', 'Runs'],
-  ['/race', 'Race'],
-  ['/records', 'Records'],
-  ['/more', 'More'],
+  ['/today', 'Today', IconToday],
+  ['/runs', 'Runs', IconRuns],
+  ['/race', 'Race', IconRace],
+  ['/records', 'Records', IconRecords],
+  ['/more', 'More', IconMore],
 ]
 
 const UNDER_MORE = ['/settings', '/check-in', '/plan', '/accuracy', '/privacy', '/terms']
 
+/**
+ * The header of a visitor. Nothing is shown until the account is known: a button that arrived late would push the
+ * links beside it. The same links are in the footer of every page.
+ */
+const PublicLinks = ({ me, pathname }) => {
+  if (!me) return null
+  const signedIn = Boolean(me.user)
+  return (
+    <>
+      {!signedIn && pathname !== '/accuracy' && (
+        <Link className="quiet-link" to="/accuracy">
+          Our accuracy
+        </Link>
+      )}
+      {!signedIn && pathname !== '/privacy' && (
+        <Link className="quiet-link" to="/privacy">
+          Privacy
+        </Link>
+      )}
+      {!signedIn && waysIn(me).linkingOpen && pathname !== '/connect' && (
+        <Link className="button tonal compact" to="/connect">
+          Link your watch
+        </Link>
+      )}
+    </>
+  )
+}
+
+/**
+ * The frame around every page. The order here is the reading and tab order at every width: header, navigation,
+ * main, footer. styles/shell.css turns the navigation into a bar on a phone and a rail on a desk.
+ */
 const Shell = () => {
   const { data: me } = useMe()
   const { pathname } = useLocation()
@@ -34,27 +67,34 @@ const Shell = () => {
   }, [pathname])
 
   return (
-    <div className={showNav ? 'shell has-nav' : 'shell'}>
+    <div className={showNav ? 'shell has-tabs' : 'shell public'}>
       <a className="skip-link" href="#main">
         Skip to the page
       </a>
-      <header className={showNav ? 'top with-nav' : 'top'}>
+      <header className="top">
         <Link className="wordmark" to={signedIn ? '/today' : '/'}>
-          <img src="/mark.svg" alt="" width="26" height="26" />
+          <Mark />
           Stride Circle
         </Link>
-        {me && !signedIn && waysIn(me).linkingOpen && pathname !== '/connect' && (
-          <Link className="top-link" to="/connect">
-            Link your watch
-          </Link>
-        )}
+        <div className="top-links">
+          {showNav ? (
+            pathname !== '/settings' && (
+              <Link className="icon-button" to="/settings" aria-label="Settings">
+                <IconSettings />
+              </Link>
+            )
+          ) : (
+            <PublicLinks me={me} pathname={pathname} />
+          )}
+        </div>
       </header>
       {showNav && (
-        <nav className="nav" aria-label="Main">
+        <nav className="tabs" aria-label="Main">
           <ul>
-            {NAV.map(([to, label]) => (
+            {NAV.map(([to, label, Icon]) => (
               <li key={to}>
                 <Link
+                  className="tab"
                   to={to}
                   aria-current={
                     pathname === to ||
@@ -64,6 +104,7 @@ const Shell = () => {
                       : undefined
                   }
                 >
+                  <Icon />
                   {label}
                 </Link>
               </li>
@@ -83,18 +124,20 @@ const Shell = () => {
         </Boundary>
       </main>
       <footer className="foot">
-        <p>A guide for ordinary running, not medical advice. If something hurts, see a professional.</p>
-        <ul>
-          <li>
-            <Link to="/accuracy">Our accuracy</Link>
-          </li>
-          <li>
-            <Link to="/privacy">Privacy</Link>
-          </li>
-          <li>
-            <Link to="/terms">Terms</Link>
-          </li>
-        </ul>
+        <div className="foot-inner">
+          <p>A guide for ordinary running, not medical advice. If something hurts, see a professional.</p>
+          <ul>
+            <li>
+              <Link to="/accuracy">Our accuracy</Link>
+            </li>
+            <li>
+              <Link to="/privacy">Privacy</Link>
+            </li>
+            <li>
+              <Link to="/terms">Terms</Link>
+            </li>
+          </ul>
+        </div>
       </footer>
     </div>
   )

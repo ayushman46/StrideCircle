@@ -8,6 +8,7 @@ import { areaName, painName } from '../lib/constants.js'
 import { formatDay } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useCheckIns, useRemoveCheckIn } from '../lib/queries.js'
+import '../styles/pages/check-in.css'
 
 const PAGE = 10
 
@@ -74,7 +75,7 @@ const CheckIn = () => {
   const pain = list.data?.pain ?? saved?.pain
 
   return (
-    <div className="page">
+    <div className="page check-in-page">
       {saved ? (
         <div className="stack">
           <h1 ref={heading} tabIndex={-1}>

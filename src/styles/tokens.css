@@ -1,79 +1,284 @@
-/* Stand-ins sized like Barlow, so text keeps its place when the real font arrives. */
+/*
+  Stride Circle, "Calm coach". Every colour, size and duration in the site is named here and nowhere else.
+
+  Colour is written twice: the light value in :root, the dark value in the prefers-color-scheme block under it.
+  light-dark() would say each once, but Chrome before 123 and Safari before 17.5 do not know it, and those are
+  still inside the three years of browsers this site supports. Change a colour in both places.
+
+  Contrast is calculated, not eyeballed: tests/web/contrast.test.js reads this file and fails if any pair the
+  components rely on drops under WCAG AA (4.5:1 for text, 3:1 for controls and marks in a drawing).
+*/
+
+/* ---------- Fonts: self-hosted, Latin first. The two normal files are preloaded by vite.config.js. */
+
 @font-face {
-  font-family: 'Barlow stand-in';
-  src: local('Arial');
-  size-adjust: 94.6%;
+  font-family: 'Hanken Grotesk';
+  src: url('@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Names such as Łukasz or Šárka. Fetched only when a page shows one of these letters. */
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-ext-wght-normal.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 @font-face {
-  font-family: 'Barlow Condensed stand-in';
+  font-family: 'Instrument Serif';
+  src: url('@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('@fontsource/instrument-serif/files/instrument-serif-latin-ext-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/*
+  Stand-ins: system fonts resized to the width of the real ones, so a line breaks in the same place before and
+  after the real font arrives and nothing on the page moves. The numbers are measured, not guessed: each is the
+  width of the real font over the width of the system one, for a page's worth of this site's own sentences.
+  Measure again with `node tests/web/measure-fonts.mjs` if a font is ever replaced.
+*/
+@font-face {
+  font-family: 'Hanken stand-in';
+  src: local('Arial');
+  font-weight: 100 599;
+  size-adjust: 100.3%;
+}
+
+@font-face {
+  font-family: 'Hanken stand-in';
   src: local('Arial Bold'), local('Arial-BoldMT');
-  font-weight: 600 700;
-  size-adjust: 75.3%;
+  font-weight: 600 900;
+  size-adjust: 94.7%;
+}
+
+@font-face {
+  font-family: 'Instrument stand-in';
+  src: local('Times New Roman'), local('TimesNewRomanPSMT');
+  size-adjust: 81.2%;
 }
 
 :root {
   color-scheme: light dark;
 
-  --ground: #eef2f0;
-  --raised: #ffffff;
-  --lane: #d6e0dc;
-  --ink: #10231f;
-  --muted: #47605a;
-  --rule: #b4c3bd;
-  --control: #6b827b;
-  --teal: #0f766e;
-  --teal-press: #0a5a54;
-  --on-teal: #ffffff;
-  --yellow: #f2d13c;
-  --on-yellow: #10231f;
-  --brick: #9a3e2a;
-  --on-brick: #ffffff;
+  /* ---------- Colour: surfaces. Warm oat paper in the light, warm charcoal in the dark. Never pure white or black. */
+  --ground: #f6f1e9; /* the page */
+  --surface: #fffdf9; /* cards */
+  --sunken: #eee7db; /* wells: inputs, tracks, quiet chips */
+  --line: #e2d9cb; /* hairlines. Decoration only, never the edge of a control */
+  --control: #857e70; /* the edge of a control: 3:1 on every surface */
 
-  --s1: 0.25rem;
-  --s2: 0.5rem;
-  --s3: 0.75rem;
-  --s4: 1rem;
-  --s5: 1.5rem;
-  --s6: 2rem;
-  --s7: 3rem;
-  --s8: 4.5rem;
+  /* ---------- Colour: ink */
+  --ink: #1c2521;
+  --muted: #55605a;
 
-  --text: 'Barlow', 'Barlow stand-in', 'Helvetica Neue', Arial, sans-serif;
-  --bib: 'Barlow Condensed', 'Barlow Condensed stand-in', 'Arial Narrow', Arial, sans-serif;
-  --size-small: 0.9375rem;
-  --size-body: 1.0625rem;
-  --size-lead: 1.1875rem;
-  --size-h2: 1.625rem;
-  --size-answer: clamp(2.375rem, 10.5vw, 4.5rem);
-  --size-title: clamp(2.125rem, 8.5vw, 3.25rem);
+  /* ---------- Colour: the one accent. Pine: buttons, links, the highlighted figure, the filled part of a drawing. */
+  --accent: #1f6b52;
+  --accent-press: #16503d;
+  --on-accent: #ffffff;
+  --accent-soft: #ddebdf; /* the tint behind a highlighted figure, a tonal button, a chosen tab */
+  --accent-ink: #164e3c; /* text on the tint */
 
-  --gutter: 1.125rem;
-  --column: 40rem;
-  --wide: 62rem;
-  --nav-height: 3.75rem;
-  --target: 2.75rem;
-}
+  /* The closing panel: the accent as a surface. Deep pine in both themes, so the dark page stays quiet. */
+  --panel: #1f6b52;
+  --on-panel: #ffffff;
+  --panel-ink: #1f6b52; /* text on a button that sits on the panel */
 
-@media (min-width: 50rem) {
-  :root {
-    --gutter: 2.5rem;
-  }
+  /* ---------- Colour: caution. Clay, for "past the limit", "rest" and things that went wrong. Never decoration. */
+  --caution: #9c4316; /* text */
+  --caution-soft: #f9e4d2; /* the card behind it */
+  --caution-solid: #c2602d; /* marks in a drawing */
+
+  /* ---------- Colour: drawings only. The sun and its sky. No text is ever set on these except --on-sun. */
+  --sun: #f2b872;
+  --sun-soft: #fbe6c8;
+  --on-sun: #2a1c0c;
+  --hill: #cfe2d3;
+  --hill-far: #e3ece0;
+
+  /* ---------- Colour: effects */
+  --shadow-tint: rgb(84 62 28 / 0.1);
+  --shadow-tint-soft: rgb(84 62 28 / 0.06);
+  --edge: rgb(84 62 28 / 0.09); /* the 1 px rim that keeps a card crisp */
+  --scrim: rgb(246 241 233 / 0.86); /* behind the floating tab bar */
+  --focus: var(--accent);
+
+  /* ---------- Colour: mixes. Worked out from the tokens above, so they follow the theme by themselves. */
+  --accent-quiet: color-mix(in oklab, var(--accent) 32%, var(--sunken)); /* room left in a lane, a past range */
+  --accent-faint: color-mix(in oklab, var(--accent) 30%, var(--sunken)); /* the unlikely ends of a race band */
+  --accent-soft-press: color-mix(in oklab, var(--accent-soft) 88%, var(--accent));
+  --caution-line: color-mix(in oklab, var(--caution-solid) 30%, transparent);
+  --sun-pale: color-mix(in oklab, var(--sun) 45%, var(--sun-soft));
+  --panel-quiet: color-mix(in oklab, var(--on-panel) 9%, var(--panel));
+  --on-panel-soft: color-mix(in oklab, var(--on-panel) 90%, var(--panel));
+  --on-panel-edge: color-mix(in oklab, var(--on-panel) 62%, var(--panel));
+  --night-hill: color-mix(in oklab, var(--accent) 26%, var(--sunken));
+  --night-hill-far: color-mix(in oklab, var(--accent) 12%, var(--sunken));
+
+  /* ---------- Type. Two voices: the serif is the coach speaking, the grotesque is everything you read or press. */
+  --font-voice: 'Instrument Serif', 'Instrument stand-in', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-ui: 'Hanken Grotesk', 'Hanken stand-in', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+
+  /* size / line height. Body never drops under 17 px; nothing a runner must read drops under 13 px. */
+  --text-xs: 0.8125rem; /* 13  labels in drawings, tab bar */
+  --lh-xs: 1.125rem;
+  --text-sm: 0.9375rem; /* 15  eyebrows, captions, cautions */
+  --lh-sm: 1.375rem;
+  --text-md: 1.0625rem; /* 17  body */
+  --lh-md: 1.625rem;
+  --text-lg: 1.1875rem; /* 19  lead, card titles on a phone */
+  --lh-lg: 1.75rem;
+  --text-xl: 1.375rem; /* 22  section titles */
+  --lh-xl: 1.75rem;
+  --text-2xl: 1.75rem; /* 28  the answer inside an example card, page titles */
+  --lh-2xl: 2.125rem;
+  --text-voice: clamp(2.25rem, 1.72rem + 2.25vw, 3.25rem); /* 36 to 52: the one plain answer */
+  --lh-voice: 1.1;
+  --text-display: clamp(2.75rem, 1.6rem + 4.9vw, 4.75rem); /* 44 to 76: the landing headline */
+  --lh-display: 1.02;
+
+  --weight-body: 400;
+  --weight-medium: 550;
+  --weight-strong: 650;
+  --tracking-tight: -0.012em;
+
+  /* ---------- Spacing: a 4 px base. Cards breathe at 20 on a phone and 32 on a desk. */
+  --space-1: 0.25rem; /* 4 */
+  --space-2: 0.5rem; /* 8 */
+  --space-3: 0.75rem; /* 12 */
+  --space-4: 1rem; /* 16 */
+  --space-5: 1.25rem; /* 20 */
+  --space-6: 1.5rem; /* 24 */
+  --space-7: 2rem; /* 32 */
+  --space-8: 2.5rem; /* 40 */
+  --space-9: 3rem; /* 48 */
+  --space-10: 4rem; /* 64 */
+  --space-11: 6rem; /* 96 */
+
+  --gutter: var(--space-4);
+  --card-pad: var(--space-5);
+  --stack: var(--space-4); /* between cards */
+  --measure: 34rem; /* the longest line of running text */
+  --page: 40rem; /* one column of cards */
+  --page-wide: 62rem; /* a column and an aside */
+  --page-public: 72rem; /* the front page */
+  --target: 2.75rem; /* 44 px: the smallest thing a thumb is asked to hit */
+  --control-height: 3.25rem; /* 52 px: buttons */
+  --field-height: 3.5rem; /* 56 px: fields */
+  --top-height: 3.75rem;
+  --tabbar-height: 4.25rem;
+  --rail-width: 16.5rem;
+
+  /* ---------- Radius: soft everywhere, and bigger things are rounder. */
+  --radius-xs: 0.5rem; /* 8   the highlight behind a figure */
+  --radius-sm: 0.75rem; /* 12  chips, icon tiles */
+  --radius-md: 1rem; /* 16  fields, inset panels */
+  --radius-lg: 1.5rem; /* 24  cards */
+  --radius-xl: 2rem; /* 32  the answer card, the closing panel */
+  --radius-full: 999px; /* buttons, tracks, the tab bar */
+
+  /* ---------- Shadow: warm, low and wide. Cards rest on the page; only the tab bar floats. */
+  --shadow-1: 0 0 0 1px var(--edge), 0 1px 2px var(--shadow-tint-soft);
+  --shadow-2: 0 0 0 1px var(--edge), 0 1px 2px var(--shadow-tint-soft), 0 10px 28px -6px var(--shadow-tint);
+  --shadow-3: 0 0 0 1px var(--edge), 0 2px 6px var(--shadow-tint-soft), 0 18px 44px -8px var(--shadow-tint);
+
+  /* ---------- Motion: short and soft. Things settle; nothing bounces, counts up or celebrates. */
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-press: 120ms; /* a button going down */
+  --dur-move: 240ms; /* a marker sliding along the lane, a drawer opening */
+  --dur-arrive: 420ms; /* an answer arriving */
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #0d1815;
-    --raised: #15231f;
-    --lane: #1e302b;
-    --ink: #e7efec;
-    --muted: #a3b7b0;
-    --rule: #334842;
-    --control: #7e958e;
-    --teal: #58bdb0;
-    --teal-press: #7bd0c5;
-    --on-teal: #0b1613;
-    --brick: #e3937c;
-    --on-brick: #1a0d09;
+    --ground: #141815;
+    --surface: #1d2320;
+    --sunken: #262d29;
+    --line: #303833;
+    --control: #7f8982;
+
+    --ink: #f1ece2;
+    --muted: #aab2a9;
+
+    --accent: #86d3ae;
+    --accent-press: #a3e0c2;
+    --on-accent: #0e2018;
+    --accent-soft: #223a2f;
+    --accent-ink: #a8e2c5;
+
+    --panel: #1f4637;
+    --on-panel: #f1ece2;
+    --panel-ink: #173a2d;
+
+    --caution: #f2a57c;
+    --caution-soft: #3b2a1f;
+    --caution-solid: #e58a57;
+
+    --sun: #e9a75f;
+    --sun-soft: #4a3824;
+    --hill: #2a4a3b;
+    --hill-far: #223329;
+
+    --shadow-tint: rgb(0 0 0 / 0.42);
+    --shadow-tint-soft: rgb(0 0 0 / 0.3);
+    --edge: rgb(255 255 255 / 0.07);
+    --scrim: rgb(20 24 21 / 0.86);
+  }
+}
+
+/* The three breakpoints of the site: 45rem (tablet), 65rem (desk, where the tab bar becomes a rail). */
+@media (min-width: 45rem) {
+  :root {
+    --gutter: var(--space-7);
+    --card-pad: var(--space-7);
+    --stack: var(--space-5);
+  }
+}
+
+@media (min-width: 65rem) {
+  :root {
+    --gutter: var(--space-9);
+    --stack: var(--space-6);
+  }
+}
+
+/* Reduced motion: every duration collapses, so nothing slides or fades. State still changes, just at once. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-press: 0.01ms;
+    --dur-move: 0.01ms;
+    --dur-arrive: 0.01ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

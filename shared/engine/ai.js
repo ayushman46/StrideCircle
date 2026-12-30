@@ -344,7 +344,9 @@ const UNITS = [
   [/^\s?(?:%|per ?cent\b|percent\b|pct\b)/, '%'],
   [/^\s?(?:(?:km|kms|kilomet(?:re|er)s?|miles?) ?(?:\/ ?h|per hour|an hour)|kph\b|km\/h|mph\b|m\/s\b)/, 'speed'],
   [/^\s?(?:(?:min(?:utes?)?|mins)? ?(?:\/ ?|per |a )mi(?:les?)?\b)/, 'pace_mile'],
-  [/^\s?(?:(?:\u00b0|degrees?) ?f\w*\b|f\b|fahrenheit\b)/, 'f'],
+  [/^\s?(?:(?:\u00b0|degrees?) ?(?:f|fahrenheit)\b|f\b|fahrenheit\b)/, 'f'],
+  // A degree sign with any other letter on it, such as kelvin, is not one of our temperatures.
+  [/^\s?\u00b0(?: ?k\b|(?!(?:c|celsius)\b)[a-z])/, 'other'],
   [/^[\s-]?(?:ft|feet|foot|yds?|yards?|inch(?:es)?)\b/, 'ft'],
   [/^[\s-]?(?:times|x|fold)\b/, 'times'],
   [/^[\s-]?(?:years?)\b/, 'year'],
@@ -357,7 +359,8 @@ const UNITS = [
   [/^[\s-]?(?:min|mins|minutes?)\b/, 'min'],
   [/^[\s-]?(?:h|hr|hrs|hours?)\b/, 'h'],
   [/^\s?(?:bpm|beats?)\b/, 'bpm'],
-  [/^\s?(?:\u00b0 ?c?|c\b|degrees?\b)/, 'c'],
+  // Our sentences say "29 °C". "29 C", "29°", "29 degrees" and "29 degrees Celsius" are the same temperature.
+  [/^\s?(?:(?:\u00b0|degrees?) ?(?:c|celsius)\b|\u00b0|c\b|celsius\b|degrees?\b)/, 'c'],
   [/^[\s-]?(?:days?|nights?)\b/, 'day'],
   [/^[\s-]?(?:weeks?)\b/, 'week'],
   [/^[\s-]?(?:months?)\b/, 'month'],
