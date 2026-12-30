@@ -1,0 +1,53 @@
+import { num, toMs } from './util.js'
+
+const UNKNOWN = 'unknown'
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const pad = (n) => String(n).padStart(2, '0')
+
+/** 1477 -> '24:37', 6723 -> '1:52:03' */
+export function formatClock(sec) {
+  const value = num(sec)
+  if (value === null || value < 0) return UNKNOWN
+  const total = Math.round(value)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
+}
+
+/** 312 -> '5:12 /km' */
+export function formatPace(secPerKm) {
+  const value = num(secPerKm)
+  return value === null || value <= 0 ? UNKNOWN : `${formatClock(value)} /km`
+}
+
+/** 8200 -> '8.2 km' */
+export function formatKm(metres) {
+  const value = num(metres)
+  return value === null || value < 0 ? UNKNOWN : `${(Math.round(value / 100) / 10).toFixed(1)} km`
+}
+
+/** 457 -> '7 min 37 s'. Seconds are left out from one hour up. */
+export function formatDuration(sec) {
+  const value = num(sec)
+  if (value === null || value < 0) return UNKNOWN
+  let total = Math.round(value)
+  if (total >= 3600) {
+    const minutes = Math.round(total / 60)
+    const h = Math.floor(minutes / 60)
+    const m = minutes % 60
+    return m ? `${h} h ${m} min` : `${h} h`
+  }
+  const m = Math.floor(total / 60)
+  total %= 60
+  if (!m) return `${total} s`
+  return total ? `${m} min ${total} s` : `${m} min`
+}
+
+/** '2026-03-12T06:30:00Z' -> '12 Mar', in the runner's own time zone. */
+export function formatDay(iso, offsetMin = 0) {
+  const ms = toMs(iso)
+  if (ms === null) return UNKNOWN
+  const date = new Date(ms + (num(offsetMin) ?? 0) * 60000)
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
+}
