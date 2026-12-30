@@ -45,4 +45,4 @@ Every brand needs this redirect address: `https://<site>/api/connect/<brand>/cal
 
 ## 5. Measure
 
-`sql/metrics.sql` counts how many of the first 100 runners still open the site weekly after a month.
+`sql/metrics.sql` counts how many of the first 100 runners opened the site in the week after their first month (days 30 to 36).
