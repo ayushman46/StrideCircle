@@ -64,7 +64,7 @@ h2.answer-line {
 }
 
 .answer-line mark {
-  background: var(--yellow);
+  background: linear-gradient(var(--yellow), var(--yellow)) 0 58% / 100% 0.96em no-repeat;
   color: var(--on-yellow);
   padding: 0 0.14em;
   margin-inline: -0.04em;
@@ -420,6 +420,16 @@ h2.answer-line {
 
 .rows > li:first-child {
   border-top: 1px solid var(--rule);
+}
+
+/* A list that is its own section already sits under the section rule. */
+.rows.section > li:first-child {
+  border-top: 0;
+  padding-top: var(--s2);
+}
+
+.rows.section > li.linked:first-child {
+  padding-top: 0;
 }
 
 .rows > li > * + * {
