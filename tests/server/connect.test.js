@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { createSupabaseStore } from '../../server/store/supabase.js'
+import { OAUTH_COOKIE } from '../../server/lib/session.js'
+import { createBrowser, createTestApp, NOW, providerError, signedIn } from './helpers/app.js'
+import { makeRun } from './helpers/data.js'
+import { createFakeSupabase } from './helpers/fake-supabase.js'
+
+describe('linking a watch', () => {
+  it('refuses to start without both consents, and calls no brand', async () => {
+    const app = createTestApp()
+    const browser = createBrowser(app)
+    for (const query of ['', '?adult=1', '?storage=1', '?adult=0&storage=1', '?adult=true&storage=true']) {
+      const response = await browser.get(`/connect/coros/start${query}`)
+      assert.equal(response.status, 400)
+      assert.equal(response.json.error.code, 'consent_needed')
+    }
+    assert.equal(app.brands.coros.calls.length, 0)
+    assert.equal(browser.jar.size, 0)
+  })
+
+  it('refuses a start sent from another site with the boxes already ticked', async () => {
+    const app = createTestApp()
+    const response = await createBrowser(app).get('/connect/coros/start?adult=1&storage=1', { headers: { 'sec-fetch-site': 'cross-site' } })
+    assert.equal(response.status, 403)
+    assert.equal(app.brands.coros.calls.length, 0)
+  })
+
+  it('handles unknown brands, brands not ready and a brand that is down', async () => {
+    const app = createTestApp({ listProviders: () => [{ id: 'polar', status: 'needs_setup' }, { id: 'coros', status: 'ready' }] })
+    const browser = createBrowser(app)
+    assert.equal((await browser.get('/connect/nike/start?adult=1&storage=1')).status, 404)
+    assert.equal((await browser.get('/connect/polar/start?adult=1&storage=1')).location, '/connect?error=not_ready')
+    app.brands.coros.state.fail = { startAuth: providerError('temporary') }
+    assert.equal((await browser.get('/connect/coros/start?adult=1&storage=1')).location, '/connect?error=temporary')
+  })
+
+  it('creates a runner, records consent, seals tokens and brings runs in', async () => {
+    const app = createTestApp()
+    app.brands.coros.state.runs = [makeRun({ providerRunId: 'a' }), makeRun({ providerRunId: 'b', startAt: '2026-12-20T06:00:00.000Z' })]
+    const browser = createBrowser(app)
+    const response = await browser.link()
+    assert.equal(response.status, 302)
+    assert.equal(response.location, '/welcome')
+    assert.equal(browser.jar.has(OAUTH_COOKIE), false)
+
+    const me = await browser.me()
+    assert.equal(me.user.displayName, 'Asha')
+    assert.equal(me.onboarded, false)
+    assert.deepEqual(me.consents, { storage: true, ai: false, adult: true })
+    assert.equal(me.connections.length, 1)
+    assert.deepEqual(Object.keys(me.connections[0]).sort(), ['id', 'lastSyncAt', 'needsReconnect', 'provider', 'status'])
+    assert.equal(me.connections[0].lastSyncAt, NOW)
+
+    const consents = await app.store.listConsents(me.user.id)
+    assert.deepEqual(consents.map((item) => [item.kind, item.granted, item.at]), [['adult', true, NOW], ['storage', true, NOW]])
+    assert.ok(consents[0].version)
+
+    const [connection] = await app.store.listConnections(me.user.id)
+    assert.match(connection.tokens, /^v1\./)
+    assert.doesNotMatch(JSON.stringify(connection), /access-token-value|refresh-token-value/)
+    assert.doesNotMatch(JSON.stringify(await app.store.getProviderClient('coros')), /client-secret-value/)
+
+    const [started] = app.brands.coros.named('startAuth')
+    const [finished] = app.brands.coros.named('finishAuth')
+    assert.equal(started.redirectUri, 'http://localhost:5173/api/connect/coros/callback')
+    assert.equal(finished.redirectUri, started.redirectUri)
+    assert.deepEqual(finished.secret, { verifier: 'verifier-value' })
+    assert.deepEqual(await finished.store.getProviderClient('coros'), { clientId: 'cid', clientSecret: 'client-secret-value' })
+    assert.equal((await browser.get('/runs')).json.runs.length, 2)
+  })
+
+  it('keeps the state cookie sealed, HttpOnly and limited to the connect path', async () => {
+    const app = createTestApp()
+    const response = await createBrowser(app).get('/connect/coros/start?adult=1&storage=1')
+    const cookie = response.headers['set-cookie']
+    assert.match(cookie, /^sc_oauth=v1\..*; Path=\/api\/connect; HttpOnly; SameSite=Lax; Max-Age=600$/)
+    assert.doesNotMatch(cookie, /verifier-value/)
+  })
+
+  it('records consent before any run is stored', async () => {
+    const order = []
+    const app = createTestApp()
+    for (const name of ['addConsent', 'upsertConnection', 'upsertRuns']) {
+      const original = app.store[name].bind(app.store)
+      app.store[name] = (...args) => {
+        order.push(name)
+        return original(...args)
+      }
+    }
+    await signedIn(app)
+    assert.deepEqual(order.slice(0, 4), ['addConsent', 'addConsent', 'upsertConnection', 'upsertRuns'])
+  })
+
+  const refused = async (app, browser, path, code = 'state') => {
+    const response = await browser.get(path)
+    assert.equal(response.location, `/connect?error=${code}`)
+    assert.equal((await browser.me()).user, null)
+    return response
+  }
+
+  it('refuses a callback whose state is wrong, missing, for another brand or too old', async () => {
+    const app = createTestApp()
+    const browser = createBrowser(app)
+    await browser.start()
+    await refused(app, browser, '/connect/coros/callback?code=c&state=wrong')
+    await browser.start()
+    await refused(app, browser, '/connect/coros/callback?code=c')
+    const state = await browser.start()
+    await refused(app, browser, `/connect/polar/callback?code=c&state=${state}`)
+    const late = await browser.start()
+    app.clock.now = '2026-12-30T10:10:01.000Z'
+    await refused(app, browser, `/connect/coros/callback?code=c&state=${late}`)
+    await refused(app, createBrowser(app), `/connect/coros/callback?code=c&state=${late}`)
+    assert.equal(app.brands.coros.named('finishAuth').length, 0)
+  })
+
+  it('accepts each state once, even when the cookie is copied', async () => {
+    const app = createTestApp()
+    const browser = createBrowser(app)
+    const state = await browser.start()
+    const copied = browser.jar.get(OAUTH_COOKIE)
+    const path = `/connect/coros/callback?code=c&state=${state}`
+    assert.equal((await browser.get(path)).location, '/welcome')
+    const other = createBrowser(app)
+    other.jar.set(OAUTH_COOKIE, copied)
+    await refused(app, other, path)
+    assert.equal(app.brands.coros.named('finishAuth').length, 1)
+  })
+
+  it('refuses to finish a link that was started by a different session', async () => {
+    const app = createTestApp()
+    const attacker = createBrowser(app)
+    const state = await attacker.start()
+    const victim = await signedIn(app, { account: 'victim' })
+    victim.jar.set(OAUTH_COOKIE, attacker.jar.get(OAUTH_COOKIE))
+    app.brands.coros.state.account = 'attacker'
+    const response = await victim.get(`/connect/coros/callback?code=c&state=${state}`)
+    assert.equal(response.location, '/connect?error=state')
+    assert.equal((await victim.me()).connections.length, 1)
+  })
+
+  it('reports a refusal at the brand and failed exchanges without making a runner', async () => {
+    const app = createTestApp()
+    const browser = createBrowser(app)
+    let state = await browser.start()
+    await refused(app, browser, `/connect/coros/callback?error=access_denied&state=${state}`, 'denied')
+    for (const [failure, code] of [['denied', 'denied'], ['temporary', 'temporary'], ['reconnect', 'temporary']]) {
+      app.brands.coros.state.fail = { finishAuth: providerError(failure) }
+      state = await browser.start()
+      await refused(app, browser, `/connect/coros/callback?code=c&state=${state}`, code)
+    }
+    assert.doesNotMatch(JSON.stringify(app.logs), /secret-token|code=|state=/)
+  })
+
+  it('still links when the first sync fails or hangs', async () => {
+    for (const change of [{ fail: { fetchRuns: providerError('temporary') } }, { hang: 'fetchRuns' }]) {
+      const app = createTestApp({ limits: { firstSyncMs: 60 } })
+      Object.assign(app.brands.coros.state, change)
+      const browser = createBrowser(app)
+      assert.equal((await browser.link()).location, '/welcome')
+      const me = await browser.me()
+      assert.equal(me.connections[0].status, 'active')
+      assert.equal(me.connections[0].lastSyncAt, null)
+    }
+  })
+})
+
+describe('who a brand account belongs to', () => {
+  it('signs a known runner back in, to /today once the questions are answered', async () => {
+    const app = createTestApp()
+    const first = await signedIn(app)
+    const { user } = await first.me()
+    assert.equal((await createBrowser(app).link()).location, '/welcome')
+    await first.put('/profile', {})
+    assert.equal((await first.me()).onboarded, true)
+    const again = createBrowser(app)
+    assert.equal((await again.link()).location, '/today')
+    const me = await again.me()
+    assert.equal(me.user.id, user.id)
+    assert.equal(me.connections.length, 1)
+  })
+
+  it('adds a second brand to the signed-in runner', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const { user } = await browser.me()
+    await browser.link('polar')
+    const me = await browser.me()
+    assert.equal(me.user.id, user.id)
+    assert.deepEqual(me.connections.map((item) => item.provider), ['coros', 'polar'])
+  })
+
+  it('never moves a brand account from one runner to another', async () => {
+    const app = createTestApp()
+    const ann = await signedIn(app, { account: 'ann' })
+    const ben = await signedIn(app, { account: 'ben' })
+    const before = await ben.me()
+    app.brands.coros.state.account = 'ann'
+    assert.equal((await ben.link()).location, '/connect?error=already_linked')
+    assert.deepEqual(await ben.me(), before)
+    assert.equal((await ann.me()).connections.length, 1)
+    assert.equal((await app.store.listConsents(before.user.id)).length, 2)
+  })
+
+  it('gives a demo visitor a fresh account of their own', async () => {
+    const app = createTestApp()
+    const browser = createBrowser(app)
+    await browser.post('/demo')
+    const demo = await browser.me()
+    assert.equal((await browser.link()).location, '/welcome')
+    const me = await browser.me()
+    assert.notEqual(me.user.id, demo.user.id)
+    assert.equal(me.user.isDemo, false)
+    assert.deepEqual(await app.store.listConnections(demo.user.id), [])
+    assert.ok((await browser.get('/runs')).json.runs.every((run) => run.provider === 'coros'))
+  })
+
+  it('makes one runner when two sign-ins with a new account race', async () => {
+    const now = () => new Date(NOW)
+    const fake = createFakeSupabase({ now })
+    const app = createTestApp({ store: createSupabaseStore({ getClient: () => fake }) })
+    const [a, b] = [createBrowser(app), createBrowser(app)]
+    const states = [await a.start(), await b.start()]
+    const answers = await Promise.all([a, b].map((browser, i) => browser.get(`/connect/coros/callback?code=c&state=${states[i]}`)))
+    assert.deepEqual(answers.map((item) => item.location), ['/welcome', '/welcome'])
+    assert.equal((await a.me()).user.id, (await b.me()).user.id)
+    assert.equal(fake.data.sc_users.length, 1)
+    assert.equal(fake.data.sc_connections.length, 1)
+  })
+})
+
+describe('unlinking', () => {
+  it('revokes at the brand first and keeps the runs by default', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const { connections: [{ id }] } = await browser.me()
+    assert.deepEqual((await browser.delete(`/connections/${id}`)).json, { ok: true })
+    assert.equal(app.brands.coros.named('revoke')[0].tokens.accessToken, 'access-token-value')
+    assert.deepEqual((await browser.me()).connections, [])
+    assert.equal((await browser.get('/runs')).json.runs.length, 1)
+  })
+
+  it('deletes the runs of that brand when asked, even if the brand is down', async () => {
+    const app = createTestApp({ limits: { revokeMs: 30 } })
+    const browser = await signedIn(app)
+    app.brands.polar.state.runs = [makeRun({ provider: 'polar', providerRunId: 'p', startAt: '2026-12-10T06:00:00.000Z' })]
+    await browser.link('polar')
+    app.brands.coros.state.hang = 'revoke'
+    const coros = (await browser.me()).connections.find((item) => item.provider === 'coros')
+    assert.equal((await browser.delete(`/connections/${coros.id}?runs=delete`)).status, 200)
+    assert.deepEqual((await browser.get('/runs')).json.runs.map((run) => run.provider), ['polar'])
+  })
+
+  it('refuses other people\'s links, bad ids and bad choices', async () => {
+    const app = createTestApp()
+    const ann = await signedIn(app, { account: 'ann' })
+    const ben = await signedIn(app, { account: 'ben' })
+    const { connections: [{ id }] } = await ann.me()
+    assert.equal((await ben.delete(`/connections/${id}`)).status, 404)
+    assert.equal((await ann.delete('/connections/not-an-id')).status, 404)
+    assert.equal((await ann.delete(`/connections/${id}?runs=maybe`)).status, 400)
+    assert.equal(app.brands.coros.named('revoke').length, 0)
+    assert.equal((await ann.me()).connections.length, 1)
+  })
+})
