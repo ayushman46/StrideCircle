@@ -24,12 +24,15 @@ export const settingProblems = (env) => {
     for (const name of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) if (!env[name]) problems.push(`${name} is missing.`)
     if (!isBase64Of32Bytes((env.TOKEN_ENCRYPTION_KEY ?? '').trim())) problems.push('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64.')
     if ((env.CRON_SECRET ?? '').length < 16) problems.push('CRON_SECRET is missing or shorter than 16 characters.')
+    if (!/^[^\s@]+@[^\s@]+$/.test(env.VITE_CONTACT_EMAIL ?? '')) problems.push('VITE_CONTACT_EMAIL is missing. Real runners need someone to write to.')
   }
   return problems
 }
 
 export const tableProblems = async (env, tables, fetcher = fetch) => {
-  const headers = { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` }
+  const key = env.SUPABASE_SERVICE_ROLE_KEY
+  // Older keys are JWTs and go in both headers. Newer sb_secret_ keys are only accepted as apikey.
+  const headers = key.startsWith('eyJ') ? { apikey: key, authorization: `Bearer ${key}` } : { apikey: key }
   const answers = await Promise.all(
     tables.map(async (table) => {
       try {

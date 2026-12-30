@@ -11,37 +11,51 @@ It is a second opinion that works beside any training plan. It is not a coach, a
 **Status:** alpha. The site, the calculations and the COROS, Polar, Fitbit and Garmin connections are written and tested
 offline. No connection has been tried with a real watch account yet.
 
-## How it works
+## Run it on your computer
 
-Code works out every number. If a runner turns on AI wording, a model rewords the finished answer, and the reply is thrown
-away if it contains a number the code did not produce. Everything works with AI off.
-
-Raw GPS and second-by-second data are read once during import and discarded. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## Run it
-
-Needs Node 20 or later.
+Needs Node 20 or later. No accounts and no keys.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and choose **Try a sample runner**. This uses an in-memory store and needs no keys. Data disappears
-when the server stops.
+Open http://localhost:5173 and choose **Try a sample runner**. Everything is kept in memory and is gone when the server stops.
 
-```bash
-npm test
-npm run lint
-npm run build
-```
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the site and its server |
+| `npm test` | Runs the tests. They use no network and no real data |
+| `npm run lint` | Checks the code style |
+| `npm run build` | Builds the site into `dist/` |
 
-Settings go in `.env.local`; the full list is in [.env.example](.env.example). The dev server does not read `.env`.
+To change a setting, copy [.env.example](.env.example) to `.env.local`. The server on your computer reads only that file, never `.env`.
 
-## Go live
+## How it works
 
-Follow [docs/LAUNCH.md](docs/LAUNCH.md). If something goes wrong with people's data, follow [docs/INCIDENTS.md](docs/INCIDENTS.md).
+1. A runner agrees to the storage terms and signs in on their watch brand's own page.
+2. The server fetches their runs and works out splits, stops and fastest distances. GPS routes and second-by-second data are then
+   thrown away.
+3. Code turns those numbers into the three answers. Each answer can show the numbers behind it.
+4. If the runner turns on AI wording, a model rewords the finished explanation of a run. The reply is thrown away if it
+   contains a number the code did not produce. Everything works with AI off.
 
-## The previous app
+## Where things are
 
-The Strava and groups version is kept unchanged in `legacy/`. It is not built or deployed.
+| Folder | What is in it |
+| --- | --- |
+| `shared/engine/` | The calculations. Plain functions with no network or database |
+| `server/` | The API: `routes/`, watch brands in `providers/`, file reading in `import/`, storage in `store/` |
+| `api/index.js` | The one Vercel function. It passes every request to `server/app.js` |
+| `src/` | The website, in React |
+| `sql/` | The database tables |
+| `scripts/check-deploy.js` | Stops a production build that could not work |
+| `tests/` | The tests |
+| `legacy/` | The previous Strava and groups app. Kept unchanged, never built or published |
+
+## Read next
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the rules, data shapes and API
+- [docs/DATA.md](docs/DATA.md): what is stored about a runner, why, and for how long
+- [docs/LAUNCH.md](docs/LAUNCH.md): how to put the site online
+- [docs/INCIDENTS.md](docs/INCIDENTS.md): what to do if runners' data may have leaked

@@ -13,6 +13,7 @@ const full = {
   SUPABASE_SERVICE_ROLE_KEY: SECRET,
   TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
   CRON_SECRET: 'c'.repeat(32),
+  VITE_CONTACT_EMAIL: 'hello@example.com',
 }
 const answering = (status) => async () => new Response('[]', { status })
 
@@ -31,7 +32,7 @@ test('stops a build with settings missing, and names each one', async () => {
   const problems = (await checkDeploy({ VERCEL_ENV: 'production' }, { sql })).join(' ')
   for (const name of ['STORE', 'SESSION_SECRET', 'APP_BASE_URL']) assert.match(problems, new RegExp(name))
   const noDatabase = (await checkDeploy({ ...sample, STORE: 'supabase' }, { sql })).join(' ')
-  for (const name of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'TOKEN_ENCRYPTION_KEY', 'CRON_SECRET']) assert.match(noDatabase, new RegExp(name))
+  for (const name of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'TOKEN_ENCRYPTION_KEY', 'CRON_SECRET', 'VITE_CONTACT_EMAIL']) assert.match(noDatabase, new RegExp(name))
 })
 
 test('memory is never allowed in production', async () => {
@@ -58,5 +59,14 @@ test('explains a missing table, a refused key and a lost project without showing
     const problems = (await checkDeploy(full, { sql, fetcher })).join('\n')
     assert.match(problems, pattern)
     assert.doesNotMatch(problems, new RegExp(SECRET))
+  }
+})
+
+test('sends older keys in both headers and newer keys only as apikey', async () => {
+  for (const [key, both] of [['eyJinvented', true], ['sb_secret_invented', false]]) {
+    const seen = []
+    const fetcher = async (url, { headers }) => (seen.push(headers), new Response('[]'))
+    await checkDeploy({ ...full, SUPABASE_SERVICE_ROLE_KEY: key }, { sql, fetcher })
+    assert.ok(seen.every((headers) => headers.apikey === key && Boolean(headers.authorization) === both))
   }
 })
