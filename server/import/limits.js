@@ -42,6 +42,46 @@ export function roundPosition(lat, lon) {
   return { startLat: round(lat), startLon: round(lon) }
 }
 
+const STRAY_GAP_MS = 6 * 3_600_000
+const MAX_STRAYS = 3
+
+/**
+ * Drops the items whose time (in ms) does not fit the others. A watch that sets its clock while recording can
+ * write a time far in the future or the past. The longest run of times that never goes back is kept, so one
+ * wrong time costs one item. Up to 3 items hours away from the rest are dropped at either end.
+ */
+export function inTimeOrder(items, timeOf) {
+  const times = items.map(timeOf)
+  let kept = items.map((_, i) => i)
+  if (times.some((time, i) => i > 0 && time < times[i - 1])) {
+    const ends = [] // ends[k]: the item with the earliest time that ends an ordered run of k + 1 items
+    const before = [] // the item before each one in its best run
+    times.forEach((time, i) => {
+      let lo = 0
+      let hi = ends.length
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (times[ends[mid]] <= time) lo = mid + 1
+        else hi = mid
+      }
+      before.push(lo > 0 ? ends[lo - 1] : -1)
+      ends[lo] = i
+    })
+    kept = []
+    for (let i = ends.at(-1) ?? -1; i !== -1; i = before[i]) kept.push(i)
+    kept.reverse()
+  }
+  let from = 0
+  let to = kept.length
+  if (kept.length > MAX_STRAYS * 2) {
+    for (let i = 1; i <= MAX_STRAYS; i += 1) {
+      if (times[kept[i]] - times[kept[i - 1]] > STRAY_GAP_MS) from = i
+      if (times[kept.at(-i)] - times[kept.at(-i - 1)] > STRAY_GAP_MS) to = kept.length - i
+    }
+  }
+  return kept.slice(from, to).map((i) => items[i])
+}
+
 /**
  * Turns raw samples ({ t, d, alt, hr }) into Track points: time always moves forward and impossible
  * values become null. Bad distances are left for buildRunFacts, which handles GPS errors itself.

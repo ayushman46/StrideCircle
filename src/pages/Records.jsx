@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import ErrorState from '../components/ErrorState.jsx'
 import Loading from '../components/Loading.jsx'
+import RunCredit from '../components/RunCredit.jsx'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { useRecords } from '../lib/queries.js'
@@ -90,9 +91,7 @@ const Records = () => {
           'No full distance without a stop yet'
         )}
       </h1>
-      <p className="answer-detail">
-        {compare(lead, flattered)}
-      </p>
+      <p className="answer-detail">{compare(lead, flattered)}</p>
       <ul className="rows section">
         {records.map((record) => (
           <li key={record.distanceM}>
@@ -108,6 +107,7 @@ const Records = () => {
           </li>
         ))}
       </ul>
+      <RunCredit />
     </div>
   )
 }

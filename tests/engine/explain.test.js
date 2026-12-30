@@ -151,8 +151,65 @@ describe('reasons', () => {
     assert.equal(answer.reasons[0].strength, 'likely')
   })
   test('hills too small for the gap are only possible', () => {
-    const answer = explain(today({ pace: 430, elevationGainM: 65 }))
+    const answer = explain(today({ pace: 375, elevationGainM: 65 }))
     assert.equal(answer.reasons[0].strength, 'possible')
+  })
+  test('something far too small to explain the gap is not named at all', () => {
+    // 9 m of climbing per km, or 7 C more, costs about 3%. This run was 30% slower.
+    for (const more of [{ elevationGainM: 65 }, { weather: weather(22) }]) {
+      const answer = explain(today({ pace: 430, ...more }))
+      assert.deepEqual(kinds(answer), [])
+      assert.match(answer.headline, /does not show why/)
+    }
+  })
+  test('warm but not warm enough for the gap is only possible', () => {
+    const answer = explain(today({ pace: 385, weather: weather(28) }))
+    assert.deepEqual(answer.reasons.map((r) => [r.kind, r.strength]), [['heat', 'possible']])
+    assert.match(answer.headline, /the heat may be part of it/)
+  })
+  test('a few beats less do not fully explain a very slow run', () => {
+    const answer = explain(today({ pace: 380, avgHr: 144, maxHr: 158 }))
+    assert.deepEqual(answer.reasons.map((r) => [r.kind, r.strength]), [['easier_effort', 'possible']])
+    assert.match(answer.reasons[0].text, /may have taken this one easier/)
+  })
+  test('a heart rate raised by heat is not taken for a harder effort', () => {
+    const warm = { pace: 318, avgHr: 158, weather: weather(30) }
+    assert.deepEqual(kinds(explain(today(warm))), [])
+    assert.deepEqual(kinds(explain(today({ ...warm, weather: weather(15) }))), ['harder_effort'])
+  })
+  test('a heart rate that always jumps around says less', () => {
+    const jumpy = history().map((run, i) => ({ ...run, avgHr: 150 + [-12, 10, -8, 12, -10, 8][i] }))
+    assert.deepEqual(kinds(explain(today({ pace: 380, avgHr: 142, maxHr: 158 }), { runs: jumpy })), [])
+  })
+  test('short nights that never slowed this runner are not blamed', () => {
+    const short = history({ sleepMin: 250 }).slice(0, 3)
+    const answer = explain(today({ pace: 380, sleepMin: 240 }), { runs: [...history(), ...short.map((r, i) => ({ ...r, id: `s${i}` }))] })
+    assert.deepEqual(kinds(answer), [])
+  })
+
+  const splits = (secs) => secs.map((sec, i) => ({ km: i + 1, sec, pausedSec: 0, avgHr: null }))
+  const even = (n = 8) => splits(Array.from({ length: n }, () => 330))
+  test('a fast start that faded is a possible reason, with both paces', () => {
+    const runs = history({ splits: even(5) })
+    const answer = explain(today({ pace: 356, splits: splits([305, 310, 385, 390, 390]) }), { runs })
+    assert.deepEqual(answer.reasons.map((r) => [r.kind, r.strength]), [['fast_start', 'possible']])
+    assert.match(answer.reasons[0].text, /first 2 km at 5:08 \/km and the rest at 6:28 \/km/)
+    // Repeats, a steady slow run, and a runner who always fades.
+    assert.ok(!kinds(explain(today({ pace: 356, splits: splits([300, 420, 300, 420, 340]) }), { runs })).includes('fast_start'))
+    assert.ok(!kinds(explain(today({ pace: 356, splits: splits([356, 356, 356, 356, 356]) }), { runs })).includes('fast_start'))
+    const fader = history({ splits: splits([305, 310, 345, 345, 345]) })
+    assert.ok(!kinds(explain(today({ pace: 356, splits: splits([305, 310, 350, 360, 360]) }), { runs: fader })).includes('fast_start'))
+  })
+  test('a very long run the day before is a possible reason, unless that is this runner\'s routine', () => {
+    const long = makeRun({ startAt: ago(2), distanceM: 16000, pace: 350 })
+    const answer = explain(today({ pace: 356 }), { runs: [...history(), long] })
+    assert.deepEqual(answer.reasons.map((r) => [r.kind, r.strength]), [['day_before', 'possible']])
+    assert.match(answer.reasons[0].text, /You ran 16\.0 km the day before.*cannot tell/)
+    assert.match(answer.headline, /slower than usual, the day after a 16\.0 km run\.$/)
+    assert.deepEqual(kinds(explain(today({ pace: 330 }), { runs: [...history(), long] })), [])
+    assert.deepEqual(kinds(explain(today({ pace: 300 }), { runs: [...history(), long] })), [])
+    const routine = history().slice(0, 3).map((run) => makeRun({ startAt: new Date(Date.parse(run.startAt) - 86400000).toISOString(), distanceM: 16000, pace: 350 }))
+    assert.deepEqual(kinds(explain(today({ pace: 356 }), { runs: [...history(), ...routine, long] })), [])
   })
   test('hilly but faster: hills are not a reason', () => {
     const answer = explain(today({ pace: 300, elevationGainM: 150 }))

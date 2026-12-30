@@ -26,9 +26,9 @@ const sizeOf = ([, type, value]) => (type === 'string' ? Buffer.byteLength(value
 /**
  * `messages` is a list of { mesg, fields: [[number, type, value]], dev: [[number, type, value]], short: seconds }.
  * `short` writes a compressed timestamp header instead of a timestamp field.
- * `header` is 12 or 14 bytes. `cutAt` (0 to 1) cuts the finished file there.
+ * `header` is 12 or 14 bytes, and `headerCrc: false` leaves its checksum 0, as the protocol allows. `cutAt` (0 to 1) cuts the finished file there.
  */
-export function fitFile(messages, { bigEndian = false, header = 14, cutAt = null } = {}) {
+export function fitFile(messages, { bigEndian = false, header = 14, headerCrc = true, cutAt = null } = {}) {
   const parts = []
   const known = new Map() // the shape of a message -> its local message number
   const shapes = new Array(16).fill(null)
@@ -63,7 +63,7 @@ export function fitFile(messages, { bigEndian = false, header = 14, cutAt = null
   head.set([header, 0x20, 0x54, 0x08])
   head.writeUInt32LE(body.length, 4)
   head.write('.FIT', 8, 'latin1')
-  if (header === 14) head.writeUInt16LE(crc16(head.subarray(0, 12)), 12)
+  if (header === 14 && headerCrc) head.writeUInt16LE(crc16(head.subarray(0, 12)), 12)
   const whole = Buffer.concat([head, body])
   const end = Buffer.alloc(2)
   end.writeUInt16LE(crc16(whole))

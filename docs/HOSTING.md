@@ -1,0 +1,135 @@
+# Where to run the site once it holds real runners' data
+
+Vercel can show the sample runner, but not real ones. Its [data agreement](https://vercel.com/legal/dpa) forbids
+putting sensitive data in, and heart rate, sleep and pain are exactly that.
+
+`server/serve.js` runs the same site on any computer with Node, and the `Dockerfile` packs it for hosts that run containers.
+This page compares hosts, then says how to set one up. Terms and prices were read on 31 December 2026, in US dollars before tax.
+Read them again before you sign up. This is a working note, not legal advice.
+
+## Recommendation
+
+**Google Cloud Run in Mumbai, with Supabase Pro in Mumbai as the database.**
+
+- Google's data agreement says in its own definition that it covers special categories of data. No higher plan is needed.
+- Both are in Mumbai, near the first runners and near each other.
+- At this size the site should fit in the free allowance. Supabase Pro is the real cost, at $25 a month.
+- Fitbit already needs a Google Cloud project, so it is one account fewer.
+
+The price of this choice: your own domain needs a load balancer, about $18 a month. Until then, use the `run.app` address Google gives you.
+
+If you would rather have a flat price and an always-on server, take **AWS Lightsail in Mumbai**, after AWS confirms in writing that
+health data from a fitness app is fine. **Render is out**: its terms forbid it on ordinary plans.
+
+## Comparison
+
+| | Google Cloud Run | AWS Lightsail containers | Fly.io | Render |
+| --- | --- | --- | --- | --- |
+| **Health data allowed?** | **Yes, in the agreement.** Personal data covered includes "[any special categories of personal data or sensitive data](https://cloud.google.com/terms/data-processing-addendum)". Only data under US HIPAA rules needs [an extra agreement](https://cloud.google.com/terms/) | **Not forbidden, and not named.** The [data agreement](https://d1.awsstatic.com/legal/aws-dpa/aws-dpa.pdf) covers whatever you upload. We found no ban for Lightsail in the [customer agreement](https://aws.amazon.com/agreement/) or [service terms](https://aws.amazon.com/service-terms/) | **Yes, in writing.** Its [security answers](https://fly.io/legal/security-questionnaire/) say no plan restricts special-category data. That page is not the contract itself | **No.** The [terms](https://render.com/terms) ban US health records and similar data protected by other laws, though its [data agreement](https://render.com/dpa) is looser |
+| **Plan needed** | Any billing account | Any account | Any. Sign the data agreement in the dashboard | [Scale, $499 a month plus 20%](https://render.com/pricing), for its health agreement |
+| **Price for this site** | [About $0](https://cloud.google.com/run/pricing) in the free allowance (our estimate). Own domain: [$0.025 an hour](https://cloud.google.com/load-balancing/pricing) | [$7 to $10 a month](https://aws.amazon.com/lightsail/pricing/), flat | [About $8.50 a month](https://docs.fly.io/about/pricing) for 1 GB in Singapore | From $7 a month, on a plan that is not allowed |
+| **Near India** | Mumbai, Delhi | [Mumbai](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-regions-and-availability-zones-in-amazon-lightsail.html) | [Singapore](https://docs.fly.io/reference/regions). Mumbai is no longer listed | [Singapore](https://render.com/docs/regions) |
+| **Near Europe** | Belgium, Netherlands, Frankfurt and more | Frankfurt and more | Frankfurt, London. Amsterdam, Paris and Stockholm close in 2027 | Frankfurt |
+| **Nightly sync** | [Cloud Scheduler](https://cloud.google.com/scheduler/pricing), 3 jobs free, [in Mumbai too](https://docs.cloud.google.com/scheduler/docs/locations) | Built in: `NIGHTLY_SYNC=true` | Built in, if the machine never sleeps | [Cron job](https://render.com/docs/cronjobs), from $1 a month, or built in |
+
+**Running it inside Supabase** does not work today. Its functions get [2 seconds of processor time](https://supabase.com/docs/guides/functions/limits)
+per worker and show web pages only on a custom domain, and the server would have to be rewritten.
+
+**AWS App Runner**, often recommended for this, [no longer takes new customers](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html).
+
+### The database matters more than the host
+
+The host passes health data through. Supabase keeps it.
+
+- Its [data agreement](https://supabase.com/legal/dpa) counts health data as sensitive data and allows it if you
+  told the runner and got explicit consent.
+- Health records under US HIPAA rules need a separate agreement, sold on the [Team plan, from $599 a month](https://supabase.com/pricing).
+  Those rules are about US care providers, insurers and their suppliers. A running site is normally outside them. Ask the lawyer to confirm.
+- Its [terms](https://supabase.com/terms) say not to put personal information in the free tier where the law requires a data agreement.
+  So real runners need **Pro, $25 a month**, which also adds daily backups and never pauses.
+- [Mumbai, Singapore, Frankfurt, Ireland and London](https://supabase.com/docs/guides/platform/regions) are all offered. The region cannot be changed later.
+
+### Not confirmed
+
+- That a new Google Cloud account accepts the data agreement by itself. Look for it in the console and accept it if asked.
+- What AWS says when asked directly about health data.
+- Whether Lightsail passes the visitor's address on in `X-Forwarded-For`, and how long it waits before it ends a container.
+- The address header on a Cloud Run `run.app` address. The test under "Check the proxy setting" settles it.
+- Fly.io's exact price for 512 MB in Singapore, and the wording of its data agreement: it is behind a login.
+- Tax, invoices in rupees, and whether each host takes your card.
+- Rules for runners in the EU or UK whose data is kept in India. That is a question for the lawyer, whichever host you choose.
+
+## Settings
+
+Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
+
+| Name | Value |
+| --- | --- |
+| `TRUST_PROXY` | How to find the visitor's address. **Set it on every host that puts a proxy in front**, which is all of them. Otherwise all visitors share one limit. See below |
+| `NIGHTLY_SYNC` | `true` runs the sync at 01:30 UTC, the same as on Vercel. A time such as `22:00` works too, always UTC. Empty means off |
+| `PORT` | 8080 unless the host sets it |
+| `HOST` | Leave empty. `127.0.0.1` keeps it on this computer |
+| `VITE_CONTACT_EMAIL` | Needed while the image is built (`--build-arg`), because the page is built then |
+
+`CRON_SECRET` is always needed with `STORE=supabase`, unless `NIGHTLY_SYNC` is on. Keep it secret: whoever has it can start a sync.
+
+`TRUST_PROXY` is one of these:
+
+- a number: how many proxies add to `X-Forwarded-For`. The address is counted from the end, because a visitor can only write at the start
+- a header name, such as `fly-client-ip`, if the host sets that header itself
+- empty: headers are ignored
+
+If the number is too high, visitors can invent addresses and get past the limits.
+
+### What the server does
+
+- It refuses to start if a setting is missing or unsafe, or if the pages were not built. It does not check the database tables. To do that,
+  run `VERCEL_ENV=production node scripts/check-deploy.js` with the same settings before each release. The image contains it.
+- `/health` answers `{"ok":true}`. It does not test the database, so a database fault does not make the host restart the site in a loop.
+- When told to stop, it takes no new visitors and waits up to 65 seconds for running syncs. Give it that long if the host allows. A
+  sync that is cut off is not lost: the next one looks back 14 days.
+- It writes no access log. **The host may.** Its log can hold addresses with a one-time sign-in code after the `?`.
+- The nightly sync runs only while the server is up. A missed night is caught up by the next one. Two copies do not do the work twice.
+
+## Setting up Google Cloud Run
+
+You do these steps. Nothing here has been run yet.
+
+1. Create a project, turn on two-step sign-in, accept the data agreement, and set a budget alert.
+2. Build the image and put it in Artifact Registry in `asia-south1`:
+   `docker build --platform linux/amd64 --build-arg VITE_CONTACT_EMAIL=<address> -t <image> .`
+3. Create the service in `asia-south1`: 1 processor, 512 MB, at most 2 instances, public, health check path `/health`.
+4. Put the secret settings in Secret Manager, not in plain settings. Set `TRUST_PROXY=1`. Leave `NIGHTLY_SYNC` empty: Cloud Run
+   gives a quiet server no processor time, so its own clock cannot be trusted.
+5. In Cloud Scheduler, add one job: `GET https://<site>/api/cron/sync` at `30 1 * * *`, UTC, with the header
+   `Authorization: Bearer <CRON_SECRET>`. Do not add a Google sign-in token: it would replace that header.
+6. In Cloud Logging, exclude request logs for addresses that contain `/callback`. Logs are otherwise [kept for 30 days](https://docs.cloud.google.com/logging/quotas).
+7. Check the proxy setting, as below.
+
+For your own domain, use a load balancer. Google calls the simpler domain setting
+[not ready for production](https://docs.cloud.google.com/run/docs/mapping-custom-domains), and it is not offered in Mumbai. The load balancer
+[adds two addresses](https://docs.cloud.google.com/load-balancing/docs/https), so start with `TRUST_PROXY=2` and check again. Then turn the `run.app`
+address off, or visitors can go around the load balancer and invent addresses.
+
+**On Fly.io:** `TRUST_PROXY=fly-client-ip`, `kill_signal = "SIGTERM"`, `kill_timeout = 70`, `auto_stop_machines = "off"`, `NIGHTLY_SYNC=true`.
+**On Lightsail:** `NIGHTLY_SYNC=true`, health check path `/health`, and find the right `TRUST_PROXY` with the check below.
+
+### Check the proxy setting
+
+This sends 61 requests, each claiming to come from somewhere else. The site allows 60 from one address in ten minutes.
+
+```bash
+for i in $(seq 61); do
+  curl -s -o /dev/null -w '%{http_code}\n' -H "X-Forwarded-For: 192.0.2.$i" "https://<site>/api/accuracy?n=$i"
+done | sort | uniq -c
+```
+
+- [ ] It shows 60 times `200` and once `429`. If all are `200`, the invented addresses were believed: lower `TRUST_PROXY`.
+- [ ] Straight after, open `https://<site>/api/accuracy` on a phone with Wi-Fi off. It must work. If it is refused too, all visitors
+      count as one: raise `TRUST_PROXY`.
+
+## Moving over from Vercel
+
+- [ ] `APP_BASE_URL` is the new address, and each watch brand has the new return address.
+- [ ] The privacy page and [DATA.md](DATA.md) name the new host, its region and how long its logs are kept.
+- [ ] Vercel holds no Supabase or brand keys, and stays on `STORE=sample` or is taken down.

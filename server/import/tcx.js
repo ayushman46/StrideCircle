@@ -1,7 +1,9 @@
 import { XMLParser } from 'fast-xml-parser'
-import { ImportError, MAX_FILE_BYTES, cleanPoints, lastDistance, positive, roundPosition, usableTrack } from './limits.js'
+import {
+  ImportError, MAX_FILE_BYTES, cleanPoints, inTimeOrder, lastDistance, positive, roundPosition, usableTrack,
+} from './limits.js'
 
-const LISTS = new Set(['Activity', 'Lap', 'Track', 'Trackpoint'])
+const LISTS = new Set(['MultiSportSession', 'NextSport', 'Activity', 'Lap', 'Track', 'Trackpoint'])
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -21,8 +23,19 @@ const number = (value) => {
   return Number.isFinite(parsed) ? parsed : null
 }
 const time = (value) => {
-  const parsed = typeof value === 'string' ? Date.parse(value) : NaN
+  if (typeof value !== 'string') return null
+  // The schema allows a time without a zone. TCX means UTC then, and not the zone this server happens to be in.
+  const parsed = Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value}Z`)
   return Number.isFinite(parsed) ? parsed : null
+}
+const lapSum = (laps, key) => positive(laps.reduce((total, lap) => total + (number(lap?.[key]) ?? 0), 0))
+const isRunning = (activity) => /^running$/i.test(activity?.['@Sport'] ?? '')
+
+/** Every activity in the file, including the parts of a multisport session. */
+function activitiesOf(root) {
+  const { Activity, MultiSportSession } = root?.TrainingCenterDatabase?.Activities ?? {}
+  const parts = list(MultiSportSession).flatMap((session) => [session?.FirstSport, ...list(session?.NextSport)])
+  return [...list(Activity), ...parts.flatMap((part) => list(part?.Activity))]
 }
 
 /** TCX only knows Running, Biking and Other. The brand's own sport name decides trail and treadmill. */
@@ -37,12 +50,14 @@ export function parseTcx(input) {
   } catch {
     throw new ImportError('TCX file is damaged')
   }
-  const activities = list(root?.TrainingCenterDatabase?.Activities?.Activity)
-  const activity = activities.find((item) => /^running$/i.test(item?.['@Sport'] ?? '')) ?? activities[0]
+  const activities = activitiesOf(root)
+  const running = activities.filter(isRunning)
+    .sort((a, b) => (lapSum(list(b.Lap), 'DistanceMeters') ?? 0) - (lapSum(list(a.Lap), 'DistanceMeters') ?? 0))
+  const activity = running[0] ?? activities[0]
   if (!activity) throw new ImportError('TCX file has no activity')
 
-  const laps = list(activity.Lap)
-  const rows = []
+  const laps = list(activity.Lap).sort((a, b) => (time(a?.['@StartTime']) ?? 0) - (time(b?.['@StartTime']) ?? 0))
+  let rows = []
   let offset = 0
   let lastD = 0
   let position = null
@@ -71,7 +86,7 @@ export function parseTcx(input) {
       }
     }
   }
-  rows.sort((a, b) => a.at - b.at)
+  rows = inTimeOrder(rows, (row) => row.at)
 
   const startMs = time(laps[0]?.['@StartTime']) ?? time(activity.Id) ?? rows[0]?.at ?? null
   if (startMs === null) throw new ImportError('TCX file has no start time')
@@ -83,14 +98,14 @@ export function parseTcx(input) {
   if (raw.length && raw[0].t > 0) raw.unshift({ t: 0, d: 0, alt: raw[0].alt, hr: null })
   const points = cleanPoints(raw)
 
-  const sum = (key) => positive(laps.reduce((total, lap) => total + (number(lap?.[key]) ?? 0), 0))
+  const sum = (key) => lapSum(laps, key)
   const heartRates = rows.map((row) => positive(row.hr)).filter((hr) => hr !== null)
   const maxHr = heartRates.reduce((max, hr) => Math.max(max, hr), 0)
   const lastMs = rows.at(-1)?.at
   return {
     startAt: new Date(originMs).toISOString(),
     utcOffsetMin: null,
-    sport: /^running$/i.test(activity['@Sport'] ?? '') ? 'run' : null,
+    sport: isRunning(activity) ? 'run' : null,
     track: usableTrack(points, null),
     summary: {
       distanceM: sum('DistanceMeters') ?? lastDistance(points),

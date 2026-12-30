@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useSendInvite } from '../lib/queries.js'
 
 const problem = (error) =>
@@ -10,13 +10,16 @@ const InviteForm = ({ onReturning }) => {
   const [code, setCode] = useState('')
   const [empty, setEmpty] = useState(false)
   const send = useSendInvite()
+  const input = useRef(null)
   const error = empty ? 'Type the code from your invitation.' : problem(send.error)
 
   const submit = (event) => {
     event.preventDefault()
     const clean = code.trim()
     setEmpty(!clean)
-    if (clean) send.mutate(clean)
+    // The button is switched off while it waits, which drops focus, so a wrong code goes back to the field.
+    if (clean) send.mutate(clean, { onError: () => input.current?.focus() })
+    else input.current?.focus()
   }
 
   return (
@@ -25,6 +28,7 @@ const InviteForm = ({ onReturning }) => {
         <label htmlFor={id}>Invite code</label>
         <input
           id={id}
+          ref={input}
           className="input"
           type="text"
           autoComplete="off"

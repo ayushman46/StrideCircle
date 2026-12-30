@@ -189,15 +189,12 @@ describe('pages', () => {
     }
   })
 
-  it('sends the safety headers, and https-only in production alone', async () => {
+  it('sends the same safety headers as Vercel, and https-only in production alone', async () => {
+    const [{ headers }] = JSON.parse(fs.readFileSync(path.join(repo, 'vercel.json'), 'utf8')).headers
+    assert.ok(headers.length >= 6)
     const live = await startSample()
     const page = await live.request('/')
-    assert.match(page.headers['content-security-policy'], /script-src 'self';.*frame-ancestors 'none'/)
-    assert.doesNotMatch(page.headers['content-security-policy'], /unsafe|\*/)
-    assert.equal(page.headers['x-content-type-options'], 'nosniff')
-    assert.equal(page.headers['x-frame-options'], 'DENY')
-    assert.equal(page.headers['referrer-policy'], 'same-origin')
-    assert.equal(page.headers['strict-transport-security'], 'max-age=31536000')
+    for (const { key, value } of headers) assert.equal(page.headers[key.toLowerCase()], value, key)
     assert.equal(page.headers['x-powered-by'], undefined)
     const local = await start()
     assert.equal((await local.request('/')).headers['strict-transport-security'], undefined)

@@ -8,6 +8,7 @@ import { parsePlannedKm, parseRaceDistance } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
 
 const MIN_RACES_TO_PUBLISH = 20
+const MIN_RUNNERS_TO_PUBLISH = 10
 
 const today = async ({ ctx, user, query }) => {
   const plannedKm = parsePlannedKm(query)
@@ -54,8 +55,8 @@ const plan = async ({ ctx, user }) => {
 const accuracy = async ({ ctx, req }) => {
   // It reads every race, and adding anything to the address gets past the shared cache.
   if (!(await ctx.limiter.allow('accuracy', clientIp(req, ctx.env)))) throw tooMany()
-  const { races, inside } = await ctx.store.accuracySummary()
-  const ready = races >= MIN_RACES_TO_PUBLISH
+  const { races, inside, runners } = await ctx.store.accuracySummary()
+  const ready = races >= MIN_RACES_TO_PUBLISH && runners >= MIN_RUNNERS_TO_PUBLISH
   return json(
     { races: ready ? races : null, inside: ready ? inside : null, ready },
     { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=3600' } },

@@ -8,6 +8,7 @@ import Loading from '../components/Loading.jsx'
 import LongestForm from '../components/LongestForm.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
 import PlanInput from '../components/PlanInput.jsx'
+import RunCredit from '../components/RunCredit.jsx'
 import Sources from '../components/Sources.jsx'
 import SyncButton from '../components/SyncButton.jsx'
 import { renewals } from '../lib/account.js'
@@ -221,6 +222,7 @@ const Today = () => {
             No watch is linked. <Link to="/connect">Link your watch</Link>
           </p>
         )}
+        <RunCredit />
       </div>
     </div>
   )

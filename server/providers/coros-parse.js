@@ -172,6 +172,13 @@ export function nameSaysRun(name) {
     : null
 }
 
+/** 'run', 'trail' or 'treadmill' from a sport name, or null when the name does not say it is a run. */
+export function runKind(name) {
+  if (!nameSaysRun(name)) return null
+  if (/\b(treadmill|indoor)\b/i.test(name)) return 'treadmill'
+  return /\btrail\b/i.test(name) ? 'trail' : 'run'
+}
+
 /** The link without the punctuation that ends the sentence around it. */
 function trimLink(link) {
   let end = link.length

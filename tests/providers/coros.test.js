@@ -9,6 +9,7 @@ import { isPublicHttpsUrl } from '../../server/providers/util.js'
 import {
   NOW, NOW_ISO, REDIRECT, SINCE_ISO, SPORT, effort, fakeFetch, instantSleep, json, makeFit, memoryStore,
 } from './helpers.js'
+import { fileId, fitFile, fitTime, record, timerEvent } from './watch-files.js'
 
 const US = 'https://mcpus.coros.com'
 const EU = 'https://mcpeu.coros.com'
@@ -559,4 +560,18 @@ test('a file sent as base64 inside JSON or plain text is found, other long text 
   }
   assert.equal(readInlineFile(text(JSON.stringify({ note: 'A'.repeat(400) }))), null)
   assert.equal(readInlineFile(text('No FIT file is available for this activity, please try again later')), null)
+})
+
+test('a file that names no sport is a run when the list calls it one, and one cut short costs only itself', async () => {
+  const from = fitTime(daysAgo(1))
+  const silent = fitFile([fileId(from), timerEvent(from, 'start'), ...Array.from({ length: 601 }, (_, sec) => record(from + sec, { d: sec * 4 }))])
+  const server = corosServer({ activities: [
+    { id: 'silent-run', type: 101, name: 'Indoor Run', start: daysAgo(1), file: silent },
+    { id: 'silent-unknown', type: 101, start: daysAgo(2), file: silent },
+    { id: 'cut-short', type: 100, start: daysAgo(3), file: makeFit({ start: daysAgo(3) }).subarray(0, 9000) },
+    { id: 'whole', type: 100, start: daysAgo(4) },
+  ] })
+  const { runs, partial } = await sync(server)
+  assert.deepEqual(runs.map((run) => [run.providerRunId, run.sport, run.distanceM]), [['silent-run', 'treadmill', 2400], ['whole', 'run', 4500]])
+  assert.equal(partial, false)
 })

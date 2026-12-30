@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { CONSENT_VERSION } from '../../server/lib/consents.js'
 import { sealTokens, unsealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
 import { addWeather } from '../../server/lib/weather.js'
@@ -622,10 +623,10 @@ describe('garmin webhook', () => {
     assert.equal((await push(body)).status, 200)
   })
 
-  it('takes larger bodies than other routes, up to 5 MB', async () => {
+  it('takes larger bodies than other routes, up to 4 MB', async () => {
     const { push } = await setup()
     assert.equal((await push({ filler: 'x'.repeat(1024 * 1024) })).status, 200)
-    assert.equal((await push({ filler: 'x'.repeat(5 * 1024 * 1024) })).status, 413)
+    assert.equal((await push({ filler: 'x'.repeat(4 * 1024 * 1024) })).status, 413)
   })
 })
 
@@ -673,6 +674,7 @@ describe('nightly sync', () => {
     const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, store, now })
     for (let i = 0; i < runners; i += 1) {
       const { id } = await store.createUser({})
+      await store.addConsent({ userId: id, kind: 'storage', granted: true, version: CONSENT_VERSION, at: NOW })
       const tokens = sealTokens({ accessToken: 'a' }, readEncryptionKey(app.env), 'coros', `r${i}`)
       await store.upsertConnection({ userId: id, provider: 'coros', providerUserId: `r${i}`, tokens, meta: { account: `r${i}` } })
     }
@@ -736,6 +738,111 @@ describe('nightly sync', () => {
       assert.equal(reached.size, 100)
     }
     assert.ok(tried.every((list) => list.length >= 80))
+  })
+
+  it('renews the tokens of a brand that is never asked for runs', async () => {
+    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' } })
+    const browser = await signedIn(app, { brand: 'garmin' })
+    const { garmin } = app.brands
+    const tokens = async () => unsealTokens(await connectionOf(app, browser), readEncryptionKey(app.env))
+    app.clock.now = '2026-12-31T10:00:00.000Z'
+    garmin.state.renewed = { accessToken: 'second', refreshToken: 'rotated' }
+    assert.equal((await cron(app)).json.synced, 1)
+    assert.deepEqual(await tokens(), garmin.state.renewed)
+    assert.equal((await cron(app)).json.skipped, 1)
+    assert.equal(garmin.named('refresh').length, 1) // two at once would use one refresh token twice
+
+    app.clock.now = '2027-01-01T10:00:00.000Z'
+    garmin.state.fail = { refresh: providerError('temporary') }
+    assert.equal((await cron(app)).json.synced, 1)
+    assert.equal((await browser.me()).connections[0].needsReconnect, false)
+    app.clock.now = '2027-01-02T10:00:00.000Z'
+    garmin.state.fail = { refresh: providerError('reconnect') }
+    assert.equal((await cron(app)).json.failed, 1)
+    assert.equal((await browser.me()).connections[0].needsReconnect, true)
+  })
+
+  it('renews tokens too while a runner has yet to agree to new wording', async () => {
+    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' } })
+    const browser = await signedIn(app)
+    const { user } = await browser.me()
+    await app.store.addConsent({ userId: user.id, kind: 'storage', granted: true, version: '2026-01-01', at: NOW })
+    app.clock.now = '2026-12-31T10:00:00.000Z'
+    app.brands.coros.state.renewed = { accessToken: 'second', refreshToken: 'rotated' }
+    assert.equal((await cron(app)).json.skipped, 1)
+    const { json } = await browser.delete(`/connections/${(await connectionOf(app, browser)).id}`)
+    assert.deepEqual(json.unconfirmed, [])
+    assert.equal(app.brands.coros.named('revoke')[0].tokens.accessToken, 'second')
+    assert.equal(app.brands.coros.named('fetchRuns').length, 1)
+  })
+
+  it('leaves a brand alone for as long as it asked', async () => {
+    for (const [brand, sharesLimit] of [['polar', true], ['coros', false]]) {
+      const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' } })
+      const ann = await signedIn(app, { brand, account: 'ann' })
+      const ben = await signedIn(app, { brand, account: 'ben' })
+      const { state, calls } = app.brands[brand]
+      const asked = async (act) => {
+        const before = calls.length
+        const answer = await act()
+        return [calls.length - before, answer]
+      }
+      app.clock.now = LATER
+      state.fail = { fetchRuns: providerError('rate_limited', { retryAfterSec: 6 * 3600 }) }
+      await ann.post('/sync')
+      state.fail = {}
+      app.clock.now = new Date(Date.parse(LATER) + 5 * 3600_000).toISOString()
+      const [none, { json }] = await asked(() => ann.post('/sync'))
+      assert.equal(none, 0)
+      assert.deepEqual([json.results[0].status, json.results[0].message], ['too_soon', 'The watch brand asked us to wait. Try again later.'])
+      // Polar counts all our runners together, so nobody else may call it either.
+      assert.equal((await asked(() => ben.post('/sync')))[0] > 0, !sharesLimit)
+      const night = (await cron(app)).json
+      assert.deepEqual([night.synced, night.failed, night.skipped], [0, 0, 2])
+      const [atStart, { location }] = await asked(() => createBrowser(app).get(`/connect/${brand}/start?adult=1&storage=1`))
+      assert.deepEqual([atStart, location === '/connect?error=temporary'], sharesLimit ? [0, true] : [1, false])
+      app.clock.now = new Date(Date.parse(LATER) + 6 * 3600_000 + 1000).toISOString()
+      assert.equal((await ann.post('/sync')).json.results[0].status, 'ok')
+    }
+  })
+
+  it('hears a request to wait from every kind of answer, and never waits more than a day', async () => {
+    const wait = { retryAfterSec: 1e9 }
+    for (const change of [
+      { fail: { fetchSleep: providerError('rate_limited', wait) } },
+      { fail: { refresh: providerError('rate_limited', wait) } },
+      { cutShort: true },
+    ]) {
+      const app = createTestApp()
+      const browser = await signedIn(app, { brand: 'polar' })
+      const { state, provider, named } = app.brands.polar
+      app.clock.now = LATER
+      Object.assign(state, change)
+      const { fetchRuns } = provider
+      if (change.cutShort) provider.fetchRuns = async () => ({ runs: [makeRun()], partial: true, ...wait })
+      const nights = named('fetchSleep').length
+      await browser.post('/sync')
+      if (change.cutShort) assert.equal(named('fetchSleep').length, nights)
+      Object.assign(state, { fail: {} })
+      provider.fetchRuns = fetchRuns
+      const at = async (ms) => {
+        app.clock.now = new Date(Date.parse(LATER) + ms).toISOString()
+        return (await browser.post('/sync')).json.results[0].status
+      }
+      assert.equal(await at(23 * 3600_000), 'too_soon')
+      assert.equal(await at(24 * 3600_000), 'ok')
+    }
+  })
+
+  it('does not ask a brand that wants a pause to end our access, and says so', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app, { brand: 'polar' })
+    app.clock.now = LATER
+    app.brands.polar.state.fail = { fetchRuns: providerError('rate_limited', { retryAfterSec: 900 }) }
+    await browser.post('/sync')
+    const { json } = await browser.delete(`/connections/${(await connectionOf(app, browser)).id}`)
+    assert.deepEqual(json, { ok: true, unconfirmed: ['polar'] })
+    assert.equal(app.brands.polar.named('revoke').length, 0)
   })
 
   it('stops starting work when time is nearly up', async () => {

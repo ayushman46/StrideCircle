@@ -110,9 +110,17 @@ export function usableRuns(runs, nowMs = Infinity) {
 }
 
 const ENOUGH_RUNS = 4
+const WALK_KM_SEC = 570 // slower than 9:30 per km, and half as slow again as usual: a walk, for this runner
+
+/** A walk saved as a run by someone who normally runs. Races, trail runs and ultras have walking in them, so they stay. */
+export function looksLikeWalk(run, usualPace) {
+  const pace = paceOf(run)
+  if (!usualPace || pace === null || run.isRace === true || run.sport === 'trail' || run.distanceM > 42500) return false
+  return pace >= WALK_KM_SEC && pace >= usualPace * 1.5
+}
 
 /**
- * Usable runs that also look like this runner's own: not a bike or car ride, and not a watch left on for a day.
+ * Usable runs that also look like this runner's own: not a bike or car ride, not a walk, and not a watch left on for a day.
  * `leftOut` holds the recordings that were dropped, so an answer can say so.
  */
 export function credibleRuns(runs, nowMs = Infinity) {
@@ -131,11 +139,15 @@ export function credibleRuns(runs, nowMs = Infinity) {
     const pace = paceOf(r.run)
     const usual = usualPace.get(r.run.sport)
     if (usual && pace !== null && r.run.isRace !== true && r.distanceM >= 3000 && pace < usual * 0.6) return false
-    return r.distanceM <= 50000 || ordinary.length < ENOUGH_RUNS || r.distanceM <= longestOrdinaryM * 4
+    if (looksLikeWalk(r.run, usual)) return false
+    return r.distanceM <= 50000 || r.run.isRace === true || ordinary.length < ENOUGH_RUNS || r.distanceM <= longestOrdinaryM * 6
   }
   const usable = possible.filter(isCredible)
   const kept = new Set(usable)
-  return { usable, leftOut: all.filter((r) => !kept.has(r) && r.distanceM >= SHORTEST_RUN_M) }
+  const leftOut = all
+    .filter((r) => !kept.has(r) && r.distanceM >= SHORTEST_RUN_M)
+    .map((r) => ({ ...r, isWalk: looksLikeWalk(r.run, usualPace.get(r.run.sport)) }))
+  return { usable, leftOut }
 }
 
 /** The longest run that started in [fromMs, toMs) or [fromMs, toMs] when `inclusive`. */

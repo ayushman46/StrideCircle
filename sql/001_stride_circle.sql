@@ -132,8 +132,28 @@ create table if not exists sc_provider_clients (
   value jsonb not null                             -- sealed by the server, can hold a client secret
 );
 
+-- What we have to tell runners, such as a data leak. One row with no user_id is for everybody who has an account when
+-- it is written. docs/INCIDENTS.md says how to add one.
+create table if not exists sc_notices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references sc_users (id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 200),
+  body text not null check (char_length(body) between 1 and 4000),
+  at timestamptz not null default now()
+);
+create index if not exists sc_notices_user_idx on sc_notices (user_id);
+
+create table if not exists sc_notice_reads (
+  notice_id uuid not null references sc_notices (id) on delete cascade,
+  user_id uuid not null references sc_users (id) on delete cascade,
+  at timestamptz not null,
+  primary key (notice_id, user_id)
+);
+create index if not exists sc_notice_reads_user_idx on sc_notice_reads (user_id);
+
 -- How often something was asked for, across all server instances. `key` is a keyed hash made by the server,
--- never an address or an account id. Old rows are removed by the nightly job.
+-- never an address or an account id. Old rows are removed by the nightly job. A row with no hits means that a watch
+-- brand asked us not to call it before resets_at.
 create table if not exists sc_limits (
   key text primary key,
   hits integer not null,
@@ -175,6 +195,8 @@ alter table sc_sleep enable row level security;
 alter table sc_visits enable row level security;
 alter table sc_provider_clients enable row level security;
 alter table sc_limits enable row level security;
+alter table sc_notices enable row level security;
+alter table sc_notice_reads enable row level security;
 
 -- Table by table, so grants on the previous app's tables stay as they are.
 do $$
@@ -184,7 +206,7 @@ declare
 begin
   foreach t in array array[
     'sc_users', 'sc_connections', 'sc_runs', 'sc_check_ins', 'sc_predictions',
-    'sc_consents', 'sc_sleep', 'sc_visits', 'sc_provider_clients', 'sc_limits'
+    'sc_consents', 'sc_sleep', 'sc_visits', 'sc_provider_clients', 'sc_limits', 'sc_notices', 'sc_notice_reads'
   ] loop
     execute format('revoke all on table %I from public', t);
     foreach r in array array['anon', 'authenticated'] loop

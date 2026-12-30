@@ -1,15 +1,23 @@
 import { formatClock, formatDuration, formatKm, formatPace } from './format.js'
-import { DAY_MS, FASTEST_KM_SEC, list, median, num, paceOf, positive, round1, runId, toMs, usableRuns } from './util.js'
+import { DAY_MS, FASTEST_KM_SEC, list, localDay, looksLikeWalk, median, num, paceOf, positive, round1, runId, toMs, usableRuns } from './util.js'
 
 const MIN_SIMILAR = 3
+const USUAL_SPREADS = 1.5
 const HOT_C = 22
 const HOTTER_BY_C = 4
 const HR_GAP = 6
 const EFFORT_EASY = 3
 const EFFORT_HARD = 8
 
+// Rough costs in percent of pace, used only to judge whether something is big enough to matter. Never shown.
+const HEAT_COST = 0.35 // per degree above a mild day
+const HILL_COST = 0.35 // per metre of climbing per km
+const BEAT_COST = 0.5 // per heartbeat below usual
+const MATTERS = 0.2 // explains less of the change than this: not worth naming
+const EXPLAINS = 0.35 // explains this much or more: a likely reason
+
 // When two reasons are equally strong, the more specific one comes first. Stops explain the clock, not the pace.
-const ORDER = ['easier_effort', 'harder_effort', 'heat', 'hills', 'sleep', 'stops']
+const ORDER = ['easier_effort', 'harder_effort', 'heat', 'hills', 'fast_start', 'day_before', 'sleep', 'stops']
 
 export function explainRun({ run, runs, checkIns } = {}) {
   const pace = paceOf(run)
@@ -45,16 +53,19 @@ export function explainRun({ run, runs, checkIns } = {}) {
   const usual = median(paces)
   const spreadPct = (median(paces.map((p) => Math.abs(p - usual))) / usual) * 100
   const deltaPct = ((pace - usual) / usual) * 100
-  const isUsual = Math.abs(deltaPct) < Math.max(2, spreadPct)
+  // Half of all ordinary runs are further from the middle than the usual spread, so a real change has to be bigger than that.
+  const isUsual = Math.abs(deltaPct) < Math.max(2, spreadPct * USUAL_SPREADS)
   const verdict = isUsual ? 'usual' : deltaPct > 0 ? 'slower' : 'faster'
   // From the paces as shown, so the gap always matches the two numbers next to it.
   const deltaSecPerKm = Math.round(pace) - Math.round(usual)
 
-  const context = { run, similar, earlier, checkIns, verdict, deltaPct: Math.abs(deltaPct) }
+  const context = { run, runs, startMs, similar, earlier, checkIns, verdict, deltaPct: Math.abs(deltaPct) }
   const effort = readEffort(context)
   const reasons = isUsual
     ? []
-    : [effortReason(context, effort), heatReason(context), hillsReason(context), sleepReason(context)].filter(Boolean)
+    : [effortReason, heatReason, hillsReason, fastStartReason, dayBeforeReason, sleepReason]
+        .map((find) => find(context, effort))
+        .filter(Boolean)
   reasons.sort(
     (a, b) =>
       Number(b.strength === 'likely') - Number(a.strength === 'likely') || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind),
@@ -63,6 +74,7 @@ export function explainRun({ run, runs, checkIns } = {}) {
   if (stops) reasons.push(stops)
 
   const top = paceReasons ? reasons[0] : null
+  const isWalk = !top && looksLikeWalk(run, usual)
   const confidence = isUsual
     ? similar.length >= 6
       ? 'high'
@@ -75,7 +87,7 @@ export function explainRun({ run, runs, checkIns } = {}) {
 
   return {
     status: 'ok',
-    headline: headline({ verdict, deltaSecPerKm, usual, top, cooler: coolerDay(context) }),
+    headline: headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler: coolerDay(context) }),
     detail: detail({ context, effort, top, confidence, count: similar.length }),
     confidence,
     numbers: [
@@ -131,8 +143,15 @@ function readEffort({ run, similar, checkIns }) {
   const usualMax = typical(similar, (r) => positive(r.maxHr))
   const hadHighPeak = positive(run.maxHr) !== null && usualMax !== null && run.maxHr >= usualMax + 5
 
-  const hrLow = hrGap !== null && hrGap <= -HR_GAP
-  const hrHigh = hrGap !== null && hrGap >= HR_GAP
+  // Heart rate moves from day to day, and more in some people and with some sensors.
+  const usualSpread = usualHr === null ? 0 : typical(similar, (r) => (positive(r.avgHr) === null ? null : Math.abs(r.avgHr - usualHr)))
+  const enough = Math.max(HR_GAP, usualSpread * 2)
+  const hrLow = hrGap !== null && hrGap <= -enough
+  // Heat raises heart rate at the same effort, so a hot day needs a bigger gap before we say the runner worked harder.
+  const here = feelsLike(run)
+  const usualFeel = typical(similar, feelsLike)
+  const fromHeat = here === null || usualFeel === null ? 0 : Math.max(0, here - Math.max(usualFeel, 16)) * 0.6
+  const hrHigh = hrGap !== null && hrGap >= enough + fromHeat
   const feltEasy = felt !== null && felt <= EFFORT_EASY
   const feltHard = felt !== null && felt >= EFFORT_HARD
   const isHard = feltHard || hrHigh || hadFastStretch || hadHighPeak || run.isRace === true
@@ -186,7 +205,7 @@ function heartNumbers({ hr, usualHr }) {
       ]
 }
 
-function effortReason({ run, verdict }, effort) {
+function effortReason({ run, verdict, deltaPct }, effort) {
   const numbers = heartNumbers(effort)
   if (effort.felt !== null) numbers.push({ label: 'How hard it felt', value: `${effort.felt} out of 10` })
 
@@ -194,10 +213,12 @@ function effortReason({ run, verdict }, effort) {
     const why = effort.hrLow
       ? `Your heart rate averaged ${Math.round(effort.hr)}, about ${-effort.hrGap} beats below your usual ${effort.usualHr}.`
       : `You rated it ${effort.felt} out of 10.`
+    // A few beats less cannot account for a very slow run on their own.
+    const isLikely = effort.feltEasy || (-effort.hrGap * BEAT_COST) / deltaPct >= EXPLAINS
     return {
       kind: 'easier_effort',
-      strength: 'likely',
-      text: `You took this one easier. ${why} An easy run is not a bad run.`,
+      strength: isLikely ? 'likely' : 'possible',
+      text: `${isLikely ? 'You took this one easier.' : 'You may have taken this one easier.'} ${why} An easy run is not a bad run.`,
       numbers,
     }
   }
@@ -226,11 +247,12 @@ function coolerDay({ run, similar, verdict }) {
   return usual >= HOT_C && usual - here >= HOTTER_BY_C ? { here: Math.round(here), usual: Math.round(usual) } : null
 }
 
-function heatReason({ run, similar, earlier, verdict }) {
+function heatReason({ run, similar, earlier, verdict, deltaPct }) {
   const here = feelsLike(run)
   const usual = typical(similar, feelsLike)
   if (verdict !== 'slower' || here === null || usual === null) return null
   if (here < HOT_C || here < usual + HOTTER_BY_C) return null
+  let share = ((here - Math.max(usual, 15)) * HEAT_COST) / deltaPct
 
   const degrees = Math.round(here)
   const usualDegrees = Math.round(usual)
@@ -243,20 +265,20 @@ function heatReason({ run, similar, earlier, verdict }) {
     { label: 'Felt like', value: `${degrees} C` },
     { label: 'Usual for similar runs', value: `${usualDegrees} C` },
   ]
-  let strength = here >= usual + 7 || here >= 27 ? 'likely' : 'possible'
   let text = `It felt like ${degrees} C, against ${usualDegrees} C on your similar runs. Heat slows most runners.`
   if (hotPaces.length >= 3 && coolPaces.length >= 1) {
     const cost = Math.round(median(hotPaces) - median(coolPaces))
     if (cost > 0) {
       text += ` On your ${hotPaces.length} earlier hot runs of this length you were about ${gapText(cost)} slower.`
       numbers.push({ label: 'Your earlier hot runs', value: `${gapText(cost)} slower` })
-      strength = 'likely'
+      share = Math.max(share, (cost / median(coolPaces)) * (100 / deltaPct))
     } else {
       text += ' Your earlier hot runs were not slower, though, so it may be something else.'
-      strength = 'possible'
+      share = Math.min(share, EXPLAINS - 0.01)
     }
   }
-  return { kind: 'heat', strength, text, numbers }
+  if (share < MATTERS) return null
+  return { kind: 'heat', strength: share >= EXPLAINS ? 'likely' : 'possible', text, numbers }
 }
 
 const climbPerKm = (run) => {
@@ -272,12 +294,12 @@ function hillsReason({ run, similar, verdict, deltaPct }) {
   if (here === null || usual === null) return null
   const extra = verdict === 'slower' ? here - usual : usual - here
   if (extra < 5) return null
-  // Rough cost of climbing, used only to judge whether the hills are big enough to matter. Never shown.
-  const couldExplain = extra * 0.35 >= deltaPct * 0.4
+  const share = (extra * HILL_COST) / deltaPct
+  if (share < MATTERS) return null
   const rounded = { here: Math.round(here), usual: Math.round(usual) }
   return {
     kind: 'hills',
-    strength: extra >= 8 && couldExplain ? 'likely' : 'possible',
+    strength: extra >= 8 && share >= EXPLAINS ? 'likely' : 'possible',
     text: `This route was ${verdict === 'slower' ? 'hillier' : 'flatter'} than your similar runs: ${rounded.here} m of climbing per km, against ${rounded.usual} m.`,
     numbers: [
       { label: 'Climb per km', value: `${rounded.here} m` },
@@ -286,11 +308,73 @@ function hillsReason({ run, similar, verdict, deltaPct }) {
   }
 }
 
-function sleepReason({ run, earlier, verdict }) {
+/** Average seconds per km of the first quarter of a run and of the rest, or null when the splits cannot say. */
+function startAndRest(run) {
+  const splits = list(run.splits).map((s) => positive(s.sec))
+  if (splits.length < 4 || splits.some((sec) => sec === null || sec < FASTEST_KM_SEC)) return null
+  const opening = Math.ceil(splits.length / 4)
+  const mean = (values) => values.reduce((sum, v) => sum + v, 0) / values.length
+  const start = mean(splits.slice(0, opening))
+  const rest = splits.slice(opening)
+  return { start, rest: mean(rest), kms: opening, neverAsFast: rest.every((sec) => sec > start * 1.04), fade: mean(rest) / start - 1 }
+}
+
+/** Started clearly faster than this runner usually runs, and never got back to that pace. Repeats and jogs do not count. */
+function fastStartReason({ run, similar, verdict }) {
+  const here = verdict === 'slower' ? startAndRest(run) : null
+  if (!here || !here.neverAsFast || here.fade < 0.1 || here.start > median(similar.map(paceOf)) * 0.97) return null
+  const usualFade = typical(similar, (r) => startAndRest(r)?.fade ?? null)
+  if (usualFade === null || here.fade < usualFade + 0.06) return null
+  const kms = here.kms === 1 ? 'first km' : `first ${here.kms} km`
+  return {
+    kind: 'fast_start',
+    strength: 'possible',
+    text: `You ran the ${kms} at ${formatPace(here.start)} and the rest at ${formatPace(here.rest)}. A fast start often costs time later in a run.`,
+    numbers: [
+      { label: kms[0].toUpperCase() + kms.slice(1), value: formatPace(here.start) },
+      { label: 'The rest', value: formatPace(here.rest) },
+    ],
+  }
+}
+
+/** A much longer run than usual, or a race, on the day before. Left out for runners who often run the day after one. */
+function dayBeforeReason({ run, runs, startMs, similar, earlier, verdict }) {
+  if (verdict !== 'slower') return null
+  const all = usableRuns(runs, startMs).filter((r) => r.startMs >= startMs - 122 * DAY_MS)
+  const usualM = median(earlier.map((r) => positive(r.distanceM)))
+  // Only the runs that could count, so this stays quick for years of runs.
+  const big = all.filter((r) => r.distanceM >= (r.run.isRace === true ? 8000 : usualM * 1.8))
+  const bigDayBefore = (atMs, offset) => {
+    const yesterday = localDay(atMs - DAY_MS, offset)
+    return big.find((r) => r.startMs < atMs && atMs - r.startMs < 2 * DAY_MS && localDay(r.startMs, offset) === yesterday)
+  }
+  const before = bigDayBefore(startMs, run.utcOffsetMin)
+  if (!before) return null
+  const often = similar.filter((r) => bigDayBefore(toMs(r.startAt), r.utcOffsetMin)).length
+  if (often * 4 > similar.length) return null
+  const what = before.run.isRace === true ? `raced ${formatKm(before.distanceM)}` : `ran ${formatKm(before.distanceM)}`
+  return {
+    kind: 'day_before',
+    strength: 'possible',
+    text: `You ${what} the day before. Legs are often still tired after that, but we cannot tell if yours were.`,
+    numbers: [
+      { label: 'The day before', value: formatKm(before.distanceM) },
+      { label: 'Your usual run', value: formatKm(usualM) },
+    ],
+  }
+}
+
+function sleepReason({ run, similar, earlier, verdict }) {
   const slept = positive(run.sleepMin)
   const usual = typical(earlier, (r) => positive(r.sleepMin))
   if (verdict !== 'slower' || slept === null || usual === null) return null
-  if (slept >= 360 || usual - slept < 60) return null
+  const isShort = (minutes) => minutes !== null && minutes < 360 && usual - minutes >= 60
+  if (!isShort(slept)) return null
+  // This runner's own short nights are better evidence than any rule.
+  const pacesAfter = (short) => similar.filter((r) => positive(r.sleepMin) !== null && isShort(positive(r.sleepMin)) === short).map(paceOf)
+  const afterShort = pacesAfter(true)
+  const afterUsual = pacesAfter(false)
+  if (afterShort.length >= 3 && afterUsual.length >= 3 && median(afterShort) <= median(afterUsual) * 1.01) return null
   const here = formatDuration(slept * 60)
   const normal = formatDuration(usual * 60)
   return {
@@ -324,9 +408,10 @@ function gapText(sec) {
   return `${formatDuration(Math.abs(sec))} per km`
 }
 
-function headline({ verdict, deltaSecPerKm, usual, top, cooler }) {
+function headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler }) {
   if (verdict === 'usual') return `About your usual pace for this distance, ${formatPace(usual)}.`
   const gap = `${gapText(deltaSecPerKm)} ${verdict} than usual`
+  if (isWalk) return `${gap}, so this may have been a walk or a very easy day.`
   if (!top) return cooler ? `${gap}, on a cooler day than usual.` : `${gap}, and the data does not show why.`
   const because = {
     easier_effort: 'because you took it easier',
@@ -334,11 +419,15 @@ function headline({ verdict, deltaSecPerKm, usual, top, cooler }) {
     heat: 'with the heat the most likely reason',
     hills: verdict === 'slower' ? 'with more climbing than usual' : 'on a flatter route than usual',
     sleep: 'after a short night',
-  }[top.kind]
+  }[top.kind] // the other kinds are never likely
   if (top.strength === 'likely') return `${gap}, ${top.kind.endsWith('effort') ? 'most likely ' : ''}${because}.`
+  // Only the order of events: when a tired day and an ordinary slow day look the same, we do not pick one.
+  if (top.kind === 'day_before') return `${gap}, the day after a ${top.numbers[0].value} run.`
   const factor = {
+    easier_effort: 'an easier effort',
     heat: 'the heat',
     hills: `the ${verdict === 'slower' ? 'hillier' : 'flatter'} route`,
+    fast_start: 'a fast start',
     sleep: 'a short night',
   }[top.kind]
   return `${gap}, and ${factor} may be part of it.`
@@ -409,7 +498,7 @@ function detail({ context, effort, top, confidence, count }) {
         high: 'We are fairly sure, because there are plenty of similar runs to compare with.',
         medium: 'We are moderately sure, because there are only a few similar runs to compare with.',
         low: top
-          ? 'We are not very sure, because the difference in conditions was small or its effect is hard to measure.'
+          ? 'We are not very sure, because we cannot measure how much that mattered.'
           : 'We are not guessing further, because many everyday things never show up in the data.',
       }[confidence],
     )

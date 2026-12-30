@@ -1,15 +1,18 @@
 # If runners' data may have leaked
 
-Start the clock the moment anyone suspects it. India's data protection rules expect a detailed report to the Data Protection Board
-within 72 hours, and affected people told without delay. Other countries have their own rules. This page is a working plan, not legal advice.
+Start the clock the moment anyone suspects it. The shortest deadline is 6 hours. This page is a working plan, not legal advice.
 
 ## First hour: stop it
 
-1. Write down the time and what was seen. Keep a running log from here on.
-2. If tokens may be exposed: change `SUPABASE_SERVICE_ROLE_KEY`, then `TOKEN_ENCRYPTION_KEY` (every runner must link again), then the brand client secrets.
-3. If sessions may be exposed: change `SESSION_SECRET`. This signs everybody out.
-4. If the site itself is the problem: turn it off in Vercel.
-5. Save database and hosting logs before they expire. Do not delete anything.
+1. **Save the logs first.** Vercel keeps them for [1 hour on the free plan and 1 day on Pro](https://vercel.com/docs/logs/runtime). From the project folder:
+   `vercel logs --environment production --since 1h > incident.txt`. It returns a limited number of lines, so check that it reaches back
+   far enough, and narrow it with `--query` if not. Then save the database logs from Supabase. Keep these files private: they hold addresses
+   and, if Garmin is linked, its webhook secret.
+2. Write down the time and what was seen. Keep a running log from here on.
+3. If tokens may be exposed: change `SUPABASE_SERVICE_ROLE_KEY`, then `TOKEN_ENCRYPTION_KEY` (every runner must link again), then the brand client secrets.
+4. If sessions may be exposed: change `SESSION_SECRET`. This signs everybody out.
+5. If the site itself is the problem: turn it off in Vercel.
+6. Do not delete anything.
 
 ## Changing Garmin's webhook secret
 
@@ -28,11 +31,39 @@ If the old one was misused, skip step 2 and set the new one alone. Pushes sent b
 - Were tokens readable? They are encrypted, so this depends on whether the key was exposed too.
 - Is it still happening?
 
-## Within 72 hours: tell people
+## Who to tell, and by when
 
-- The regulator: what happened, when, how many people, what was exposed, what has been done.
-- Each affected runner, in plain words: what leaked, what it could mean, what to do, who to contact.
-- Any brand whose agreement requires it. Check Garmin's and Google's terms.
+Each of these: **check with a lawyer whether it applies.** Where a full report is not ready, a first short one in time is better than a complete one late.
+
+| By | Who | What |
+| --- | --- | --- |
+| 6 hours after noticing | CERT-In, India: `incident@cert-in.org.in` | Cyber incidents, data breaches included. It also asks for logs to be kept for 180 days. [Directions of 28 April 2022](https://www.cert-in.org.in/PDF/CERT-In_Directions_70B_28.04.2022.pdf) |
+| 72 hours after becoming aware | The data protection authority, if runners are in the EU | Unless a risk to people is unlikely. [EDPB guide](https://www.edpb.europa.eu/sme-data-protection-guide/data-breaches_en) |
+| 72 hours after becoming aware | The ICO, if runners are in the UK | The same rule. [ICO guide](https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/personal-data-breaches-a-guide/) |
+| 60 days after finding out | The people affected, and the FTC if 500 or more, for runners in the US | Health apps that take data from a tracker are probably covered. Under 500 people, the FTC is told within 60 days after the year ends. 500 or more in one state: local media too. [FTC guide](https://www.ftc.gov/business-guidance/resources/complying-ftcs-health-breach-notification-rule-0) |
+| From 13 May 2027: at once, and in detail within 72 hours | The Data Protection Board of India, and every person affected at once | Rule 7 of the DPDP Rules, 2025. The date is 18 months after they were published on 13 November 2025. [Government summary](https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/nov/doc20251117695301.pdf) |
+
+Also any brand whose agreement asks for it. Check Garmin's and Google's terms.
+
+## Telling runners on the site
+
+Every runner sees a notice when they open the site, until they press "I have read this". Say in plain words what leaked, what it could mean, what to do and
+who to contact. Plain text, title up to 200 characters, body up to 4,000. In the Supabase SQL editor:
+
+```sql
+-- everybody who has an account now
+insert into sc_notices (title, body) values ('Title', 'Text');
+
+-- only the people affected
+insert into sc_notices (user_id, title, body)
+select id, 'Title', 'Text' from sc_users where id in ('...', '...');
+
+-- who has read it
+select n.title, count(r.user_id) from sc_notices n left join sc_notice_reads r on r.notice_id = n.id group by n.id;
+```
+
+It shows at once, without a deployment. People who join later do not see a notice for everybody. To take one back: `delete from sc_notices where id = '...'`.
+Runners who do not open the site will not see it, and we hold no email addresses, so on its own this may not be enough. Post it publicly too.
 
 ## After
 

@@ -1,7 +1,7 @@
 import FitParser from 'fit-file-parser'
 import {
-  ImportError, MAX_FILE_BYTES, MAX_POINTS, cleanPoints, finite, lastDistance, positive, roundPosition, toBuffer,
-  usableTrack,
+  ImportError, MAX_FILE_BYTES, MAX_POINTS, cleanPoints, finite, inTimeOrder, lastDistance, positive, roundPosition,
+  toBuffer, usableTrack,
 } from './limits.js'
 
 // Names as decoded by fit-file-parser from the FIT profile. 'backcountry' is how Polar
@@ -16,13 +16,49 @@ export function fitSport(sport, subSport) {
   return TRAIL.has(subSport) ? 'trail' : 'run'
 }
 
-/** Walks the FIT framing before decoding, so a small file cannot expand into millions of objects. */
-function checkMessageCount(buffer) {
+const FIELD_DESCRIPTION = 206
+const UNKNOWN_MESSAGE = 0xff00 // free for manufacturers, so the parser skips it
+const CRC_TABLE = [
+  0x0000, 0xcc01, 0xd801, 0x1400, 0xf001, 0x3c00, 0x2800, 0xe401, 0xa001, 0x6c00, 0x7800, 0xb401, 0x5000, 0x9c01,
+  0x8801, 0x4400,
+]
+
+function crc16(bytes) {
+  let crc = 0
+  for (const byte of bytes) {
+    crc = (crc >> 4) ^ CRC_TABLE[crc & 0xf] ^ CRC_TABLE[byte & 0xf]
+    crc = (crc >> 4) ^ CRC_TABLE[crc & 0xf] ^ CRC_TABLE[byte >> 4]
+  }
+  return crc
+}
+
+/**
+ * Hides the names of developer fields from the parser. Any watch app may add fields under any name, and the
+ * parser would let one called "distance" replace the watch's own distance. Without a name it is skipped.
+ */
+function hideDeveloperFields(buffer, definitions, end) {
+  // A file that was damaged on the way must stay damaged, or its new checksum would hide that.
+  if (!definitions.length || end + 2 > buffer.length || crc16(buffer.subarray(0, end)) !== buffer.readUInt16LE(end)) return buffer
+  const copy = Buffer.from(buffer)
+  for (const at of definitions) {
+    if (copy[at + 2] === 1) copy.writeUInt16BE(UNKNOWN_MESSAGE, at + 3)
+    else copy.writeUInt16LE(UNKNOWN_MESSAGE, at + 3)
+  }
+  copy.writeUInt16LE(crc16(copy.subarray(0, end)), end)
+  return copy
+}
+
+/**
+ * Walks the FIT framing before decoding, so a small file cannot expand into millions of objects.
+ * Returns the bytes to decode.
+ */
+function checkMessages(buffer) {
   if (buffer.length < 14 || buffer.length > MAX_FILE_BYTES) throw new ImportError('Not a usable FIT file')
   const header = buffer[0]
   const end = header + buffer.readUInt32LE(4)
   if (end > buffer.length) throw new ImportError('FIT file is cut short')
   const sizes = new Map()
+  const descriptions = []
   let at = header
   let count = 0
   while (at < end) {
@@ -39,6 +75,8 @@ function checkMessageCount(buffer) {
         for (let i = 0; i < developerFields; i += 1, next += 3) size += buffer[next + 1] ?? 0
       }
       sizes.set(head & 0x0f, size)
+      const number = buffer[at + 2] === 1 ? buffer.readUInt16BE(at + 3) : buffer.readUInt16LE(at + 3)
+      if (number === FIELD_DESCRIPTION) descriptions.push(at)
       at = next
     } else {
       const size = sizes.get(compressed ? (head >> 5) & 0x03 : head & 0x0f)
@@ -48,6 +86,7 @@ function checkMessageCount(buffer) {
     count += 1
     if (count > MAX_POINTS * 2) throw new ImportError('FIT file has too many messages')
   }
+  return hideDeveloperFields(buffer, descriptions, end)
 }
 
 function decode(buffer) {
@@ -75,6 +114,39 @@ function utcOffset(activity) {
   return Math.abs(minutes) <= 14 * 60 ? minutes : null
 }
 
+const MIN_CLOCK_ERROR_MS = 30_000
+const CLOCK_TOLERANCE_MS = 10_000
+const MIN_SIDE = 4
+
+/**
+ * Undoes a clock that was set while the watch was recording. The session total comes from the watch's
+ * stopwatch, which such a change does not touch. So when one step in the timestamps explains the whole
+ * difference from that total, the clock moved and the runner did not. The time after the step is the right one.
+ */
+function repairClock({ records, events, sessionStart, sessionElapsed }) {
+  const same = { records, events, sessionStart }
+  if (sessionElapsed === null || records.length < MIN_SIDE * 2) return same
+  const times = records.map((record) => ms(record.timestamp))
+  const error = times.at(-1) - times[0] - sessionElapsed * 1000
+  if (Math.abs(error) < MIN_CLOCK_ERROR_MS) return same
+  const at = times.findIndex((time, i) => i > 0 && Math.abs(time - times[i - 1] - error) <= CLOCK_TOLERANCE_MS)
+  if (at < MIN_SIDE || at > times.length - MIN_SIDE) return same
+  const [last, next] = [times[at - 1], times[at]]
+  const timer = events.filter((event) => event.event === 'timer' && ms(event.timestamp) !== null)
+  const stopped = timer.some((event) => String(event.event_type).startsWith('stop') &&
+    ms(event.timestamp) >= last - 1000 && ms(event.timestamp) <= next)
+  // A step forward can also be an ordinary pause, in a file whose total leaves pauses out. Without timer
+  // events there is no telling, so it is left alone.
+  if (error > 0 && (stopped || !timer.length)) return same
+  const moved = (item) => ({ ...item, timestamp: new Date(ms(item.timestamp) + error) })
+  const old = Math.min(last, next)
+  return {
+    records: records.map((record, i) => (i < at ? moved(record) : record)),
+    events: events.map((event) => (ms(event.timestamp) !== null && ms(event.timestamp) <= old ? moved(event) : event)),
+    sessionStart: sessionStart !== null && sessionStart <= old ? sessionStart + error : sessionStart,
+  }
+}
+
 /** Pauses from the watch's own timer events. A stop with no later start is the end of the run. */
 function timerPauses(events, startMs, endMs) {
   const timer = events
@@ -99,27 +171,34 @@ function timerPauses(events, startMs, endMs) {
 
 export function parseFit(input) {
   const buffer = toBuffer(input)
-  checkMessageCount(buffer)
+  const bytes = checkMessages(buffer)
   let data
   try {
-    data = decode(buffer)
+    data = decode(bytes)
   } catch (error) {
     throw error instanceof ImportError ? error : new ImportError('FIT file is damaged')
   }
 
   const sessions = (data.sessions ?? []).filter(Boolean)
-  const session = sessions.find((item) => fitSport(item.sport, item.sub_sport)) ?? sessions[0] ?? null
-  const sportSource = session ?? data.sports?.[0] ?? {}
+  // One activity becomes one run. Of several running legs, as in a duathlon, that is the longest.
+  const legs = sessions.filter((item) => fitSport(item.sport, item.sub_sport))
+    .sort((a, b) => (finite(b.total_distance) ?? 0) - (finite(a.total_distance) ?? 0))
+  const session = legs[0] ?? sessions[0] ?? null
+  const sportSource = [session, data.sports?.[0], ...(data.laps ?? [])].find((item) => item?.sport && item.sport !== 'generic') ?? {}
   const sport = fitSport(sportSource.sport, sportSource.sub_sport)
 
   let records = (data.records ?? []).filter((record) => ms(record.timestamp) !== null)
-  const sessionStart = ms(session?.start_time)
+  let events = data.events ?? []
+  let sessionStart = ms(session?.start_time)
   const sessionElapsed = positive(session?.total_elapsed_time)
   if (sessions.length > 1 && sessionStart !== null && sessionElapsed) {
     // Multisport file: keep only the running leg.
     const sessionEnd = sessionStart + sessionElapsed * 1000
     records = records.filter((record) => ms(record.timestamp) >= sessionStart && ms(record.timestamp) <= sessionEnd)
+  } else {
+    ;({ records, events, sessionStart } = repairClock({ records, events, sessionStart, sessionElapsed }))
   }
+  records = inTimeOrder(records, (record) => ms(record.timestamp))
   const measured = records.filter((record) => finite(record.distance) !== null)
   const firstMs = ms((measured[0] ?? records[0])?.timestamp)
   const startMs = sessionStart !== null && (firstMs === null || (firstMs >= sessionStart && firstMs - sessionStart <= 60_000))
@@ -127,9 +206,10 @@ export function parseFit(input) {
     : firstMs
   if (startMs === null) throw new ImportError('FIT file has no start time')
 
-  // Later legs of a multisport file can carry on counting from the leg before.
-  const firstDistance = finite(measured[0]?.distance) ?? 0
-  const baseDistance = sessions.length > 1 && firstDistance > 200 ? firstDistance : 0
+  // Later legs of a multisport file can carry on counting from the leg before. The lowest reading counts and
+  // not the first, because the last record of that leg can share a second with the start of this one.
+  const lowest = measured.reduce((low, record) => Math.min(low, record.distance), Infinity)
+  const baseDistance = sessions.length > 1 && lowest > 200 && lowest < Infinity ? lowest : 0
   const raw = records.map((record) => ({
     t: (ms(record.timestamp) - startMs) / 1000,
     d: finite(record.distance) === null ? null : record.distance - baseDistance,
@@ -140,7 +220,7 @@ export function parseFit(input) {
 
   const lastRecordMs = records.length ? ms(records.at(-1).timestamp) : startMs
   const legEndMs = sessions.length > 1 && sessionElapsed ? startMs + sessionElapsed * 1000 : Infinity
-  const timer = timerPauses(data.events ?? [], startMs, legEndMs)
+  const timer = timerPauses(events, startMs, legEndMs)
   // Some watches record a last few metres in the session total only.
   const total = positive(session?.total_distance)
   if (sessions.length <= 1 && raw.length && total && timer.stoppedAt !== null) {
@@ -175,6 +255,8 @@ export function parseFit(input) {
     startAt: new Date(startMs).toISOString(),
     utcOffsetMin: utcOffset(data.activity),
     sport,
+    // False when the file names no sport at all, which is not the same as naming another sport.
+    sportStated: Boolean(sportSource.sport),
     track: usableTrack(points, pauses),
     summary: {
       distanceM: total ?? lastDistance(points),

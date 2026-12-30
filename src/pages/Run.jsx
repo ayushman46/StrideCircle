@@ -26,6 +26,8 @@ const KINDS = {
   harder_effort: 'a harder effort',
   stops: 'stops',
   sleep: 'short sleep',
+  fast_start: 'a fast start',
+  day_before: 'a long run the day before',
 }
 
 const AI_OFF = {

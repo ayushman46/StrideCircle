@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import ErrorState from '../components/ErrorState.jsx'
 import Loading from '../components/Loading.jsx'
+import RunCredit from '../components/RunCredit.jsx'
 import { formatDay, formatKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { usePlan } from '../lib/queries.js'
@@ -44,6 +45,7 @@ const Plan = () => {
         <p className="lead">There is not enough to build a plan from yet. Answer the question on Today first.</p>
       )}
       {note && <p className="answer-sure">{note}</p>}
+      <RunCredit />
     </div>
   )
 }

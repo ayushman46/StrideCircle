@@ -1,7 +1,7 @@
 const NBSP = '\u00a0'
 
 /** Keeps a number and its unit on one line, so "10 km" or "29 C" never breaks in the middle. */
-export const glue = (text) => text.replace(/(\d) (?=(?:km|m|h|min|s|C|bpm|beats|weeks?|days?|runs?)\b)/g, `$1${NBSP}`)
+export const glue = (text) => text.replace(/(\d) (?=(?:\/km|km|m|h|min|s|C|bpm|beats|weeks?|days?|runs?)\b)/g, `$1${NBSP}`)
 
 /**
  * The order the words of an answer go in. `lead` is read first, `minor` sits under it, `tucked` waits in the drawer.

@@ -2,6 +2,7 @@ import { buildDemoRunner } from '../shared/demo.js'
 import { readConfig } from './lib/config.js'
 import { assertSameOrigin, createLimiter, tooMany } from './lib/guards.js'
 import { HttpError, notFound, readJsonBody } from './lib/http.js'
+import { createInvites } from './lib/invites.js'
 import { createSampleOpener } from './lib/sample.js'
 import {
   isCurrent, parseCookies, sessionCookie, SESSION_COOKIE, shouldRenew, signedInAt, verifySession,
@@ -113,6 +114,7 @@ export const createApp = ({
     logError: (where, error) =>
       logger.error({ where, name: error?.name ?? 'Error', code: error?.code ?? null }),
   }
+  ctx.invites = createInvites(config, nowMs)
   ctx.limiter = createLimiter({ store, secret: config.sessionSecret, nowMs, logError: ctx.logError })
 
   if (config.production && !sampleOnly && !env.CRON_SECRET) {

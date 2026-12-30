@@ -260,6 +260,23 @@ describe('who a brand account belongs to', () => {
     assert.equal((await app.store.listConsents(before.user.id)).length, 2)
   })
 
+  it('writes down the first name only after the consent', async () => {
+    const app = createTestApp()
+    const steps = []
+    for (const name of ['createUser', 'addConsent', 'nameUser', 'upsertConnection']) {
+      const act = app.store[name].bind(app.store)
+      app.store[name] = (...args) => {
+        steps.push(name === 'createUser' ? `createUser ${args[0].displayName ?? 'without a name'}` : name)
+        return act(...args)
+      }
+    }
+    const browser = await signedIn(app)
+    assert.deepEqual(steps, ['createUser without a name', 'addConsent', 'addConsent', 'nameUser', 'upsertConnection'])
+    assert.equal((await browser.me()).user.displayName, 'Asha')
+    await browser.link()
+    assert.equal(steps.filter((step) => step === 'nameUser').length, 1)
+  })
+
   it('gives a demo visitor a fresh account of their own', async () => {
     const app = createTestApp()
     const browser = createBrowser(app)
@@ -287,15 +304,154 @@ describe('who a brand account belongs to', () => {
   })
 })
 
+describe('INVITE_CODES', () => {
+  const env = { INVITE_CODES: ' first-invite , second-invite' }
+  const setup = (more = {}) => createTestApp({ env: { ...env, ...more } })
+
+  it('lets nobody new in without a code, stores nothing and gives the access back', async () => {
+    const app = setup()
+    const browser = createBrowser(app)
+    const { inviteOnly, invited } = await browser.me()
+    assert.deepEqual([inviteOnly, invited], [true, false])
+    let made = 0
+    app.store.createUser = async () => { made += 1 }
+    assert.equal((await browser.link()).location, '/connect?error=invite')
+    assert.equal((await browser.link('polar')).location, '/connect?error=invite')
+    assert.equal(made, 0)
+    assert.equal(await app.store.findConnection('coros', 'coros-account'), null)
+    assert.equal(app.brands.coros.named('revoke').length + app.brands.polar.named('revoke').length, 2)
+    assert.equal((await browser.me()).user, null)
+  })
+
+  it('takes a code by POST, and never puts it in a cookie, an address or a log', async () => {
+    const app = setup()
+    const browser = createBrowser(app)
+    for (const code of [undefined, null, 5, '', 'wrong-invite', 'first-invit', 'first-invite,second-invite', 'x'.repeat(5000)]) {
+      const { status, json } = await browser.post('/invite', { code })
+      assert.deepEqual([status, json.error.code], [400, 'bad_invite'], String(code).slice(0, 30))
+    }
+    assert.equal((await browser.me()).invited, false)
+    const response = await browser.post('/invite', { code: ' second-invite ' })
+    assert.deepEqual(response.json, { ok: true })
+    assert.match(response.headers['set-cookie'], /^sc_invite=[^;]+; Path=\/api; HttpOnly; SameSite=Lax; Max-Age=3600$/)
+    const { inviteOnly, invited } = await browser.me()
+    assert.deepEqual([inviteOnly, invited], [true, true])
+    const start = await browser.get('/connect/coros/start?adult=1&storage=1')
+    const state = new URL(start.location).searchParams.get('state')
+    assert.equal((await browser.get(`/connect/coros/callback?code=c&state=${state}`)).location, '/welcome')
+    assert.ok((await browser.me()).user)
+    assert.equal(browser.jar.has('sc_invite'), false)
+    assert.doesNotMatch(JSON.stringify([response.headers, start.headers, app.logs]), /second-invite/)
+    assert.deepEqual(app.logs, [])
+  })
+
+  it('always lets people back in who have an account', async () => {
+    const app = setup()
+    const first = createBrowser(app)
+    await first.post('/invite', { code: 'first-invite' })
+    await first.link()
+    const { user } = await first.me()
+    await first.link('polar') // a second watch needs no code
+    await first.post('/logout')
+    app.clock.now = '2026-12-31T10:00:00.000Z'
+    const again = createBrowser(app)
+    assert.equal((await again.link()).location, '/welcome')
+    assert.equal((await again.me()).user.id, user.id)
+    assert.equal((await again.get('/export')).status, 200)
+    assert.equal((await again.delete('/me', { confirm: 'DELETE' })).status, 200)
+  })
+
+  it('ends an invite after an hour, or when its code is taken out', async () => {
+    const app = setup()
+    const browser = createBrowser(app)
+    await browser.post('/invite', { code: 'first-invite' })
+    const later = createTestApp({ env: { ...app.env, INVITE_CODES: 'second-invite' } })
+    const moved = createBrowser(later)
+    for (const [name, value] of browser.jar) moved.jar.set(name, value)
+    assert.equal((await moved.me()).invited, false)
+    const state = await browser.start()
+    for (const [name, value] of browser.jar) moved.jar.set(name, value)
+    assert.equal((await moved.get(`/connect/coros/callback?code=c&state=${state}`)).location, '/connect?error=invite')
+    app.clock.now = '2026-12-30T11:00:00.000Z'
+    assert.equal((await browser.me()).invited, false)
+    assert.equal((await browser.link()).location, '/connect?error=invite')
+  })
+
+  it('stops guessing after ten codes an hour, and is off when the setting is empty', async () => {
+    const app = setup()
+    for (let i = 0; i < 10; i += 1) assert.equal((await createBrowser(app).post('/invite', { code: `guess-number-${i}` })).status, 400)
+    assert.equal((await createBrowser(app).post('/invite', { code: 'first-invite' })).status, 429)
+    const open = createBrowser(createTestApp())
+    assert.equal((await open.me()).inviteOnly, false)
+    assert.equal((await open.post('/invite', { code: 'first-invite' })).status, 404)
+    assert.throws(() => setup({ INVITE_CODES: ' , ' }), /INVITE_CODES is set but holds no code/)
+    assert.throws(() => setup({ INVITE_CODES: 'long-enough,tiny' }), ({ message }) => /INVITE_CODES/.test(message) && !/tiny|enough/.test(message))
+  })
+})
+
 describe('unlinking', () => {
   it('revokes at the brand first and keeps the runs by default', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)
     const { connections: [{ id }] } = await browser.me()
-    assert.deepEqual((await browser.delete(`/connections/${id}`)).json, { ok: true })
+    assert.deepEqual((await browser.delete(`/connections/${id}`)).json, { ok: true, unconfirmed: [] })
     assert.equal(app.brands.coros.named('revoke')[0].tokens.accessToken, 'access-token-value')
     assert.deepEqual((await browser.me()).connections, [])
     assert.equal((await browser.get('/runs')).json.runs.length, 1)
+  })
+
+  it('says which brands did not confirm that our access ended', async () => {
+    for (const change of [
+      (coros) => { coros.state.fail = { revoke: providerError('temporary') } },
+      (coros) => { coros.state.hang = 'revoke' },
+      (coros) => { coros.state.meta = { region: 'eu' } }, // COROS named no address to ask at
+    ]) {
+      const app = createTestApp({ limits: { revokeMs: 30 } })
+      const browser = createBrowser(app)
+      if (change.toString().includes('meta')) change(app.brands.coros)
+      await browser.link()
+      await browser.link('polar')
+      change(app.brands.coros)
+      const { user, connections } = await browser.me()
+      for (const { id, provider } of connections) {
+        const unconfirmed = provider === 'coros' ? ['coros'] : []
+        assert.deepEqual((await browser.delete(`/connections/${id}`)).json, { ok: true, unconfirmed })
+      }
+      const [coros] = await app.store.listConnections(user.id, { includeUnlinked: true })
+      assert.equal(coros.tokens, null)
+      await browser.link()
+      await browser.link('polar')
+      assert.deepEqual((await browser.delete('/me', { confirm: 'DELETE' })).json, { ok: true, unconfirmed: ['coros'] })
+    }
+  })
+
+  it('counts tokens it cannot open as not confirmed', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const { connections: [{ id }] } = await browser.me()
+    await app.store.updateConnection(id, { tokens: 'broken' })
+    assert.deepEqual((await browser.delete(`/connections/${id}`)).json, { ok: true, unconfirmed: ['coros'] })
+  })
+
+  it('gives back access it was granted for a watch that belongs to another account', async () => {
+    const app = createTestApp()
+    for (const brand of ['coros', 'polar']) {
+      const ann = await signedIn(app, { brand, account: `${brand}-ann` })
+      const ben = await signedIn(app, { brand, account: `${brand}-ben` })
+      app.brands[brand].state.account = `${brand}-ann`
+      const refused = async () => assert.equal((await ben.link(brand)).location, '/connect?error=already_linked')
+      await refused()
+      // Polar ends access for the whole watch account, which would cut Ann's working link.
+      assert.equal(app.brands[brand].named('revoke').length, brand === 'coros' ? 1 : 0)
+      const { connections: [{ id }] } = await ann.me()
+      await ann.delete(`/connections/${id}`)
+      const before = app.brands[brand].named('revoke').length
+      await refused()
+      assert.equal(app.brands[brand].named('revoke').length, before + 1)
+      app.brands[brand].state.fail = { revoke: providerError('temporary') }
+      await refused()
+    }
+    assert.deepEqual([...new Set(app.logs.map((entry) => entry.where))], ['revoke coros', 'revoke polar'])
   })
 
   it('deletes the runs of that brand when asked, even if the brand is down', async () => {

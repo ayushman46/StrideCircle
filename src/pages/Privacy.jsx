@@ -110,6 +110,16 @@ const Privacy = () => {
         policy, and knows that you linked us.
       </p>
 
+      <h2>Fitbit data from Google</h2>
+      <p>
+        Fitbit runs and sleep reach us through the Google Health API. Our use of information received from the Google
+        Health API will adhere to the{' '}
+        <a href="https://developers.google.com/health/policies/health-api-developer-user-data-policy">
+          Google Health API Developer and User Data Policy
+        </a>
+        , including the Limited Use requirements.
+      </p>
+
       <h2>How long we keep it</h2>
       <ul>
         <li>We keep your data until you delete it. New runs keep arriving for as long as a watch is linked.</li>

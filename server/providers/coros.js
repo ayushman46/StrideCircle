@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { gunzipIfNeeded, parseFit, toRun, MAX_FILE_BYTES } from '../import/index.js'
 import {
-  nameSaysRun, readActivities, readInlineFile, readLinks, readSleep,
+  nameSaysRun, readActivities, readInlineFile, readLinks, readSleep, runKind,
 } from './coros-parse.js'
 import { ProviderError } from './errors.js'
 import { FORM_HEADERS, failFor, formBody, isOk, parseJson } from './http.js'
@@ -334,8 +334,13 @@ export function createCoros({ http, now }) {
             let run
             try {
               const parsed = parseFit(gunzipIfNeeded(file))
-              ;(parsed.sport ? runTypes : otherTypes).add(sportType)
-              run = toRun({ provider: 'coros', providerRunId: labelId, parsed, fallbackOffsetMin: utcOffsetMin })
+              // A file can lack the message that names the sport. Then the name in the list decides.
+              const sport = parsed.sport ?? (parsed.sportStated ? null : runKind(sportName))
+              if (sport) runTypes.add(sportType)
+              else if (parsed.sportStated) otherTypes.add(sportType)
+              run = toRun({
+                provider: 'coros', providerRunId: labelId, parsed, known: { sport }, fallbackOffsetMin: utcOffsetMin,
+              })
             } catch {
               continue // one broken file must not stop the rest
             }
