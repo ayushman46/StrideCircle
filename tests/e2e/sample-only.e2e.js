@@ -1,0 +1,97 @@
+import { expect, test } from './support/fixtures.js'
+import { heading, nav } from './support/steps.js'
+
+// The first public version of the site: no database, no watches, only invented runners.
+test.use({ siteEnv: { STORE: 'sample' } })
+
+async function openSample(page) {
+  await page.goto('/')
+  await page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first().click()
+  await page.waitForURL(/\/today$/)
+  await expect(heading(page)).toContainText('km')
+}
+
+test('sample only: the landing page leads with the sample and says linking is not open', async ({ page }) => {
+  const response = await page.goto('/')
+  expect(response.headers()['content-security-policy']).toContain("script-src 'self'")
+  await expect(heading(page)).toContainText('Is that too far today?')
+  await expect(page.getByText('Linking a watch is not open yet. The sample runner shows every answer.')).toBeVisible()
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Link your watch' })).toHaveCount(0)
+  await page.getByLabel('What does your plan say today?').fill('6')
+  await expect(heading(page)).toContainText('6 km')
+})
+
+test('sample only: every page opens with answers, by menu and by address', async ({ page, brands, context }) => {
+  await openSample(page)
+  await expect(page.getByText('You are looking at a sample runner with made-up runs.')).toBeVisible()
+  await page.getByRole('link', { name: 'See why' }).click()
+  await expect(page.getByRole('heading', { name: 'Clock time and watch time' })).toBeVisible()
+  for (const [name, text] of [['Runs', /You ran/], ['Race', /honestly aim for/], ['Records', /without stopping is/], ['More', 'More']]) {
+    await nav(page, name).click()
+    await expect(heading(page)).toHaveText(text)
+  }
+  const { runs } = await (await page.request.get('/api/runs')).json()
+  for (const [path, text] of [
+    ['/today', /km/], ['/runs', /You ran/], [`/runs/${runs[0].id}`, /./], ['/race', /honestly aim for/], ['/records', /without stopping is/],
+    ['/check-in', 'How does your body feel?'], ['/plan', 'A simple plan for the next 7 days'], ['/settings', 'Settings'],
+    ['/welcome', /./], ['/more', 'More'], ['/accuracy', 'Not enough races yet'], ['/privacy', /./], ['/terms', /./],
+    ['/', /Is that too far today\?/], ['/no-such-page', 'There is no page here'],
+  ]) {
+    await page.goto(path)
+    await expect(heading(page), path).toHaveText(text)
+    expect(new URL(page.url()).pathname).toBe(path)
+  }
+  const [cookie] = await context.cookies()
+  expect(cookie).toMatchObject({ name: 'sc_session', httpOnly: true, secure: true, sameSite: 'Lax' })
+  expect(brands.state.calls, 'no brand, weather or AI service is called').toEqual([])
+})
+
+test('sample only: another server instance shows the same runner, and a check-in works', async ({ page, site }) => {
+  await openSample(page)
+  const before = await heading(page).innerText()
+  await page.getByRole('link', { name: 'See why' }).click()
+  await expect(page.getByRole('heading', { name: 'Clock time and watch time' })).toBeVisible()
+  const why = await heading(page).innerText()
+  site.newInstance()
+  await page.reload()
+  await expect(heading(page)).toHaveText(why)
+  await nav(page, 'Today').click()
+  await expect(heading(page)).toHaveText(before)
+
+  await page.goto('/check-in')
+  await page.getByLabel('Sore', { exact: true }).check()
+  await page.getByLabel('Calf', { exact: true }).check()
+  await page.getByRole('button', { name: 'Save check-in' }).click()
+  await expect(heading(page)).toHaveText('Check-in saved')
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  await expect(heading(page)).toHaveText('Rest today, or keep any run short and easy.')
+
+  await page.goto('/settings')
+  await page.getByRole('button', { name: 'Leave the sample' }).click()
+  await page.waitForURL(/\/$/)
+  await expect(page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first()).toBeVisible()
+})
+
+test('sample only: the connect page says linking is not open, and no brand can be started', async ({ page, brands }) => {
+  await page.goto('/connect')
+  await expect(page.getByRole('main').getByText(/linking (a watch )?is not open/i).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Link (COROS|Polar|Fitbit|Garmin)/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Link (COROS|Polar|Fitbit|Garmin)/ })).toHaveCount(0)
+  for (const brand of ['coros', 'polar', 'fitbit', 'garmin']) {
+    const response = await page.request.get(`/api/connect/${brand}/start?adult=1&storage=1`, { maxRedirects: 0 })
+    expect(response.headers().location).toBe('/connect?error=not_ready')
+  }
+  expect(brands.state.calls).toEqual([])
+  await page.goto('/today')
+  await page.waitForURL(/\/connect$/)
+  await page.getByRole('button', { name: 'Try a sample runner' }).click()
+  await page.waitForURL(/\/today$/)
+})
+
+test('sample only: the connect page does not ask for consent to link a watch that cannot be linked', async ({ page }) => {
+  await page.goto('/today')
+  await page.waitForURL(/\/connect$/)
+  await expect(page.getByRole('button', { name: 'Try a sample runner' })).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByText('Link your watch below to open it.')).toHaveCount(0)
+})

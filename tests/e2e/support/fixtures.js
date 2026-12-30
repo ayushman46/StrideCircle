@@ -1,0 +1,78 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test as base, expect } from '@playwright/test'
+import { chooseBrowser } from './browser.js'
+import { createFakeBrands, SIGN_IN_HOSTS } from './fake-brands.js'
+import { START } from './runner.js'
+import { startSite } from './site.js'
+
+export { expect }
+
+export const test = base.extend({
+  /** Extra settings for the server, such as an AI key. */
+  siteEnv: [{}, { option: true }],
+
+  brands: [async ({}, use) => { // eslint-disable-line no-empty-pattern
+    const work = process.env.E2E_WORK_DIR
+    const brands = await createFakeBrands().start({
+      key: readFileSync(join(work, 'key.pem')), cert: readFileSync(join(work, 'cert.pem')),
+    })
+    await use(brands)
+    await brands.stop()
+  }, { scope: 'worker' }],
+
+  // The browser finds the brands' real names at our fake, and no other address on the internet at all.
+  browser: [async ({ playwright, brands, headless }, use) => {
+    const rules = [
+      ...SIGN_IN_HOSTS.map((host) => `MAP ${host} 127.0.0.1:${brands.securePort}`), 'MAP * ~NOTFOUND', 'EXCLUDE 127.0.0.1',
+    ]
+    const browser = await playwright.chromium.launch({
+      ...chooseBrowser(), headless, args: [`--host-resolver-rules=${rules.join(', ')}`],
+    })
+    await use(browser)
+    await browser.close()
+  }, { scope: 'worker' }],
+
+  site: async ({ brands, siteEnv }, use) => {
+    brands.reset()
+    const site = await startSite({ brands, dist: join(process.env.E2E_WORK_DIR, 'dist'), startMs: START, env: siteEnv })
+    brands.state.now = site.nowMs
+    await use(site)
+    await site.stop()
+  },
+
+  baseURL: async ({ site }, use) => use(site.url),
+
+  /** What this test expects to go wrong. Anything else in the console or the server log fails the test. */
+  expected: async ({}, use) => use({ console: [], server: [] }), // eslint-disable-line no-empty-pattern
+
+  context: async ({ context, site, brands, expected }, use) => {
+    const problems = []
+    await context.clock.install({ time: site.nowMs() })
+    // Chrome may put a blocked script or style in the console in many words. This says it in one way.
+    await context.addInitScript(() => document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(`Content security policy blocked ${event.effectiveDirective}: ${event.blockedURI}`)
+    }))
+    context.on('console', (message) => {
+      if (['error', 'warning'].includes(message.type())) problems.push(`${message.type()}: ${message.text()} ${message.location().url}`)
+    })
+    context.on('weberror', (error) => problems.push(`uncaught: ${error.error().message}`))
+    context.on('request', (request) => {
+      const { protocol, hostname } = new URL(request.url())
+      if (/^https?:$/.test(protocol) && hostname !== '127.0.0.1' && !SIGN_IN_HOSTS.includes(hostname)) {
+        problems.push(`request to ${hostname}`)
+      }
+    })
+    await use(context)
+    const surprising = (list, allowed) => list.filter((item) => !allowed.some((pattern) => pattern.test(item)))
+    expect.soft(surprising(problems, expected.console), 'browser console').toEqual([])
+    expect.soft(surprising(site.logs.map((entry) => JSON.stringify(entry)), expected.server), 'server log').toEqual([])
+    expect.soft(brands.state.unexpected, 'calls the fake brands do not know').toEqual([])
+  },
+
+  /** Moves the site, the brands and the browser forward together. */
+  skip: async ({ site, page }, use) => use(async (ms) => {
+    site.skip(ms)
+    await page.clock.fastForward(ms)
+  }),
+})
