@@ -20,7 +20,9 @@ export async function startDoor({ hosts, securePort }) {
     const out = request({
       host: '127.0.0.1', port: url.port, path: `${url.pathname}${url.search}`, method: req.method, headers: req.headers,
     }, (back) => {
-      res.writeHead(back.statusCode, back.headers)
+      // Chromium and Firefox take a Secure cookie from this machine's own address over plain http. WebKit does not.
+      const cookies = back.headers['set-cookie']?.map((cookie) => cookie.replace(/; Secure(?=;|$)/i, ''))
+      res.writeHead(back.statusCode, cookies ? { ...back.headers, 'set-cookie': cookies } : back.headers)
       back.pipe(res)
     })
     out.on('error', () => res.destroy())

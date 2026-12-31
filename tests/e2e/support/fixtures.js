@@ -9,6 +9,14 @@ import { startSite } from './site.js'
 
 export { expect }
 
+/** What one browser says about every site like ours, and no other browser does. Chromium says nothing of the kind. */
+const OWN_REMARKS = {
+  // A slow machine draws the first text a few seconds after the page. Chromium's own warning about this still counts.
+  firefox: [/preloaded with link preload was not used within a few seconds/],
+  // Said of any page that is kept apart from other windows but does not ask for shared memory.
+  webkit: [/^warning: This document is not cross-origin isolated/],
+}
+
 export const test = base.extend({
   /** Extra settings for the server, such as an AI key. */
   siteEnv: [{}, { option: true }],
@@ -27,7 +35,9 @@ export const test = base.extend({
     if (browserName !== 'chromium') {
       // Firefox and WebKit have no rule for where a name lives, so they go through a proxy that knows. See door.js.
       const door = await startDoor({ hosts: SIGN_IN_HOSTS, securePort: brands.securePort })
-      const browser = await playwright[browserName].launch({ headless, proxy: { server: door.server, bypass: '127.0.0.1' } })
+      // WebKit goes through it for our own site too: it drops Secure cookies over plain http, and the door takes that word off.
+      const bypass = browserName === 'webkit' ? undefined : '127.0.0.1'
+      const browser = await playwright[browserName].launch({ headless, proxy: { server: door.server, bypass } })
       await use(browser)
       await browser.close()
       await door.stop()
@@ -56,7 +66,7 @@ export const test = base.extend({
   /** What this test expects to go wrong. Anything else in the console or the server log fails the test. */
   expected: async ({}, use) => use({ console: [], server: [] }), // eslint-disable-line no-empty-pattern
 
-  context: async ({ context, site, brands, expected }, use) => {
+  context: async ({ context, site, brands, expected, browserName }, use) => {
     const problems = []
     await context.clock.install({ time: site.nowMs() })
     // Chrome may put a blocked script or style in the console in many words. This says it in one way.
@@ -75,7 +85,7 @@ export const test = base.extend({
     })
     await use(context)
     const surprising = (list, allowed) => list.filter((item) => !allowed.some((pattern) => pattern.test(item)))
-    expect.soft(surprising(problems, expected.console), 'browser console').toEqual([])
+    expect.soft(surprising(problems, [...expected.console, ...(OWN_REMARKS[browserName] ?? [])]), 'browser console').toEqual([])
     expect.soft(surprising(site.logs.map((entry) => JSON.stringify(entry)), expected.server), 'server log').toEqual([])
     expect.soft(brands.state.unexpected, 'calls the fake brands do not know').toEqual([])
   },
