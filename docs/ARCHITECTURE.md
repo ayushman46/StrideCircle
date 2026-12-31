@@ -90,7 +90,36 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Standard distances: 1000, 1609.34, 5000, 10000, 21097.5, 42195.
   - `nonstopSec`: fastest window for the distance containing no pause of 10 s or longer. `watchSec`: fastest window on the timer clock
     (pauses hidden), with `watchPausedSec` = pause time inside that window. Interpolate at window edges. Linear-time two-pointer.
+    `nonstopSec` is never less than `watchSec`.
   - Smooth altitude before summing gain (ignore changes under 2 m).
+  - **One distance.** `distanceM`, the kilometres and the fastest stretches are counted on the same metres: what the watch
+    wrote, less GPS errors. A GPS error is a step faster than 8 m/s, more than 20 m of movement inside one pause, or a first
+    reading too far out for its time. So a jump makes no record faster and no longest run longer: a 25 km run with a 2 km
+    jump is 25 km, for the safe distance, the week's advice, the plan, the explanation, the records and the race range alike.
+    Before, the jump was taken out of the fastest stretches only.
+  - **A gap in the signal is not a jump.** In a tunnel or under trees a watch repeats one distance and then writes the missing
+    metres in one step. That step counts when the stretch it makes up for is no faster than running: up to 10 s without
+    distance at up to 8 m/s (many watches count in steps); longer than that only at the pace of the minute before or after
+    the gap, with a quarter to spare; or, after standing still, the metres that fit the last 10 s. The metres are then spread
+    evenly over the stretch, which is no pause. Anything else is a jump. Time the watch itself counted as paused is never a gap.
+    The error that is left is bounded: a jump right after standing still can count for as far as the runner would have
+    run in that time.
+  - **A ride stays as the watch wrote it.** A minute or more faster than 8 m/s, when that is also a twentieth of the moving
+    time, is no GPS error (one step across a hole in the recording counts as 10 s at most). Cut down to its slower moments a
+    ride could pass for a run, so its distance and kilometres are left whole, and the speed has the engine leave it out
+    (below). Jumps scattered over a long run stay jumps, however many.
+  - At most 1,000 kilometre splits, whatever a broken file says.
+- Which recordings count (`usableRuns`, `credibleRuns` in `util.js`; every answer below uses them, so all leave out the same ones):
+  - Not possible: under 200 m, quicker than any human over its length, or a tenth or more of its kilometres under 2:05.
+  - Not this runner's, once 5 runs of that kind say what is usual: 3 km or more at under 0.6 of the usual pace (a ride),
+    a walk (slower than 9:30 a kilometre and 1.5 times the usual pace), or over 50 km and six times the longest ordinary run.
+    A marked race is never left out for its speed.
+  - **Too fast to place**, with fewer than 5 runs of that kind: 3 km or more, not a marked race, and either within 1.4 times
+    the fastest a human could run (10 km in 34:52, about 17 km/h), or within 2 times (10 km in 49:48) and under 0.6 of the
+    pace of the quickest other run. A slow bike ride and a fast runner look the same to a watch that counts no steps, so
+    the recording is held back and not called a ride: it sets no limit, gives no record and no race range, and each of
+    those answers says so (`isUnsure` in `leftOut`, `heldBack` on the records, a sentence in `detail`). Five runs, or
+    "This was a race" on the run, settle it. A ride slower than these lines, by somebody with few runs, still counts as a run.
 - `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
   - Longest single run in the last 30 days (as shown: rounded down to 10 m), plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
@@ -100,7 +129,9 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Pain >= 2 in the last 7 days, or a `see_physio` pattern, sets `rest: true`: the headline says rest and the UI hides the distance.
   - A past injury adds a line of caution. It never changes the number.
   - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
-- `honestRecords({ runs, nowIso })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }] }`
+- `honestRecords({ runs, nowIso })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }], confidence, sure, heldBack }`
+  - `confidence` and `sure` only with a record. `heldBack` only when a recording with timed stretches was too fast to place:
+    one sentence that names it, shown on the Records page.
 - `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, utcOffsetMin, runId } }`
   - Efforts: `nonstopSec` stretches of 1,500 m or more, official race times (they replace the watch's time for that race) and
     `declaredRace`, from the last 90 days, each at least the target / 4.5 long. A time no human could run is left out; the server
@@ -116,11 +147,14 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     - Spread: 3.5%, +1.5% per doubling between effort and target, +2% on a treadmill. Fast end: the room comes off first, then
       conditions and spread. Slow end: spread, +1% per 30 days of age, +up to 5% for a short longest run (10 km and up), scaled
       by (1 - 3 x room), plus the whole break cost. A race's age widens its fast end too; a training run's does not.
+      The fast end takes half the break cost, as the middle does. Before, a break moved the middle and the slow end only,
+      and somebody back from two months off kept the fast end of a runner who never stopped.
   - The answer takes each end from the effort that puts it earliest. `basis` is the effort with the fastest middle. With a race on
     file, a training run's room cannot put the fast end before the race's own.
   - So, with everything else the same: a faster race or training run never moves an end later; a longer target never gets a
     shorter time or a faster pace; a slower effort of the same length in the same conditions changes nothing. One exception: an
     older race can open the fast end as far as that race alone would. `tests/engine/second-sum.test.js` holds these.
+  - A recording of the last 90 days that was too fast to place (above) is no basis, and `detail` names it.
   - The range is meant to hold about 8 in 10 races. `status`: 'ok'|'needs_input'. Room of 6% or more reads "we have not seen you
     run hard" with low confidence. Longest run under half the target distance (10 km and up) lowers confidence and adds a caveat.
 - `scorePredictions({ predictions, races })` -> `{ items: [{ raceRunId, distanceM, date, utcOffsetMin, lowSec, highSec, actualSec, inside, missSec, missPct, reconstructed }], hits, total }`
@@ -466,7 +500,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 
 | Brand | How | Notes |
 | --- | --- | --- |
-| COROS | MCP over streamable HTTP at `https://mcp.coros.com/mcp`, OAuth discovery, client registration, PKCE S256 | Regional redirect. At least 1 hour between syncs. 50 FIT files a day. Text output is not stable: read FIT files. Only call an allow-list of read tools. |
+| COROS | MCP over streamable HTTP at `https://mcp.coros.com/mcp`, OAuth discovery, client registration, PKCE S256 | Regional redirect. At least 1 hour between syncs. 50 FIT files a day. Text output is not stable: read FIT files. Only call an allow-list of read tools. A file whose start is more than a day from the start in COROS's list (a watch that lost its date) gets the listed start; closer than that, the file's stands. |
 | Polar | AccessLink v3 | Must register the user. Only runs uploaded after linking, last 30 days. No refresh token. |
 | Fitbit | Google Health API v4 | Pause and resume events. TCX export needs the location scope; work without it. |
 | Garmin | OAuth2 PKCE, push webhooks | Off until approved. No past runs. |

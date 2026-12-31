@@ -69,6 +69,24 @@ describe('a race is the real thing', () => {
   })
 })
 
+describe('back from a break', () => {
+  // Seven runs at about 5:30 a kilometre, 64 days without one, then three short runs at 6:00 to 5:50.
+  const rows = [[100, 12, 330], [95, 8, 330], [90, 15, 335], [85, 8, 330], [80, 10, 330], [75, 14, 330], [70, 8, 330], [6, 3, 360], [3, 4, 355], [1, 5, 350]]
+  const runs = rows.map(([days, km, pace]) => makeRun({
+    startAt: ago(days), distanceM: km * 1000, pace, efforts: [1609.34, 5000, 10000].filter((m) => m <= km * 1000).map((m) => effort(m, Math.round((pace * m) / 1000))),
+  }))
+
+  test('the break moves the fast end as far as the middle, not only the middle and the slow end', () => {
+    const answer = raceRange({ runs, profile: {}, distanceM: 5000, nowIso: NOW })
+    // It was 21:03, 4:13 a kilometre: the fast end of somebody who never stopped running.
+    assert.deepEqual([answer.lowSec, answer.midSec, answer.highSec].map((sec) => Math.round(sec)), [1332, 1542, 1778])
+    // The same runs without the gap between them: both ends and the middle are earlier, the fast end by the same share as the middle.
+    const noBreak = raceRange({ runs: runs.map((run, i) => (i < 7 ? { ...run, startAt: ago(8 + i * 4) } : run)), profile: {}, distanceM: 5000, nowIso: NOW })
+    assert.ok(Math.abs(answer.lowSec / noBreak.lowSec - answer.midSec / noBreak.midSec) < 0.01, `${noBreak.lowSec} ${noBreak.midSec}`)
+    assert.match(answer.caveat, /We allowed for a break of 64 days/)
+  })
+})
+
 describe('a race estimate moves the way a runner expects', () => {
   const ENDS = ['lowSec', 'midSec', 'highSec']
   const DISTANCES = [3000, 5000, 8000, 10000, 15000, 21097.5, 30000, 42195, 50000]

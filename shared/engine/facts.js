@@ -4,6 +4,11 @@ const LONG_PAUSE_SEC = 10
 const PAUSE_SPEED = 0.5 // m/s: slower than this for 10 s or more is a stop
 const SPIKE_SPEED = 8 // m/s: faster than this is a GPS error, not running
 const MAX_PAUSE_DRIFT_M = 20 // more movement than this while paused is a GPS jump
+const RIDE_SEC = 60 // this long at a speed nobody runs, and a twentieth of the moving time, is no GPS error: something
+const RIDE_SHARE = 0.05 // carried the watch. Jumps scattered over a long run stay jumps
+const NEAR_SEC = 60 // the running this close to a gap in the signal says how fast the runner went through it
+const GAP_LEEWAY = 1.25
+const MAX_SPLITS = 1000 // no run on foot is longer, whatever a broken file says
 const EPS = 1e-6
 
 /**
@@ -30,8 +35,9 @@ export function buildRunFacts(track) {
 
   const endSec = points[points.length - 1].t
   const explicit = Array.isArray(track.pauses)
-  const path = cleanPath(points)
-  const pauses = explicit ? cleanPauses(track.pauses, endSec) : inferPauses(path)
+  const watchPauses = explicit ? cleanPauses(track.pauses, endSec) : []
+  const path = bridgeGaps(cleanPath(points), watchPauses)
+  const pauses = explicit ? watchPauses : inferPauses(path)
   const canSeePauses = explicit || path.length > 1
 
   facts.elapsedSec = Math.round(endSec)
@@ -46,10 +52,15 @@ export function buildRunFacts(track) {
   facts.maxHr = heart.max
 
   if (path.length > 1) {
-    const nodes = buildNodes(path, pauses)
-    facts.distanceM = Math.round(path[path.length - 1].d * 10) / 10
+    const { nodes, jumpSec } = buildNodes(path, pauses)
+    // One distance for everything: the metres a fastest stretch may not use are not in the length of the run either,
+    // or a GPS jump would make the longest run longer. A ride is the exception. Cut down to its slower moments it could
+    // pass for a run, so it stays as the watch wrote it, and its speed has it left out whole.
+    const last = nodes[nodes.length - 1]
+    const length = jumpSec >= RIDE_SEC && jumpSec >= last.timer * RIDE_SHARE ? 'raw' : 'dist'
+    facts.distanceM = Math.round(last[length] * 10) / 10
     facts.efforts = bestEfforts(nodes)
-    facts.splits = kmSplits(nodes, heart.segments)
+    facts.splits = kmSplits(nodes, heart.segments, length)
   } else if (path.length === 1) {
     facts.distanceM = Math.round(path[0].d * 10) / 10
   }
@@ -138,6 +149,73 @@ function chainLengths(values) {
   })
 }
 
+/**
+ * A watch that loses its signal, in a tunnel or under trees, writes the same distance for a while and then all the
+ * missing metres at once. That step alone looks like a GPS jump. It is a catch-up when the stretch it makes up for is
+ * no faster than running:
+ * - up to 10 s without distance, at any speed a runner can reach: many watches count distance in steps;
+ * - longer, when the runner kept moving at the pace of the minute before or after the gap, with a quarter to spare;
+ * - or when the runner stood and set off again, and the metres fit the last 10 s. The time before that stays a stop.
+ * A catch-up is then read as if the watch had written no distance in that stretch, so the metres are spread evenly
+ * over it. Anything else stays a jump, and time the watch itself counted as paused is never part of a gap.
+ */
+function bridgeGaps(path, watchPauses) {
+  const out = []
+  let from = -1 // where in `out` the distance last stood still, or -1
+  let stillSec = 0
+  let caughtUp = false // the step before this one was a catch-up, and the next may be the rest of it
+  let k = 0
+  path.forEach((p, i) => {
+    const last = out[out.length - 1]
+    if (last) {
+      while (k < watchPauses.length && watchPauses[k].endSec <= last.t) k++
+      const speed = (p.d - last.d) / (p.t - last.t)
+      if (k < watchPauses.length && watchPauses[k].startSec < p.t) {
+        from = -1
+      } else if (speed < PAUSE_SPEED) {
+        if (from === -1 || caughtUp) [from, stillSec] = [out.length - 1, 0]
+        stillSec += p.t - last.t
+        caughtUp = false
+      } else if (speed > SPIKE_SPEED && from !== -1 && isCatchUp(out, from, stillSec, path, i)) {
+        caughtUp = true
+      } else {
+        from = -1
+      }
+    }
+    out.push(p)
+  })
+  return out
+}
+
+/** True when `path[i]` catches up on the still stretch that began at `out[from]`. Then `out` is cut back to where the metres start. */
+function isCatchUp(out, from, stillSec, path, i) {
+  const start = out[from]
+  const end = path[i]
+  const speed = (end.d - start.d) / (end.t - start.t)
+  if (stillSec > LONG_PAUSE_SEC && speed >= PAUSE_SPEED) {
+    let a = from
+    while (a > 0 && out[a - 1].t >= start.t - NEAR_SEC) a--
+    let b = i
+    while (b + 1 < path.length && path[b + 1].t <= end.t + NEAR_SEC) b++
+    // Less than 10 s of running on one side says too little about the pace.
+    const pace = (first, last) => (last.t - first.t >= LONG_PAUSE_SEC ? (last.d - first.d) / (last.t - first.t) : 0)
+    if (speed <= Math.min(SPIKE_SPEED, Math.max(pace(out[a], start), pace(end, path[b])) * GAP_LEEWAY)) {
+      out.length = from + 1
+      return true
+    }
+  }
+  // The metres of the last 10 s, at most. Whatever stood still before that stays as it is.
+  const since = Math.max(start.t, out[out.length - 1].t - LONG_PAUSE_SEC)
+  let j = out.length - 1
+  while (out[j].t > since) j--
+  const next = out[j + 1]
+  const d = next ? out[j].d + ((next.d - out[j].d) * (since - out[j].t)) / (next.t - out[j].t) : out[j].d
+  if ((end.d - d) / (end.t - since) > SPIKE_SPEED) return false
+  out.length = j + 1
+  if (out[j].t < since) out.push({ t: since, d })
+  return true
+}
+
 // ---- pauses ----
 
 function cleanPauses(raw, endSec) {
@@ -181,14 +259,14 @@ function inferPauses(path) {
 // ---- nodes: the path with pause edges added and both clocks attached ----
 
 /**
- * Each node: wall time, timer time, raw distance (what the watch counted) and effort distance (GPS errors removed).
+ * Each node: wall time, timer time, raw distance (what the watch counted) and distance run (GPS errors removed).
  * `breakAfter` marks a node where a pause of 10 s or longer starts.
  */
 function buildNodes(path, pauses) {
   const nodes = [{ wall: path[0].t, timer: 0, raw: path[0].d, dist: 0, breakAfter: false }]
   let pauseIndex = 0
   let pauseDrift = 0
-  let flatTimer = 0 // timer seconds since the distance last changed, for watches that update distance in steps
+  let jumpSec = 0 // moving time spent faster than anyone runs
 
   // Pauses before the first distance reading leave a gap on the timer clock.
   let hidden = 0
@@ -232,7 +310,9 @@ function buildNodes(path, pauses) {
 
     // Distance belongs to the moving time. Only a step that is all pause can carry distance through a pause.
     const metres = b.d - a.d
-    const isSpike = active > 0 && metres / (active + Math.min(flatTimer, LONG_PAUSE_SEC)) > SPIKE_SPEED
+    const isSpike = active > 0 && metres / active > SPIKE_SPEED
+    // One step across a hole in the recording is one jump, however long the hole.
+    if (isSpike) jumpSec += Math.min(active, LONG_PAUSE_SEC)
     for (const part of parts) {
       const last = nodes[nodes.length - 1]
       const share = active > 0 ? (part.paused ? 0 : metres * (part.sec / active)) : metres * (part.sec / (b.t - a.t))
@@ -242,9 +322,6 @@ function buildNodes(path, pauses) {
         if (part.starts && part.long) last.breakAfter = true
         pauseDrift += share
         if (pauseDrift > MAX_PAUSE_DRIFT_M) counted = 0
-        flatTimer = 0
-      } else {
-        flatTimer = metres > 0 ? 0 : flatTimer + part.sec
       }
       nodes.push({
         wall: part.until,
@@ -257,7 +334,7 @@ function buildNodes(path, pauses) {
     }
     nodes[nodes.length - 1].raw = b.d
   }
-  return nodes
+  return { nodes, jumpSec }
 }
 
 // ---- best efforts ----
@@ -292,7 +369,9 @@ function bestEfforts(nodes) {
       const found = fastestWindow(dist, wall, wall, distanceM, from, to)
       if (found && (!nonstop || found.sec < nonstop.sec)) nonstop = found
     }
-    const watch = sameClock ? nonstop : fastestWindow(dist, timer, wall, distanceM, 0, n - 1)
+    const hidden = sameClock ? nonstop : fastestWindow(dist, timer, wall, distanceM, 0, n - 1)
+    // Hiding pauses can only take time off. Where the two sums differ by a hair the other way, they are one stretch.
+    const watch = nonstop && hidden.sec > nonstop.sec ? nonstop : hidden
     if (!nonstop && !watch) continue
     const gainedNothing = nonstop !== null && Math.round(nonstop.sec) <= Math.round(watch.sec)
     efforts.push({
@@ -358,19 +437,21 @@ export function fastestWindow(dist, clock, wall, length, from, to) {
 
 // ---- splits, climb, heart rate ----
 
-function kmSplits(nodes, heartSegments) {
+/** `length` names the distance the kilometres are counted on: 'dist', or 'raw' for a ride. */
+function kmSplits(nodes, heartSegments, length) {
   const splits = []
   const last = nodes[nodes.length - 1]
   let timerFrom = nodes[0].timer
   let wallFrom = nodes[0].wall
   let h = 0
   let j = 1
-  for (let km = Math.floor(nodes[0].raw / 1000) + 1; km * 1000 <= last.raw + EPS; km++) {
+  const firstKm = Math.floor(nodes[0][length] / 1000) + 1
+  for (let km = firstKm; km * 1000 <= last[length] + EPS && km < firstKm + MAX_SPLITS; km++) {
     const target = km * 1000
-    while (nodes[j].raw < target - EPS && j < nodes.length - 1) j++
+    while (nodes[j][length] < target - EPS && j < nodes.length - 1) j++
     const a = nodes[j - 1]
     const b = nodes[j]
-    const f = b.raw > a.raw ? Math.min(1, Math.max(0, (target - a.raw) / (b.raw - a.raw))) : 1
+    const f = b[length] > a[length] ? Math.min(1, Math.max(0, (target - a[length]) / (b[length] - a[length]))) : 1
     const timer = a.timer + f * (b.timer - a.timer)
     const wall = a.wall + f * (b.wall - a.wall)
 

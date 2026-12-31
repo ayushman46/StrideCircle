@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { buildRunFacts, honestRecords } from '../../shared/engine/index.js'
+import { buildRunFacts, honestRecords, safeDistance } from '../../shared/engine/index.js'
 import { fastestWindow } from '../../shared/engine/facts.js'
 import { compareCost, deepFreeze, makePoints, makeRun, seeded } from './helpers.js'
 
@@ -85,7 +85,9 @@ describe('buildRunFacts: hidden pauses', () => {
       ...buildRunFacts({ points: makePoints([{ sec: 1500, speed: 3.5 }]), pauses: [] }),
     })
     const broken = makeRun({ id: 'broken', ...buildRunFacts(chunks({ keepPoints: false })) })
-    const five = honestRecords({ runs: [broken, steady] }).records.find((r) => r.distanceM === 5000)
+    // 5 km in 16:40 on the watch is only taken on trust beside enough ordinary runs to know this runner.
+    const others = [makeRun(), makeRun(), makeRun()]
+    const five = honestRecords({ runs: [broken, steady, ...others] }).records.find((r) => r.distanceM === 5000)
     assert.equal(five.nonstop.sec, 1429)
     assert.equal(five.nonstop.runId, 'steady')
     assert.equal(five.watch.sec, 1000)
@@ -258,7 +260,7 @@ describe('buildRunFacts: messy recordings', () => {
     const points = [...makePoints([{ sec: 300, speed: 3 }]), { t: 400, d: 1200 }]
     for (let s = 1; s <= 300; s++) points.push({ t: 400 + s, d: 1200 + 3 * s })
     const facts = buildRunFacts({ points, pauses: [{ startSec: 300, endSec: 400 }] })
-    assert.equal(facts.distanceM, 2100)
+    assert.equal(facts.distanceM, 1800) // the 300 m that appeared while the watch was paused were not run
     assert.deepEqual(effortAt(facts, 1000), { distanceM: 1000, nonstopSec: null, watchSec: 333, watchPausedSec: 100 })
   })
 
@@ -318,6 +320,79 @@ describe('buildRunFacts: messy recordings', () => {
       ],
     })
     assert.doesNotThrow(() => buildRunFacts(track))
+  })
+})
+
+describe('buildRunFacts: a GPS jump is not distance, a gap in the signal is', () => {
+  const steady = makePoints([{ sec: 8400, speed: 3 }]) // 25.2 km
+  const jumped = steady.map((p) => (p.t >= 4000 ? { ...p, d: p.d + 2000 } : p))
+
+  test('a 2 km jump in a 25 km run stays out of the distance and the kilometres', () => {
+    for (const pauses of [null, []]) {
+      const facts = buildRunFacts({ points: jumped, pauses })
+      assert.equal(facts.distanceM, 25197) // the second of the jump itself counts as time, not as metres
+      assert.equal(facts.splits.length, 25)
+      assert.ok(facts.splits.every((s) => s.sec >= 333 && s.sec <= 334), 'no kilometre of 0 seconds')
+    }
+  })
+
+  test('so the jump cannot raise the safe limit', () => {
+    const run = makeRun({ ...buildRunFacts({ points: jumped, pauses: null }), startAt: '2026-06-25T06:00:00.000Z' })
+    const safe = safeDistance({ runs: [run], profile: {}, checkIns: [], nowIso: '2026-06-30T12:00:00.000Z' })
+    assert.equal(safe.longestKm, 25.19)
+    assert.equal(safe.limitKm, 27.7) // it was 29.9, from a "longest run" of 27.2 km
+  })
+
+  // A tunnel: the watch repeats the last distance for 90 s, then writes all the metres at once.
+  const tunnel = (sec, caughtUp = sec * 3) => [
+    ...makePoints([{ sec: 600, speed: 3 }]),
+    ...Array.from({ length: sec - 1 }, (_, i) => ({ t: 601 + i, d: 1800 })),
+    ...makePoints([{ sec: 1200, speed: 3 }]).slice(1).map((p) => ({ t: p.t + 599 + sec, d: p.d + 1797 + caughtUp })),
+  ]
+
+  test('a catch-up after a gap counts when it fits the pace around the gap, however long the gap', () => {
+    for (const pauses of [null, []]) {
+      for (const sec of [30, 90, 300]) {
+        const facts = buildRunFacts({ points: tunnel(sec), pauses })
+        assert.equal(facts.distanceM, 5397 + sec * 3, `${sec} s`)
+        assert.equal(facts.pausedSec, 0, 'running through a tunnel is not a stop')
+        assert.deepEqual(effortAt(facts, 5000), { distanceM: 5000, nonstopSec: 1667, watchSec: 1667, watchPausedSec: 0 })
+      }
+    }
+  })
+
+  test('a catch-up that the pace around the gap cannot explain is a jump', () => {
+    // 90 s without distance, then 2 km at once: 22 m/s. And 600 m at once: 6.7 m/s, by someone running 3 m/s.
+    for (const metres of [2000, 600]) {
+      const facts = buildRunFacts({ points: tunnel(90, metres), pauses: [] })
+      assert.equal(facts.distanceM, 5397)
+      assert.equal(effortAt(facts, 5000).nonstopSec, 1757) // the watch counted the 90 s, and no metres came with them
+    }
+  })
+
+  test('standing still with nothing to catch up is still a stop', () => {
+    const facts = buildRunFacts({ points: tunnel(90, 0), pauses: null })
+    assert.deepEqual([facts.distanceM, facts.pausedSec, facts.pauseCount], [5397, 90, 1])
+  })
+
+  test('many small jumps in a long run are still jumps, however many seconds they add up to', () => {
+    // A hundred jumps of 30 m, one every 80 s: 3 km that were never run.
+    const noisy = steady.map((p) => ({ ...p, d: p.d + 30 * Math.min(100, Math.floor(p.t / 80)) }))
+    const facts = buildRunFacts({ points: noisy, pauses: null })
+    assert.ok(facts.distanceM <= 25200 && facts.distanceM > 24800, `${facts.distanceM} m`)
+  })
+
+  test('a minute or more at a speed nobody runs is a ride, and stays as the watch wrote it so that it is left out whole', () => {
+    const facts = buildRunFacts({ points: makePoints([{ sec: 600, speed: 3 }, { sec: 600, speed: 15 }]), pauses: null })
+    assert.equal(facts.distanceM, 10800)
+    assert.equal(facts.splits.filter((s) => s.sec < 125).length, 8)
+    const run = makeRun({ ...facts, startAt: '2026-06-25T06:00:00.000Z' })
+    assert.equal(safeDistance({ runs: [run], profile: {}, checkIns: [], nowIso: '2026-06-30T12:00:00.000Z' }).limitKm, null)
+  })
+
+  test('an absurd distance gives a bounded list of kilometres', () => {
+    const points = [{ t: 0, d: 0 }, ...Array.from({ length: 100 }, (_, i) => ({ t: 1 + i, d: 1e13 * (i + 1) }))]
+    assert.ok(buildRunFacts({ points, pauses: null }).splits.length <= 1000)
   })
 })
 

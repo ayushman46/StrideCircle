@@ -29,7 +29,8 @@ describe('which readings count', () => {
     assert.deepEqual(km(facts([[10, 50], [200, 1000]])), [200, 200, 0])
     assert.deepEqual(km(facts([[10, 80], [150, 1000]])), [150, 150, 0])
     const jump = facts([[10, 81], [150, 1000]])
-    assert.deepEqual([km(jump), jump.distanceM, jump.splits.map((s) => s.sec)], [null, 1000, [140]])
+    // Metres that came faster than running are not in the length of the run either.
+    assert.deepEqual([km(jump), jump.distanceM, jump.splits.map((s) => s.sec)], [null, 919, []])
     assert.deepEqual([facts([[10, 50], [200, 1000]]).splits[0].sec, facts([[20, 0], [220, 1000]]).pausedSec], [200, 20])
   })
 
@@ -106,7 +107,7 @@ describe('best efforts around pauses and GPS errors', () => {
   test('metres drifted during one pause count up to 20', () => {
     assert.deepEqual(km(facts([[0, 0], [98, 490], [108, 500], [118, 510], [216, 1000]], [[98, 118]])), [null, 196, 20])
     const more = facts([[0, 0], [98, 490], [108, 500], [118, 511], [216, 1001]], [[98, 118]])
-    assert.deepEqual([km(more), more.distanceM], [null, 1001])
+    assert.deepEqual([km(more), more.distanceM], [null, 990])
     // Each pause has its own 20 metres.
     assert.deepEqual(km(facts([[0, 0], [98, 490], [118, 505], [213, 980], [233, 995], [234, 1000]], [[98, 118], [213, 233]])), [null, 194, 40])
   })
@@ -140,6 +141,14 @@ describe('best efforts around pauses and GPS errors', () => {
     assert.deepEqual(km(facts([[0, 0], [100.2, 500], [200.1, 1000], [260.1, 1000], [360.1, 1500]])), [200, 200, 0])
   })
 
+  test('the time without stopping is never the shorter one, not by a rounded second either', () => {
+    // The same kilometre on both clocks, 325.5 s. Added up in two ways it once gave 325 without stopping and 326 on the watch.
+    const [nonstop, watch, hidden] = km(facts([[0, 0], [174.7, 0], [210.2, 0], [210.2 + 43.6, 844.9], [579.3, 1844.9]], [[84, 101.6]]))
+    assert.deepEqual([nonstop - watch, hidden], [0, 0])
+    const [later, shown] = km(facts([[0, 0], [38.3, 0], [224.7, 600.6], [618, 600.6 + 1198.2]]))
+    assert.equal(later, shown)
+  })
+
   test('of equally fast windows the one with the least standing is used', () => {
     assert.deepEqual(fastestWindow([0, 500, 1000, 2000], [0, 100, 200, 400], [0, 200, 300, 500], 1000, 0, 3), { sec: 200, wallSec: 200 })
     assert.deepEqual(fastestWindow([0, 1000, 1500, 2000], [0, 200, 300, 400], [0, 200, 400, 500], 1000, 0, 3), { sec: 200, wallSec: 200 })
@@ -153,8 +162,10 @@ describe('best efforts around pauses and GPS errors', () => {
 describe('kilometres', () => {
   test('a kilometre is timed where it ends, between two readings', () => {
     assert.deepEqual(facts([[0, 0], [300, 1500], [500, 2000]]).splits.map((s) => [s.km, s.sec]), [[1, 200], [2, 300]])
-    assert.deepEqual(facts([[0, 2500], [100, 3000], [300, 4000], [400, 4400]]).splits.map((s) => [s.km, s.sec]), [[3, 100], [4, 200]])
-    assert.deepEqual(facts([[0, 2000], [200, 3000]]).splits.map((s) => [s.km, s.sec]), [[3, 200]])
+    // A count that began before the recording: only what is in the recording was run in it.
+    const midCount = facts([[0, 2500], [100, 3000], [300, 4000], [400, 4400]])
+    assert.deepEqual([midCount.distanceM, midCount.splits.map((s) => [s.km, s.sec])], [1900, [[1, 200]]])
+    assert.deepEqual(facts([[0, 2000], [200, 3000]]).splits.map((s) => [s.km, s.sec]), [[1, 200]])
   })
 
   test('a pause is counted in the kilometre in which it happened', () => {

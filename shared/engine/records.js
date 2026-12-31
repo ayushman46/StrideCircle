@@ -1,12 +1,14 @@
+import { heldBackText } from './safe.js'
 import { credibleRuns, DISTANCES, isPossibleTime, list, num, offsetOf, positive, runId, toMs } from './util.js'
 
 /**
  * Best times per distance, two ways: without stopping, and what the watch claims once pauses are hidden.
  * Only distances with at least one time are returned. Times no human could run are GPS errors, not records.
  * `sure` says in one sentence how far to trust them, as every other answer does.
+ * `heldBack` names a recording that was too fast to place, and so gave no record.
  */
 export function honestRecords({ runs, nowIso } = {}) {
-  const { usable } = credibleRuns(runs, toMs(nowIso) ?? Infinity) // with `nowIso`, a run dated after it is no record
+  const { usable, leftOut } = credibleRuns(runs, toMs(nowIso) ?? Infinity) // with `nowIso`, a run dated after it is no record
   const time = (sec, distanceM) => {
     const value = positive(sec)
     return value !== null && isPossibleTime(distanceM, value) ? value : null
@@ -35,8 +37,10 @@ export function honestRecords({ runs, nowIso } = {}) {
     if (!nonstop && !watch) continue
     records.push({ distanceM, label, nonstop, watch, differs: watch !== null && watch.sec !== nonstop?.sec })
   }
+  // A recording we could not place may hold a faster time. `heldBack` says so, and is only there when one was held back.
+  const heldBack = heldBackText(leftOut.filter((r) => list(r.run.efforts).length))
   // With no record there is nothing to be sure about, and the answer is the empty list alone.
-  return records.length ? { records, ...howSure(measured.size) } : { records }
+  return { records, ...(records.length ? howSure(measured.size) : {}), ...(heldBack ? { heldBack } : {}) }
 }
 
 /**
