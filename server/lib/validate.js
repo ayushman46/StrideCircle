@@ -1,3 +1,4 @@
+import { isPossibleTime } from '../../shared/engine/util.js'
 import { readCursor } from '../../shared/runs-page.js'
 import { badRequest } from './http.js'
 import { DAY_MS } from './time.js'
@@ -13,7 +14,6 @@ const PROFILE_FIELDS = [
 const STANDARD_DISTANCES = [1000, 1609.34, 5000, 10000, 21097.5, 42195]
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/
-const FASTEST_SEC_PER_KM = 100
 
 export const isUuid = (value) => typeof value === 'string' && UUID.test(value)
 export const emptyProfile = () => ({
@@ -60,8 +60,9 @@ const pastDate = (value, nowIso, maxAgeDays, label) => {
   return value
 }
 
+// The same test the race estimate uses. A time it would leave out is refused here, where the runner can still correct it.
 const assertPlausibleTime = (distanceM, timeSec) => {
-  if (timeSec / (distanceM / 1000) < FASTEST_SEC_PER_KM) {
+  if (!isPossibleTime(distanceM, timeSec)) {
     throw badRequest('That time is faster than anyone has run. Check the distance and the time.')
   }
 }

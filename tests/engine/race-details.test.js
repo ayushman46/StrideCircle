@@ -18,24 +18,24 @@ const everyday = (more = {}) => Array.from({ length: 8 }, (_, i) => makeRun({ st
 describe('what a race estimate says', () => {
   test('from a training run that was clearly a hard one for this runner', () => {
     const answer = race([...everyday(), five(3)], 5000)
-    assert.equal(answer.headline, 'You can honestly aim for a 5 km race in 23:33 to 25:50.')
+    assert.equal(answer.headline, 'You can honestly aim for a 5 km race in 23:29 to 25:50.')
     assert.equal(answer.sure, 'We are moderately sure, because it comes from a training run.')
     assert.equal(answer.detail, `This comes from your fastest 5 km without stopping, 25:00 on 27 Jun. ${answer.sure}`)
     assert.equal(answer.caveat, COURSE)
-    assert.deepEqual(answer.numbers.map((row) => row.value), ['23:33', '24:44', '25:50', '5 km in 25:00', '27 Jun'])
-    assert.deepEqual([range(answer), answer.confidence], [[1413, 1484, 1550], 'medium'])
-    assert.deepEqual(range(race([...everyday(), five(3)], 10000)), [2899, 3093, 3297])
+    assert.deepEqual(answer.numbers.map((row) => row.value), ['23:29', '24:40', '25:50', '5 km in 25:00', '27 Jun'])
+    assert.deepEqual([range(answer), answer.confidence], [[1409, 1480, 1550], 'medium'])
+    assert.deepEqual(range(race([...everyday(), five(3)], 10000)), [2892, 3086, 3295])
   })
 
   test('from a training run we cannot place yet: a wider range, with room at the fast end', () => {
     const answer = race([five(3)], 5000)
-    assert.equal(answer.headline, 'A fair range for a 5 km race is 21:06 to 25:35, from the few runs we have.')
+    assert.equal(answer.headline, 'A fair range for a 5 km race is 21:14 to 25:35, from the few runs we have.')
     assert.equal(answer.sure, 'We are not very sure, because we cannot tell yet how hard that run was for you.')
     assert.equal(answer.detail, `This comes from your fastest 5 km without stopping, 25:00 on 27 Jun. ${answer.sure}`)
     assert.equal(answer.caveat, `${EASY} ${COURSE}`)
-    assert.deepEqual(answer.numbers.map((row) => row.value), ['21:06', '23:30', '25:35', '5 km in 25:00', '27 Jun'])
-    assert.deepEqual([range(answer), answer.confidence], [[1266, 1410, 1535], 'low'])
-    assert.deepEqual(range(race([five(3)], 10000)), [2593, 2940, 3244])
+    assert.deepEqual(answer.numbers.map((row) => row.value), ['21:14', '23:30', '25:35', '5 km in 25:00', '27 Jun'])
+    assert.deepEqual([range(answer), answer.confidence], [[1274, 1410, 1535], 'low'])
+    assert.deepEqual(range(race([five(3)], 10000)), [2615, 2940, 3244])
     // Runs that are all at the pace of the effort: we know this runner, and have not seen them go hard.
     const same = race(everyday({ pace: 305, efforts: [effort(5000, 1500)] }), 5000)
     assert.match(same.headline, /^A fair range for a 5 km race is \d+:\d+ to \d+:\d+, as we have not seen you run hard\.$/)

@@ -77,13 +77,13 @@ export function runId(run) {
 }
 
 /**
- * A difference in whole percent, for display. Rounding never moves it to the other side of the 10% guide or of double:
- * 10.04 shows as 11, not 10.
+ * A difference in whole percent, for display. Rounding never moves it to the other side of the 10% guide, of 30% (where
+ * "a bit far" becomes "a big jump") or of double: 10.04 shows as 11, not 10.
  */
 export function wholePct(ratio) {
   const exact = (ratio - 1) * 100
   const rounded = Math.round(exact)
-  for (const edge of [10, 100]) if (exact > edge + 1e-7 && rounded <= edge) return edge + 1
+  for (const edge of [10, 30, 100]) if (exact > edge + 1e-7 && rounded <= edge) return edge + 1
   return rounded === 0 ? 0 : rounded
 }
 

@@ -17,6 +17,7 @@ const PER_DOUBLING = 0.015
 const PER_30_DAYS = 0.01
 const TREADMILL = 0.02 // a treadmill's own distance is often a little off
 const RACE_LIFT = 0.2 // training tables put an easy run at about 1.25 times the pace of a 5 km race
+const LIFT_M = 5000 // so every effort is first read as the 5 km pace it is worth
 const MAX_ROOM = 0.18
 const UNKNOWN_ROOM = 0.12
 const EASY_ROOM = 0.06 // from here on we say that we have not seen the runner go hard
@@ -26,14 +27,39 @@ const MAX_OFF = 0.12
 
 const RACE_CAVEAT = 'This assumes a flat course, cool weather and a steady start. Hills, heat or a fast start will cost time.'
 
-/** The effort that points to the fastest time at `target`, with everything found on the way. Null when there is none. */
+/**
+ * Every recent effort that can say something about `target`, each with its own range, and the one that leads to the
+ * fastest most likely time: `best`. Null when there is none. `predicted` is the plain sum, before anything is allowed for.
+ *
+ * The answer takes each end from the effort that puts it earliest (`ends`). So a faster effort can only move an end
+ * to a faster time, and a longer race, which fewer efforts reach, can only get a slower pace.
+ */
 export function bestEffort({ usable, profile, nowMs, target }) {
   const all = findEfforts({ usable, profile, nowMs })
   const candidates = all.filter((e) => target <= e.distanceM * MAX_STRETCH + 1e-6)
-  for (const e of candidates) e.predicted = e.sec * (target / e.distanceM) ** EXPONENT
+  const hadStops = usable.some((r) => stoppedOnTheWay(r, target, nowMs))
+  if (!candidates.length) return { best: null, candidates, ends: null, found: all.length, hadStops }
+
+  const longestM = longestRecent({ usable, profile, nowMs })
+  const lacking = Math.min(1, Math.max(0, 1 - longestM / (target * 0.7)))
+  const gap = recentBreak(usable, nowMs)
+  const usual = usualBySport(usable, nowMs)
+  const races = all.filter((e) => e.kind !== 'effort')
+  const from = { target, nowMs, lacking, gap, races, usual, racedLow: null }
+  // A race is the real thing. Where there is one, a training run's room cannot put the fast end before the race's own.
+  if (races.length) from.racedLow = Math.max(...races.map((race) => rangeFrom(race, from).low))
+  for (const e of candidates) Object.assign(e, rangeFrom(e, from))
+
   // Efforts are oldest first, so an equally good newer one wins.
-  const best = candidates.length ? candidates.reduce((a, b) => (b.predicted <= a.predicted ? b : a)) : null
-  return { best, candidates, found: all.length, hadStops: usable.some((r) => stoppedOnTheWay(r, target, nowMs)) }
+  const earliest = (key) => candidates.reduce((a, b) => (b[key] <= a[key] ? b : a))
+  const best = earliest('mid')
+  const midSec = Math.round(best.mid)
+  const ends = {
+    lowSec: Math.min(midSec - 1, Math.round(earliest('low').low)),
+    midSec,
+    highSec: Math.max(midSec + 1, Math.round(earliest('high').high)),
+  }
+  return { best, candidates, ends, longestM, found: all.length, hadStops }
 }
 
 /** A recent run that was long enough for an estimate, but had no unbroken stretch that was. */
@@ -42,29 +68,84 @@ function stoppedOnTheWay({ run, startMs, distanceM }, target, nowMs) {
   return list(run.efforts).some((e) => positive(e.watchSec) !== null && positive(e.nonstopSec) === null)
 }
 
+/** What one effort says about `target` on a cool, flat course: the fastest, most likely and slowest time, as it stands today. */
+function rangeFrom(e, { target, nowMs, lacking, gap, races, usual, racedLow }) {
+  const predicted = e.sec * (target / e.distanceM) ** EXPONENT
+  const doublings = Math.abs(Math.log2(target / e.distanceM))
+  const ageDays = Math.max(0, (nowMs - e.ms) / DAY_MS)
+  const indoors = e.run?.sport === 'treadmill'
+  const { room, isKnown } = roomToGoFaster(e, races, usual)
+
+  // The usual formula is too quick for most marathons, and more so without long runs.
+  const fade = target >= 30000 && e.distanceM < 30000 ? 0.02 + 0.1 * lacking : 0
+  const centre = predicted * (1 + fade)
+  // How far the formula and the day can be off, either way.
+  const spread = BASE + PER_DOUBLING * doublings + (indoors ? TREADMILL : 0)
+  const aged = PER_30_DAYS * (ageDays / 30)
+  const slower = spread + aged + (target >= 10000 - 1 ? 0.05 * lacking : 0)
+  // An old race may be more or less than this runner can do today. An old training run only widens the slow side: its
+  // fast end rests on the usual pace of the last 90 days, and the oldest run would otherwise set it.
+  const quicker = spread + (e.kind === 'effort' ? 0 : aged)
+  const daysOff = gap && (!gap.back || e.ms < gap.back.startMs) ? gap.days : 0
+  const lost = Math.min(MAX_OFF, Math.max(0, daysOff - 10) * PER_DAY_OFF)
+  const kinder = lostToConditions(e.run)
+  return {
+    predicted,
+    doublings,
+    ageDays,
+    indoors,
+    room,
+    isKnown,
+    daysOff,
+    mid: centre * (1 - (room + kinder) / 2 + lost / 2),
+    // The room comes off first, so that a quicker effort never leaves a slower fast end.
+    low: Math.max(centre * (1 - room) * (1 - kinder - quicker), Math.min(centre * (1 - kinder - quicker), racedLow ?? 0)),
+    // The more a run looks like an everyday one, the less likely a race is to be slower than it.
+    high: centre * (1 + slower * (1 - 3 * room) + lost),
+  }
+}
+
+/** This runner's usual pace and heart rate over the last 90 days, for each kind of run. Worked out when first asked for. */
+function usualBySport(usable, nowMs) {
+  const known = new Map()
+  return (sport) => {
+    if (!known.has(sport)) {
+      const recent = usable
+        .filter((r) => r.startMs >= nowMs - WINDOW_DAYS * DAY_MS && (r.run.sport ?? 'run') === sport)
+        .map((r) => r.run)
+      const paces = recent.map(paceOf).filter((p) => p !== null)
+      const beats = recent.map((r) => positive(r.avgHr)).filter((v) => v !== null)
+      known.set(sport, { pace: paces.length >= 4 ? median(paces) : null, beats: beats.length >= 4 ? median(beats) : null })
+    }
+    return known.get(sport)
+  }
+}
+
 /**
- * How much faster than `best` this runner could probably race, as a share of the time. An everyday run says little about
- * racing. A run well quicker than this runner's usual pace, or with a much higher heart rate, says a lot.
+ * How much faster than this effort the runner could probably race, as a share of its time. An everyday run says little
+ * about racing. A run well quicker than this runner's usual pace, or with a much higher heart rate, says a lot.
+ *
+ * The room reaches down to a 5 km race at 0.8 of the usual pace and no further, whatever the effort. So of two efforts
+ * the weaker one never points to the faster race, and a quicker effort never has a slower fast end.
  */
-function roomToGoFaster({ best, candidates, usable, nowMs }) {
-  if (best.kind !== 'effort') return { room: 0, isKnown: true }
-  const sport = best.run.sport ?? 'run'
-  const recent = usable
-    .filter((r) => r.startMs >= nowMs - WINDOW_DAYS * DAY_MS && (r.run.sport ?? 'run') === sport)
-    .map((r) => r.run)
-  const paces = recent.map(paceOf).filter((p) => p !== null)
-  const usualPace = paces.length >= 4 ? median(paces) : null
+function roomToGoFaster(effort, races, usual) {
+  if (effort.kind !== 'effort') return { room: 0, isKnown: true }
+  const { pace: usualPace, beats } = usual(effort.run.sport ?? 'run')
   let room = UNKNOWN_ROOM
   if (usualPace !== null) {
-    const quicker = 1 - best.sec / (best.distanceM / 1000) / usualPace
-    room = Math.min(MAX_ROOM, Math.max(0, RACE_LIFT - quicker))
+    const worthPace = (effort.sec / (effort.distanceM / 1000)) * (LIFT_M / effort.distanceM) ** (EXPONENT - 1)
+    room = Math.min(MAX_ROOM, Math.max(0, 1 - ((1 - RACE_LIFT) * usualPace) / worthPace))
   }
-  const beats = recent.map((r) => positive(r.avgHr)).filter((v) => v !== null)
-  const hr = positive(best.run.avgHr)
-  if (hr !== null && beats.length >= 4 && hr - median(beats) >= HARD_BEATS) room = Math.min(room, EASY_ROOM - 0.01)
-  // A race of a similar length that was no faster shows there is little left to find.
-  const raced = candidates.some((e) => e.kind !== 'effort' && Math.abs(Math.log2(best.distanceM / e.distanceM)) <= 1.1)
-  return { room: raced ? Math.min(room, 0.03) : room, isKnown: usualPace !== null }
+  const hr = positive(effort.run.avgHr)
+  if (hr !== null && beats !== null && hr - beats >= HARD_BEATS) room = Math.min(room, EASY_ROOM - 0.01)
+  // A race shows what is there, so the room ends at the time that race is worth over this distance. The further apart
+  // the two distances, the less a race says: the same leeway per doubling as in the range.
+  for (const race of races) {
+    const apart = Math.abs(Math.log2(effort.distanceM / race.distanceM))
+    const worthSec = race.sec * (effort.distanceM / race.distanceM) ** EXPONENT * (1 - PER_DOUBLING * apart)
+    room = Math.min(room, Math.max(0, 1 - worthSec / effort.sec))
+  }
+  return { room, isKnown: usualPace !== null }
 }
 
 /** Time the weather and the hills probably cost on that day. The estimate itself is for a cool, flat race. */
@@ -83,7 +164,7 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
   }
   const name = distanceName(target)
   const { usable } = credibleRuns(runs, nowMs)
-  const { best, candidates, found, hadStops } = bestEffort({ usable, profile, nowMs, target })
+  const { best, ends, longestM, found, hadStops } = bestEffort({ usable, profile, nowMs, target })
 
   if (!best) {
     // Runs are timed over the distances in DISTANCES, so the shortest of those that would do is the one to ask for.
@@ -109,29 +190,10 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
     )
   }
 
-  const doublings = Math.abs(Math.log2(target / best.distanceM))
-  const ageDays = Math.max(0, (nowMs - best.ms) / DAY_MS)
+  const { doublings, ageDays, indoors, room, isKnown, daysOff } = best
   const isRace = best.kind !== 'effort'
-  const indoors = best.run?.sport === 'treadmill'
-  const { room, isKnown } = roomToGoFaster({ best, candidates, usable, nowMs })
   const looksEasy = room >= EASY_ROOM
-
-  // The usual formula is too quick for most marathons, and more so without long runs.
-  const longestM = longestRecent({ usable, profile, nowMs })
-  const lacking = Math.min(1, Math.max(0, 1 - longestM / (target * 0.7)))
-  const fade = target >= 30000 && best.distanceM < 30000 ? 0.02 + 0.1 * lacking : 0
-
-  const widen = BASE + PER_DOUBLING * doublings + PER_30_DAYS * (ageDays / 30) + (indoors ? TREADMILL : 0)
-  const slower = widen + (target >= 10000 - 1 ? 0.05 * lacking : 0)
-  const centre = best.predicted * (1 + fade)
-  const gap = recentBreak(usable, nowMs)
-  const daysOff = gap && (!gap.back || best.ms < gap.back.startMs) ? gap.days : 0
-  const lost = Math.min(MAX_OFF, Math.max(0, daysOff - 10) * PER_DAY_OFF)
-  const faster = room + lostToConditions(best.run)
-  const midSec = Math.round(centre * (1 - faster / 2 + lost / 2))
-  const lowSec = Math.min(midSec - 1, Math.round(centre * (1 - faster - widen)))
-  // The more a run looks like an everyday one, the less likely a race is to be slower than it.
-  const highSec = Math.max(midSec + 1, Math.round(centre * (1 + slower * (1 - 3 * room) + lost)))
+  const { lowSec, midSec, highSec } = ends
 
   const shortOnDistance = target >= 10000 - 1 && longestM < target / 2
   const lastRunMs = Math.max(best.ms, usable.length ? usable[usable.length - 1].startMs : 0)

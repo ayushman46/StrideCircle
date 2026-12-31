@@ -229,6 +229,8 @@ describe('runs', () => {
       { isRace: 'yes' }, { isRace: true }, { isRace: true, raceDistanceM: 10 }, { isRace: true, raceDistanceM: '5000' },
       { isRace: true, raceDistanceM: 5000, officialTimeSec: 100 }, { isRace: true, raceDistanceM: 5000, officialTimeSec: 1500.5 },
       { isRace: true, raceDistanceM: 5000, officialTimeSec: -5 },
+      // Two minutes a kilometre: the estimate would leave this out without a word, so it is refused here, where it is typed.
+      { isRace: true, raceDistanceM: 5000, officialTimeSec: 600 }, { isRace: true, raceDistanceM: 21097.5, officialTimeSec: 2789 },
     ]) {
       const response = await put(body)
       assert.equal(response.status, 400, JSON.stringify(body))
@@ -427,7 +429,7 @@ describe('profile', () => {
     for (const body of [
       { declaredLongestKm: 0 }, { declaredLongestKm: 300 }, { declaredLongestKm: '10' }, { declaredLongestAt: '2027-05-01' },
       { declaredLongestAt: '31/12/2026' }, { declaredRace: 5 }, { declaredRace: { distanceM: 5000 } },
-      { declaredRace: { distanceM: 5000, timeSec: 300, date: '2026-12-01' } }, { declaredRace: { distanceM: 5000, timeSec: 1500, date: null } },
+      { declaredRace: { distanceM: 5000, timeSec: 300, date: '2026-12-01' } }, { declaredRace: { distanceM: 21097.5, timeSec: 2789, date: '2026-12-01' } }, { declaredRace: { distanceM: 5000, timeSec: 1500, date: null } },
       { pastInjuries: ['elbow'] }, { pastInjuries: 'knee' }, { goalDistanceM: 5 }, { planWanted: 'yes' }, { isAdmin: true },
       { utcOffsetMin: 841 }, { utcOffsetMin: -721 }, { utcOffsetMin: 5.5 }, { utcOffsetMin: '330' }, { utcOffsetMin: null },
       { declaredLongestKm: 10, declaredLongestAt: '2026-12-01Tanything' }, { declaredLongestKm: 10, declaredLongestAt: '2026-12-01T25:00' },

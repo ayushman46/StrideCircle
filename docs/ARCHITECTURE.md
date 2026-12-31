@@ -91,7 +91,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     (pauses hidden), with `watchPausedSec` = pause time inside that window. Interpolate at window edges. Linear-time two-pointer.
   - Smooth altitude before summing gain (ignore changes under 2 m).
 - `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
-  - Longest single run in the last 30 days, plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
+  - Longest single run in the last 30 days (as shown: rounded down to 10 m), plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
   - `planned`: `{ km, jumpPct, level }`, level 'within' (<=10%), 'over' (10-30%), 'far_over' (>30-100%), 'double' (>100%).
@@ -101,19 +101,40 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
 - `honestRecords({ runs, nowIso })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }] }`
 - `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, utcOffsetMin, runId } }`
-  - Riegel `t2 = t1 * (d2/d1)^1.06` from `nonstopSec` efforts (official race times when set) and `declaredRace`, last 90 days, effort >= 1500 m
-    and target no more than 4.5x the effort. Best (lowest) prediction is `midSec`.
-  - Range: fast side 2%, slow side 3%, both widened by 1.5% per doubling between effort and target, 1% per 30 days of age, and slow side
-    +2% when the basis is not a race. `status`: 'ok'|'needs_input'. Longest run under half the target distance (10 km and up) lowers confidence and adds a caveat.
+  - Efforts: `nonstopSec` stretches of 1,500 m or more, official race times (they replace the watch's time for that race) and
+    `declaredRace`, from the last 90 days, each at least the target / 4.5 long. A time no human could run is left out; the server
+    refuses one where it is typed, with the same test (`isPossibleTime`).
+  - Every effort gets its own range for the target (`rangeFrom`), starting from Riegel `t2 = t1 * (d2/d1)^1.06`:
+    - Room to go faster, for training runs only: down to a 5 km race at 0.8 of the runner's usual pace of the last 90 days, the effort
+      first read as the 5 km pace it is worth. At most 18%; 12% when fewer than 4 runs say what is usual; under 6% when the heart
+      rate was 15+ beats above usual. The room ends at what any race on file is worth over that distance, with 1.5% leeway per
+      doubling between the two.
+    - Middle: the time, less half the room and half of what heat and hills cost that day (at most 6%), plus half of what a break
+      costs (0.2% a day from day 10, at most 12%). A target of 30 km or more from a shorter effort adds 2% to 12%, by how short the
+      longest run is.
+    - Spread: 3.5%, +1.5% per doubling between effort and target, +2% on a treadmill. Fast end: the room comes off first, then
+      conditions and spread. Slow end: spread, +1% per 30 days of age, +up to 5% for a short longest run (10 km and up), scaled
+      by (1 - 3 x room), plus the whole break cost. A race's age widens its fast end too; a training run's does not.
+  - The answer takes each end from the effort that puts it earliest. `basis` is the effort with the fastest middle. With a race on
+    file, a training run's room cannot put the fast end before the race's own.
+  - So, with everything else the same: a faster race or training run never moves an end later; a longer target never gets a
+    shorter time or a faster pace; a slower effort of the same length in the same conditions changes nothing. One exception: an
+    older race can open the fast end as far as that race alone would. `tests/engine/second-sum.test.js` holds these.
+  - The range is meant to hold about 8 in 10 races. `status`: 'ok'|'needs_input'. Room of 6% or more reads "we have not seen you
+    run hard" with low confidence. Longest run under half the target distance (10 km and up) lowers confidence and adds a caveat.
 - `scorePredictions({ predictions, races })` -> `{ items: [{ raceRunId, distanceM, date, utcOffsetMin, lowSec, highSec, actualSec, inside, missSec, missPct, reconstructed }], hits, total }`
   - Uses the latest prediction made BEFORE the race started. Never one made after.
+  - The race's time is the official time, or else the non-stop stretch within 2% of the race distance. A race with neither is not scored.
 - `explainRun({ run, runs, checkIns })` -> adds `{ verdict: 'slower'|'faster'|'usual'|'not_enough', deltaSecPerKm, deltaPct, comparedWith, reasons }`
   - Similar runs: same sport, distance within 25%, previous 120 days, excluding this run; need 3. Compare timer pace with the median.
-  - 'usual' when the difference is under max(2%, median absolute deviation %).
-  - `reasons: [{ kind, strength: 'likely'|'possible', text, numbers }]`, best first. Kinds: `hills`, `heat`, `easier_effort`, `harder_effort`, `stops`, `sleep`.
+  - 'usual' when the difference is under max(2%, 1.5 x median absolute deviation %): half of all ordinary runs are further from
+    the middle than the deviation itself. `deltaSecPerKm` is the gap between the two paces as shown, each rounded to a second.
+  - `reasons: [{ kind, strength: 'likely'|'possible', text, numbers }]`, best first. Kinds: `hills`, `heat`, `easier_effort`, `harder_effort`, `fast_start`, `day_before`, `stops`, `sleep`.
     A reason must point the same way as the verdict, except `stops`, which explains clock time rather than pace.
     `heat`: this run at least 4 C (apparent) hotter than the similar-run median and at least 22 C. Use the runner's own hot runs for a number if there are 3 or more.
-    `sleep`: under 6 h and 60+ min below their median. Strength is always 'possible', with no number for the effect.
+    A reason is named only when it explains a fifth of the change or more, and is 'likely' from 35% (heat: 0.35% per degree, or the runner's own hot runs).
+    `sleep`: under 6 h and 60+ min below their median over all runs of the 120 days before, similar or not (3 or more with sleep).
+    Not named when 3+ of their own short nights were no slower. Strength is always 'possible', with no number for the effect.
     `easier_effort`: average HR 6+ bpm below the median, or effort <= 3. An easy run is not a bad run: say so. Never call a hard effort "recovery".
   - No matching reason: say plainly that the data does not explain it.
 - `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio', area, side, count, headline, detail, runsBefore }`
