@@ -290,6 +290,65 @@ describe('one run from two brands', () => {
 })
 
 describe('check-ins', () => {
+  it('pain with no run in 30 days: the pain card waits as Today does, and a typed longest run counts for both', async () => {
+    const browser = await signedIn(createTestApp(), { runs: [daysAgo(40), daysAgo(43), daysAgo(47)] })
+    const saved = await browser.post('/checkins', { pain: 1, area: 'hip' })
+    const waits = /Wait until it has gone\. Then start with short, easy runs/
+    assert.match(saved.json.pain.detail, waits)
+    const today = (await browser.get('/today')).json
+    assert.equal(today.safe.headline, 'You reported a little hip pain. Start short once it has gone.')
+    assert.match(today.pain.detail, waits)
+    assert.match((await browser.get('/checkins')).json.pain.detail, waits)
+
+    await browser.put('/profile', { declaredLongestKm: 6, declaredLongestAt: runDay(NOW, 0) })
+    const told = (await browser.get('/today')).json
+    assert.match(told.safe.headline, /Keep today short and easy/)
+    assert.match(told.pain.detail, /Keep runs short and easy, and stop if it hurts\./)
+    assert.match((await browser.get('/checkins')).json.pain.detail, /Keep runs short and easy/)
+  })
+
+  it('"no pain" about an older run is kept under that run and settles nothing; about the newest run, or no run, it counts', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(6)] })
+    const [newest, older] = (await browser.get('/runs')).json.runs
+    assert.ok(newest.startAt > older.startAt)
+    await browser.post('/checkins', { pain: 2, area: 'shin' })
+    const aboutOlder = await browser.post('/checkins', { runId: older.id, pain: 0 })
+    assert.equal(aboutOlder.json.checkIn.at, older.startAt)
+    assert.equal(aboutOlder.json.pain.care.stage, 'rest')
+    assert.equal((await browser.get('/today')).json.safe.headline, 'Do not run until it has settled.')
+    assert.equal((await browser.get('/plan')).json.plan.days.filter((day) => day.km > 0).length, 0)
+    // A run that arrives afterwards, older or newer, changes nothing about it.
+    await app.store.upsertRuns((await browser.me()).user.id, [{ ...daysAgo(2), provider: 'coros' }])
+    assert.equal((await browser.get('/checkins')).json.pain.care.stage, 'rest')
+    // Pain, and a yes to the chest question, about that same older run are about now.
+    const sore = await browser.post('/checkins', { runId: older.id, pain: 1, area: 'hip' })
+    assert.equal(sore.json.checkIn.at, NOW)
+    app.clock.now = new Date(Date.parse(NOW) + 60_000).toISOString()
+    const [latest] = (await browser.get('/runs')).json.runs
+    const aboutNewest = await browser.post('/checkins', { runId: latest.id, pain: 0 })
+    assert.equal(aboutNewest.json.checkIn.at, app.clock.now)
+    assert.equal(aboutNewest.json.pain.care.stage, 'short')
+  })
+
+  it('after pain that made the runner stop, "None" the same day leaves today without running, and counts from the next day', async () => {
+    const app = createTestApp()
+    const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(6)] })
+    const stopped = await browser.post('/checkins', { pain: 3, area: 'knee' })
+    assert.match(stopped.json.pain.detail, /Until then, do not run\. If it has gone tomorrow, check in without pain\.$/)
+    app.clock.now = new Date(Date.parse(NOW) + 3 * 3_600_000).toISOString()
+    const sameDay = await browser.post('/checkins', { pain: 0 })
+    assert.equal(sameDay.json.pain.status, 'see_physio')
+    assert.match(sameDay.json.pain.detail, /You checked in without pain today\. After pain like this, the same day is too soon to count, so do not run today\. If it has gone tomorrow, check in without pain again\.$/)
+    const today = (await browser.get('/today')).json
+    assert.equal(today.safe.headline, 'Do not run today. Please see a physiotherapist first.')
+    assert.match(today.safe.detail, /checked in without pain, tomorrow at the earliest\./)
+    app.clock.now = new Date(Date.parse(NOW) + 22 * 3_600_000).toISOString()
+    assert.equal((await browser.get('/checkins')).json.pain.care.stage, 'rest')
+    assert.match((await browser.get('/checkins')).json.pain.detail, /If the pain has gone, check in without pain\.$/)
+    assert.equal((await browser.post('/checkins', { pain: 0 })).json.pain.care.stage, 'short')
+  })
+
   it('adds, lists and removes, and tells today about it', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)

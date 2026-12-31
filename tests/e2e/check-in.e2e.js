@@ -40,6 +40,9 @@ test('pain in a check-in turns the distance into rest, and removing it brings th
   await expect(page.getByRole('main')).toContainText('No runs planned.')
   await expect(page.getByRole('main')).toContainText('Do not run until the pain has settled. Then check in without pain.')
   await expect(page.getByText(/Easy run|Longer run|Faster run/)).toHaveCount(0)
+  // A rest day says what the week says, and offers no walk in place of the run.
+  await expect(page.getByRole('listitem').filter({ hasText: 'Rest' }).first()).toContainText('Do not run.')
+  await expect(page.getByRole('main')).not.toContainText(/a walk/)
 
   await nav(page, 'Runs').click()
   await page.getByRole('link', { name: /Mon,? 16 Nov/ }).click()
@@ -67,6 +70,40 @@ test('the same sore spot on three days says to see a physiotherapist', async ({ 
   await expect(heading(page)).toHaveText(SEEN)
   await expect(page.getByText('13.2 km').filter({ visible: true })).toHaveCount(0)
   await expect(page.getByRole('main')).not.toContainText(/short and easy/i)
+  // The race page keeps its range, and says that it is no reason to race.
+  await nav(page, 'Race').click()
+  await expect(page.getByRole('main')).toContainText('You reported a little knee pain today. This range is what your runs point to. It does not say that you should race.')
+  await page.goto('/plan')
+  await expect(page.getByRole('main')).toContainText('No runs planned.')
+  await expect(page.getByRole('main')).not.toContainText(/a walk/)
+})
+
+test('pain that made me stop, then "None" the same day: today stays without running, and the next day it counts', async ({ page, brands, skip }) => {
+  await arrive(page, brands)
+  await page.goto('/check-in')
+  await report(page, 'Made me stop', 'Knee')
+  await expect(page.getByRole('region', { name: 'Pain' })).toContainText('Until then, do not run. If it has gone tomorrow, check in without pain.')
+  await skip(HOUR / 4)
+  await page.goto('/check-in')
+  await report(page, 'None')
+  await expect(heading(page)).toHaveText('Check-in saved')
+  await expect(page.getByRole('region', { name: 'Pain' })).toContainText(
+    'You checked in without pain today. After pain like this, the same day is too soon to count, so do not run today. If it has gone tomorrow, check in without pain again.',
+  )
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  await expect(heading(page)).toHaveText(SEEN)
+  await expect(page.getByRole('main')).toContainText('checked in without pain, tomorrow at the earliest.')
+  // Nothing under "do not run" says that this is only a guide: that sentence is with the numbers.
+  await expect(page.getByText(/This is a guide, not a guarantee/).filter({ visible: true })).toHaveCount(0)
+  await page.goto('/plan')
+  await expect(page.getByRole('main')).toContainText('Please see a physiotherapist first. You checked in without pain today. After pain like this, the same day is too soon to count, so do not run today.')
+
+  await skip(DAY)
+  await page.goto('/check-in')
+  await report(page, 'None')
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  await expect(heading(page)).toHaveText(/^You reported knee pain\.\sKeep today short and easy:\s[\d.]+\skm\sor\sless\.$/)
+  await expect(page.getByText(/It knows your runs, not your health\./).filter({ visible: true })).toHaveCount(1)
 })
 
 test('a check-in without pain keeps the distance and is not asked for twice', async ({ page, brands, skip }) => {

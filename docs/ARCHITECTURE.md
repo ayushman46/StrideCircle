@@ -123,12 +123,12 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     the recording is held back and not called a ride: it sets no limit, gives no record and no race range, and each of
     those answers says so (`isUnsure` in `leftOut`, `heldBack` on the records, a sentence in `detail`). Five runs, or
     "This was a race" on the run, settle it. A ride slower than these lines, by somebody with few runs, still counts as a run.
-- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
+- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, shortKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
   - Longest single run in the last 30 days (as shown: rounded down to 10 m), plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
   - `planned`: `{ km, jumpPct, level }`, level 'within' (<=10%), 'over' (10-30%), 'far_over' (>30-100%), 'double' (>100%).
-  - Claims allowed: "A bigger jump was linked with more injuries in one large study." Caveat always says it is a guide, not a guarantee.
+  - Claims allowed: "A bigger jump was linked with more injuries in one large study." Caveat says it is a guide, not a guarantee, and ends "It knows your runs, not your health."; in an answer not to run this is with the working, see "After pain". A recording held back as too fast to place is named with how to settle it, as on Race and Records: "If it was a race, open it and choose “This was a race”."
   - Pain sets the answer by its stage, see "After pain" under `painPattern`. Stage `rest` sets `rest: true`: the headline says
     not to run and the UI hides the distance. `wait: true` is pain at stage `short` with no run in 30 days: there is nothing to
     start on until it has gone, so nothing asks for a first run.
@@ -179,7 +179,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     Not named when 3+ of their own short nights were no slower. Strength is always 'possible', with no number for the effect.
     `easier_effort`: average HR 6+ bpm below the median, or effort <= 3. An easy run is not a bad run: say so. Never call a hard effort "recovery".
   - No matching reason: say plainly that the data does not explain it.
-- `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio'|'stop', area, side, count, headline, detail, runsBefore, care }`
+- `painPattern({ checkIns, runs, nowIso, profile })` -> `{ status: 'none'|'watch'|'see_physio'|'stop', area, side, count, headline, detail, runsBefore, care }`
   - `stop`: any check-in with area 'chest' and no `clearedAt`, whatever its pain level (none included) and whatever its date,
     a date after "now" included: two servers' clocks differ. It lasts until the runner says a doctor has cleared them
     (`checkInIds`, `POST /api/checkins/:id/clear`). Then every answer about running stops and says the same thing: `safeDistance`
@@ -188,6 +188,9 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     wording route (`source: 'code'`, `reason: 'health'`, no call to AI). The run's own numbers stay. No physiotherapist, no
     cause, no distance. `detail` is two lines: what to do, alone and first, then the rest. `loadRunner` reads chest check-ins
     whatever their date. A cleared one counts as pain for hard efforts for 21 days from `clearedAt`, and for nothing else.
+    For those 21 days the caveat of `safeDistance` opens with "You told us a doctor has cleared you to run. If the doctor
+    told you something different from this, go by what the doctor said.", and the week's `keep_going` says the same in
+    place of "nothing in your data asks for a change".
     AI never rewords an answer that names a doctor (`reason: 'health'`).
   - **After pain.** One table decides what every answer says, so that Today, the week's tip, the plan and the pain card cannot
     disagree. `care.stage` is where the most careful pain of the last 35 days stands. Days are counted from the last check-in
@@ -200,11 +203,43 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     | 3, made me stop, or any `see_physio` pattern | days 0 to 14 | to day 21 | to day 28 | to day 35 | after |
 
     Time alone moves it on one stage at a time, never from no runs to as usual in a day. A check-in without pain, made after
-    the pain, moves it on by one stage at once and only one; for a little pain it goes straight to `no_hard`. Nothing shortens
+    the pain (see below for which ones count), moves it on by one stage at once and only one; for a little pain it goes straight to `no_hard`. Nothing shortens
     the 21 days without hard efforts. Pain again starts the count again. Of two pains the earlier stage is the one given.
     `rest` says "Do not run until it has settled." (sore) or "Do not run today. Please see a physiotherapist first." (stopped a
     run, or a pattern), in every answer alike, and never "short and easy" beside it. "Short" is one size everywhere: 6 tenths
-    of the longest run of the 30 days. `tests/engine/combinations.test.js` holds all of this for every combination.
+    of the longest run of the 30 days, or of the usual (median) run of those days when that is less (`shortRunM` in `safe.js`,
+    which the plan uses too), so a run longer than the usual one is never "short for you" because one run was twice as long.
+    `tests/engine/combinations.test.js` holds all of this for every combination.
+    - With pain at `short` and no run in 30 days (`wait`), the pain card says "Wait until it has gone. Then start with short,
+      easy runs, and check in after each one.", as Today, the week and the plan do. A longest run the runner typed in counts
+      as a run to start from, so `painPattern` takes `profile` too.
+    - A rest day of the plan says what the week says: "Do not run." at `rest`, "Do not run until the pain has gone." while
+      waiting, "Rest, or a walk if it does not hurt." between the runs of a `short` or `easy` week, and "Rest, or a walk if you
+      feel like it." only when no pain asks for care. We do not know what a walk does to a pain, so none is offered then.
+    - Until a clinician has decided, the stricter reading holds for what "a check-in without pain" settles:
+      - After pain at level 3 (made me stop, or a pattern) it counts only from the runner's next day on, by the clock of
+        their newest run. One made the same day changes nothing, and the words promise no more: while that pain is from
+        today the answers end "If it has gone tomorrow, check in without pain." and Today says "..., or until it has gone
+        and you have checked in without pain, tomorrow at the earliest." After a same-day "None" the pain card, the week and
+        the plan say "You checked in without pain today. After pain like this, the same day is too soon to count, so do not
+        run today. If it has gone tomorrow, check in without pain again." Sore and a little are as before.
+      - One that is about a run which is not the runner's newest says how that run felt, not how the body is now, and
+        settles nothing. One without a run, or about the newest run, counts, so the Check in page traps nobody. Which run
+        is the newest is asked once, when the check-in is saved (`checkInTime` in `pain.js`, called by
+        `server/routes/checkins.js`): such a check-in is kept under the start of its run, and the engine leaves out every
+        check-in without pain dated at the start of its own run. So a run that arrives later, or the 150 days the server
+        loads, cannot change what was settled. A report of pain or a yes to the chest question is always kept under now.
+        When the run is deleted later (unlinking a watch does that) the check-in loses its run and counts from that
+        run's day; that matters only if the runner ran twice after the pain.
+    - When the answer on Today is not to run, nothing stands under it: the guide sentence ("This is a guide, not a
+      guarantee. ...") would read as leave to run, so it is in the detail with how the distance was worked out, which the
+      page keeps in the numbers drawer. An old injury in the same place is the only caution left there.
+    - At `short`, Today names the figure the plan uses: "You reported a little knee pain. Keep today short and easy: 4.8 km
+      or less." (`shortKmOf`, rounded down to 0.1 km), never "well under" the full limit. `shortKm` is that figure, and null at
+      every other stage; the drawing on Today shows it in place of the limit, and `planned.short` says whether a plan fits it.
+    - The race range is an estimate and stays. At `rest`, `short` and `easy` its caveat opens with "You reported knee pain
+      today. This range is what your runs point to. It does not say that you should race.", and where it would ask for an
+      unbroken run it says "..., so this can wait. Once you are running as usual again, run 5 km or further ...".
   - Pain in a named place says "a physiotherapist"; with any pain of the last 3 weeks in no named place, "a doctor or a physiotherapist".
   - `runsBefore: [{ runId, startAt, utcOffsetMin, distanceM, longestBeforeM, jumpPct }]`
   - `see_physio`: same area with pain >= 1 on 3+ separate days within 21 days, or 2+ days rising to >= 2, the 21 days counted

@@ -280,9 +280,10 @@ const LinkPage = ({ me }) => {
 }
 
 const Connect = () => {
-  useTitle('Link your watch')
   const { state } = useLocation()
   const { data: me, isPending, error, refetch } = useMe()
+  // The tab and a screen reader are told what the page itself says: there is nothing to link while linking is closed.
+  useTitle(me && !waysIn(me).linkingOpen ? 'Linking a watch is not open yet' : 'Link your watch')
 
   // The account decides which page this is. Wait for it, so the page does not change under somebody's thumb.
   if (isPending) return <Loading />

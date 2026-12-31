@@ -28,23 +28,34 @@ export function useCanonical(pathname) {
   }, [pathname])
 }
 
+const nameNow = () => document.title.replace(` | ${SITE}`, '')
+
 /**
  * The name of the page after a move inside the site, for a screen reader. A browser reads the title out when it loads
  * a page, but not when only the address changes. Empty until the first move.
+ *
+ * The move is what counts, not which title was seen first: a page that is already in memory sets its title before
+ * this hook starts to watch, and then the first Back or Forward said nothing. A page that is still on its way has the
+ * old title for a moment, so the title is watched as well and the name follows it.
  */
 export function usePageName() {
+  const { pathname } = useLocation()
   const [name, setName] = useState('')
+  const start = useRef(pathname)
+  const moved = useRef(false)
   useEffect(() => {
-    const title = document.querySelector('title')
-    let last = null
     const watcher = new MutationObserver(() => {
-      const next = document.title.replace(` | ${SITE}`, '')
-      if (last !== null && next !== last) setName(next)
-      last = next
+      if (moved.current) setName(nameNow())
     })
-    watcher.observe(title, { childList: true })
+    watcher.observe(document.querySelector('title'), { childList: true })
     return () => watcher.disconnect()
   }, [])
+  // After the page's own effect, which has set the title if the page was ready.
+  useEffect(() => {
+    if (!moved.current && pathname === start.current) return
+    moved.current = true
+    setName(nameNow())
+  }, [pathname])
   return name
 }
 

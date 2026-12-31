@@ -106,13 +106,13 @@ const compare = async (app, browser, id, label) => {
     const { json } = await browser.get(`/today${plannedKm ? `?plannedKm=${plannedKm}` : ''}`)
     same(json.safe, safeDistance({ runs, profile, checkIns, nowIso, plannedKm }), 'how far is safe')
     same(json.weekly, weeklyAction({ runs, profile, checkIns, nowIso }), 'this week')
-    same(json.pain, painPattern({ checkIns, runs, nowIso }), 'pain')
+    same(json.pain, painPattern({ checkIns, runs, nowIso, profile }), 'pain')
     const run = newest[0]
     same(json.lastRun, run ? { run, explanation: explainRun({ run, runs, checkIns }), checkedIn: checkIns.some((item) => item.runId === run.id) } : null, 'the last run')
   }
   same((await browser.get('/plan')).json.plan, simplePlan({ runs, profile, checkIns, nowIso }), 'the plan')
   for (const distanceM of [5000, 10000, 21097.5, 42195]) {
-    same((await browser.get(`/race?distanceM=${distanceM}`)).json.race, raceRange({ runs, profile, distanceM, nowIso }), `the race range for ${distanceM} m`)
+    same((await browser.get(`/race?distanceM=${distanceM}`)).json.race, raceRange({ runs, profile, checkIns, distanceM, nowIso }), `the race range for ${distanceM} m`)
   }
   const history = scorePredictions({ predictions: await app.store.listPredictions(id), races: runs.filter((run) => run.isRace) })
   same((await browser.get('/race')).json.history, history, 'the races so far')

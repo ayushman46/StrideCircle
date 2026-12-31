@@ -1,5 +1,5 @@
-import { isJump, jumpBefore } from './jumps.js'
-import { credibleRuns, DAY_MS, latestOffset, list, localDay, num, offsetOf, runId, toMs } from './util.js'
+import { declaredLongest, isJump, jumpBefore, WINDOW_MS } from './jumps.js'
+import { credibleRuns, DAY_MS, latestOffset, list, localDay, longestBetween, num, offsetOf, runId, toMs } from './util.js'
 
 const AREA_NAMES = {
   foot: 'foot',
@@ -101,6 +101,28 @@ function usableCheckIns(checkIns, nowMs) {
     .sort((a, b) => a.ms - b.ms)
 }
 
+// Two copies of one run, from two watches, start within 3 minutes of each other (`mergeRuns`).
+const SAME_RUN_MS = 180_000
+
+/**
+ * The time a new check-in is kept under. Now, with one exception: a check-in without pain about a run that is not the
+ * runner's newest (`newest`, by start) says how that run felt, not how the body is now. It is dated at the start of
+ * that run, which no check-in made after a run can be, and by that date the engine knows it (`isAboutItsRun`).
+ * Decided once, when it is saved, so a run that arrives later or a shorter history changes nothing. A report of pain,
+ * and a yes to chest pain, are always kept under now: they stay as strict as they were.
+ */
+export function checkInTime({ pain, area = null, run = null, newest = null, nowIso }) {
+  const [startMs, newestMs] = [toMs(run?.startAt), toMs(newest?.startAt)]
+  if (num(pain) !== 0 || area === CHEST || startMs === null || newestMs === null) return nowIso
+  return newestMs - startMs > SAME_RUN_MS && startMs <= toMs(nowIso) ? new Date(startMs).toISOString() : nowIso
+}
+
+/** A check-in dated at the start of its own run: see `checkInTime`. `starts` is run id -> start in milliseconds. */
+function isAboutItsRun(c, starts) {
+  const startMs = c.checkIn.runId == null ? undefined : starts.get(c.checkIn.runId)
+  return startMs !== undefined && Math.abs(c.ms - startMs) <= SAME_RUN_MS
+}
+
 /** 'today', 'yesterday', '9 days ago': by the days of the runner's own clock. */
 function whenWords(ms, nowMs, offset) {
   const days = Math.round((Date.parse(localDay(nowMs, offset)) - Date.parse(localDay(ms, offset))) / DAY_MS)
@@ -127,12 +149,18 @@ function stageOf({ level, ms, settled }, nowMs) {
  * place on 3 or more days within 3 weeks (`rank` 2), or two or more days rising to sore (`rank` 1).
  * Null when nothing asks for care.
  */
-export function careFor({ checkIns, nowMs, offset = 0 }) {
+export function careFor({ checkIns, runs, nowMs, offset = 0 }) {
   if (nowMs === null) return null
   const all = usableCheckIns(checkIns, nowMs)
   const painful = all.filter((c) => c.pain >= 1 && c.ms >= nowMs - LOOK_BACK_DAYS * DAY_MS)
   if (!painful.length) return null
-  const lastFree = all.filter((c) => c.pain === 0).pop()?.ms ?? -Infinity
+  // A check-in without pain that is about an older run says how that run felt. It settles nothing.
+  const starts = new Map(list(runs).map((run) => [runId(run), toMs(run.startAt)]).filter(([id, ms]) => id !== null && ms !== null))
+  const free = all.filter((c) => c.pain === 0 && !isAboutItsRun(c, starts))
+  const dayOf = (ms) => localDay(ms, offset)
+  // Pain that made the runner stop, or that should be seen, is not over the same day: only a check-in without pain
+  // from the next day on, by the runner's own clock, counts. For sore and a little, any later one does.
+  const settles = (c, level) => free.some((f) => f.ms > c.ms && (level < 3 || dayOf(f.ms) > dayOf(c.ms)))
 
   const groups = new Map()
   for (const c of painful) {
@@ -159,7 +187,7 @@ export function careFor({ checkIns, nowMs, offset = 0 }) {
     for (const c of items) {
       const rank = rankOf(c)
       const level = rank > 0 ? 3 : c.pain
-      const report = { area, side, ms: c.ms, pain: c.pain, level, rank, count: daily.length, settled: lastFree > c.ms }
+      const report = { area, side, ms: c.ms, pain: c.pain, level, rank, count: daily.length, settled: settles(c, level) }
       reports.push({ ...report, stage: stageOf(report, nowMs) })
     }
   }
@@ -177,19 +205,33 @@ export function careFor({ checkIns, nowMs, offset = 0 }) {
     // As the runner said it: "a little knee pain" for the lowest score.
     told: `${lead.pain === 1 ? 'a little ' : ''}${name ? `${sideWord(lead.side)}${name} pain` : 'pain'}`,
     when: whenWords(lead.ms, nowMs, offset),
+    // For pain to be seen that was reported today: a check-in without pain counts from tomorrow, and `freeToday` says
+    // that one was made today already, which changed nothing.
+    tooSoon: lead.level === 3 && dayOf(lead.ms) === dayOf(nowMs),
+    freeToday: lead.level === 3 && dayOf(lead.ms) === dayOf(nowMs) && free.some((f) => f.ms > lead.ms),
   }
 }
 
-export function painPattern({ checkIns, runs, nowIso } = {}) {
+/** `profile` is read for one thing: a longest run the runner typed in, which counts as a run to start from. */
+export function painPattern({ checkIns, runs, nowIso, profile } = {}) {
   const nowMs = toMs(nowIso)
-  return patternFrom({ checkIns, nowMs, usable: nowMs === null ? [] : credibleRuns(runs, nowMs).usable })
+  return patternFrom({ checkIns, runs, nowMs, usable: nowMs === null ? [] : credibleRuns(runs, nowMs).usable, profile })
+}
+
+/** When a check-in without pain will count, for pain that should be seen: in the same words in every answer. */
+export function freeWords(care) {
+  if (care.freeToday) {
+    return 'You checked in without pain today. After pain like this, the same day is too soon to count, so do not run today. If it has gone tomorrow, check in without pain again.'
+  }
+  return care.tooSoon ? 'If it has gone tomorrow, check in without pain.' : 'If the pain has gone, check in without pain.'
 }
 
 /** The same answer for callers that have already sorted the runs out. `care` is what every other answer goes by. */
-export function patternFrom({ checkIns, nowMs, usable }) {
+/** `runs` are all the runner's runs, believed or not: a check-in can be about any of them. */
+export function patternFrom({ checkIns, runs, nowMs, usable, profile }) {
   const stop = medicalStop({ checkIns })
   if (stop) return { status: 'stop', area: CHEST, side: null, runsBefore: [], care: null, ...stop }
-  const care = careFor({ checkIns, nowMs, offset: latestOffset(usable) })
+  const care = careFor({ checkIns, runs, nowMs, offset: latestOffset(usable) })
   if (!care) {
     return {
       status: 'none',
@@ -219,12 +261,16 @@ export function patternFrom({ checkIns, nowMs, usable }) {
       2: `You reported it on ${days} within 3 weeks.`,
       1: `You reported it on ${days} within 3 weeks, and it was worse the last time.`,
     }[care.rank]
-    detail = `${why} That is worth having checked in person. This site cannot tell you what is causing it. Until then, do not run. If the pain has gone, check in without pain.`
+    detail = `${why} That is worth having checked in person. This site cannot tell you what is causing it. Until then, do not run. ${freeWords(care)}`
   } else {
     headline = name ? `Keep an eye on your ${sideWord(care.side)}${name}.` : 'Keep an eye on that pain.'
+    // With no run in 30 days there is no "short" to keep to: Today, the week and the plan all say to wait, so this does too.
+    const waiting = stage === 'short' && !longestBetween(usable, nowMs - WINDOW_MS, nowMs) && !declaredLongest(profile, nowMs)
     const next = {
       rest: 'Do not run until it has settled. Then check in without pain.',
-      short: 'Keep runs short and easy, and stop if it hurts. Check in after each one.',
+      short: waiting
+        ? 'Wait until it has gone. Then start with short, easy runs, and check in after each one.'
+        : 'Keep runs short and easy, and stop if it hurts. Check in after each one.',
       easy: 'Keep runs easy for now, and check in after each one.',
       no_hard: 'Leave hard efforts for later, and check in after each run.',
     }[stage]

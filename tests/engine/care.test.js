@@ -214,7 +214,7 @@ test('A quicker first part is described, never given as a cause', () => {
 test('With a niggle, Today opens with the niggle and not with the full limit', () => {
   const runner = ask({ runs: steady(), checkIns: [{ at: ago(1), pain: 1, area: 'calf', side: 'left' }] })
   const safe = safeDistance(runner)
-  assert.equal(safe.headline, 'You reported a little left calf pain. Keep today short and easy, well under 5.5 km.')
+  assert.equal(safe.headline, 'You reported a little left calf pain. Keep today short and easy: 3.0 km or less.')
   assert.equal(safe.limitKm, 5.5)
   // "Short" is 6 tenths of the longest recent run, whatever the limit allows.
   assert.equal(safeDistance({ ...runner, plannedKm: 3 }).headline, 'You reported a little left calf pain. 3.0 km is short for you, but stop if it hurts.')
@@ -233,7 +233,9 @@ test('The past-injury note stays when the sore place is the old injury, and give
     assert.match(safe.caveat, /^Your calf is where you told us about a past injury\. In one study of 224 runners/, `pain ${pain}`)
   }
   const elsewhere = safeDistance(ask({ runs: steady(), profile, checkIns: [{ at: ago(1), pain: 2, area: 'knee' }] }))
-  assert.doesNotMatch(elsewhere.caveat, /past injury/)
+  // The answer is not to run, and nothing stands under it: the guide sentence is with the numbers.
+  assert.equal(elsewhere.caveat, null)
+  assert.match(elsewhere.detail, /This is a guide, not a guarantee\./)
 })
 
 // ---- 7. race day ----
@@ -241,7 +243,8 @@ test('The past-injury note stays when the sore place is the old injury, and give
 const week = (w, long) => [makeRun({ startAt: ago(w * 7 + 6), distanceM: 8000 }), makeRun({ startAt: ago(w * 7 + 4), distanceM: 12000, pace: 300 }),
   makeRun({ startAt: ago(w * 7 + 2), distanceM: 10000 }), makeRun({ startAt: ago(w * 7), distanceM: long * 1000, pace: 345 })]
 const block = () => [...week(11, 18), ...week(10, 20), ...week(9, 22), ...week(8, 16), ...week(7, 26), ...week(6, 28), ...week(5, 20)]
-const tapered = () => [...block(), ...[[20, 8], [18, 16], [15, 10], [12, 14], [9, 8], [6, 10], [3, 6], [1, 4]].map(([d, km]) => makeRun({ startAt: ago(d), distanceM: km * 1000 }))]
+// No fortnight without a run between the build and the easing off: that would be a break, and the week would say so.
+const tapered = () => [...block(), ...[[27, 12], [20, 8], [18, 16], [15, 10], [12, 14], [9, 8], [6, 10], [3, 6], [1, 4]].map(([d, km]) => makeRun({ startAt: ago(d), distanceM: km * 1000 }))]
 
 test('A race distance typed on race morning is compared with the longest run of 16 weeks, and not approved', () => {
   const runner = ask({ runs: tapered(), profile: { goalDistanceM: 42195 }, plannedKm: 42.2 })

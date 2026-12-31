@@ -3,6 +3,7 @@
 //   ok, over, needs_input, returning, see_physio, watch, empty, reconnect, sync, more_to_come, waiting, error, signed_out, accuracy,
 //   long (two years of runs, for the pages of the Runs list)
 import {
+  checkInTime,
   explainRun,
   honestRecords,
   painPattern,
@@ -200,7 +201,7 @@ const ROUTES = [
       return {
         safe: safeDistance({ runs, profile, checkIns, nowIso, plannedKm }),
         weekly: weeklyAction({ runs, profile, checkIns, nowIso }),
-        pain: painPattern({ checkIns, runs, nowIso }),
+        pain: painPattern({ checkIns, runs, nowIso, profile }),
         lastRun: run
           ? { run, explanation: explainRun({ run, runs, checkIns }), checkedIn: checkIns.some((c) => c.runId === run.id) }
           : null,
@@ -270,16 +271,19 @@ const ROUTES = [
   [
     'GET',
     '/checkins',
-    ({ runs, checkIns }) => ({ checkIns, pain: painPattern({ checkIns, runs, nowIso: new Date().toISOString() }) }),
+    ({ runs, checkIns, profile }) => ({ checkIns, pain: painPattern({ checkIns, runs, profile, nowIso: new Date().toISOString() }) }),
   ],
   [
     'POST',
     '/checkins',
     (state, { body }) => {
-      const saved = { ...body, id: `c${Date.now()}`, at: new Date().toISOString() }
+      const nowIso = new Date().toISOString()
+      const run = state.runs.find((item) => item.id === body.runId) ?? null
+      const newest = state.runs.reduce((a, b) => (a && a.startAt > b.startAt ? a : b), null)
+      const saved = { ...body, id: `c${Date.now()}`, at: checkInTime({ pain: body.pain, area: body.area, run, newest, nowIso }) }
       state.checkIns = [saved, ...state.checkIns]
-      const { runs, checkIns } = state
-      return { checkIn: saved, pain: painPattern({ checkIns, runs, nowIso: saved.at }) }
+      const { runs, checkIns, profile } = state
+      return { checkIn: saved, pain: painPattern({ checkIns, runs, profile, nowIso }) }
     },
   ],
   [

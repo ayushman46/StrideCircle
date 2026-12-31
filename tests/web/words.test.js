@@ -78,6 +78,10 @@ describe('an answer to rest', () => {
     assert.match(laid.tucked[0], /^Your longest run in the last 30 days was 10\.4 km/)
     assert.equal(laid.sureTucked, true)
     assert.equal(laid.minor, answer.caveat)
+    // Nothing stands under "do not run": the guide sentence is in the drawer with the working.
+    assert.equal(laid.minor, null)
+    assert.match(laid.tucked[0], /This is a guide, not a guarantee\./)
+    assert.doesNotMatch(laid.lead, /guide/)
   })
 
   it('says every sentence of the engine once', () => {

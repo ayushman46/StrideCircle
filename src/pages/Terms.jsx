@@ -22,7 +22,7 @@ const Terms = () => {
       <Part id="the-answers" title="What the answers can and cannot do">
         <ul>
           <li>
-            The safe distance is your longest run in the past 30 days plus 10%. One large study linked bigger jumps with
+            The limit is your longest run in the past 30 days plus 10%. One large study linked bigger jumps with
             more injuries. It did not prove that the jump was the cause, and staying under the limit does not guarantee
             that you will not get hurt.
           </li>
