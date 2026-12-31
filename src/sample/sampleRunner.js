@@ -71,3 +71,19 @@ export function sampleFor(today = new Date()) {
     nowIso: new Date(nowMs).toISOString(),
   }
 }
+
+const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+const ON_A_DAY = new RegExp(` on \\d{1,2} ${MONTH}\\b`, 'g')
+const A_DAY = new RegExp(`^\\d{1,2} ${MONTH}$`)
+
+/**
+ * The same answers without their calendar days: "10.4 km on 27 Dec" becomes "10.4 km", and a figure that is only a
+ * day is left out. For the front page as it is drawn when the site is built, which cannot know the visitor's day.
+ * Everything else in the example is the same on every day (tests/web/sample.test.js), so this text never changes.
+ */
+export function undated(answer) {
+  if (typeof answer === 'string') return answer.replace(ON_A_DAY, '')
+  if (Array.isArray(answer)) return answer.filter((item) => !A_DAY.test(item?.value)).map(undated)
+  if (answer === null || typeof answer !== 'object') return answer
+  return Object.fromEntries(Object.entries(answer).map(([name, value]) => [name, undated(value)]))
+}

@@ -1,9 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 import { canonicalFor } from './site.js'
 
 const SITE = 'Stride Circle'
 const FRONT = `${SITE}: how far is safe to run today?`
+
+const never = () => () => {}
+
+/**
+ * False where a page is drawn without a browser (the front page, when the site is built) and while React takes that
+ * drawing over, which must give the very same words. True straight after, and from the start on a page that is drawn
+ * in the browser. For what only the visitor's own device knows: its date, and where it came from.
+ */
+export const useInBrowser = () => useSyncExternalStore(never, () => true, () => false)
 
 export function useTitle(title) {
   useEffect(() => {

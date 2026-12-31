@@ -48,9 +48,21 @@ const TYPES = {
 }
 
 /** The headers the live site sends with its pages, read from the file that sets them. */
-const PAGE_HEADERS = JSON.parse(readFileSync(new URL('../../../vercel.json', import.meta.url), 'utf8')).headers
+const VERCEL = JSON.parse(readFileSync(new URL('../../../vercel.json', import.meta.url), 'utf8'))
+const PAGE_HEADERS = VERCEL.headers
   .map(({ source, headers }) => ({ pattern: new RegExp(`^${source}$`), headers: headers.map(({ key, value }) => [key, value]) }))
 const headersFor = (path) => Object.fromEntries(PAGE_HEADERS.flatMap(({ pattern, headers }) => (pattern.test(path) ? headers : [])))
+
+/**
+ * The page Vercel gives for an address that is not a file: the first rewrite in vercel.json that fits. One of them is
+ * only for a visitor without a session cookie (`missing`).
+ */
+const PAGE_REWRITES = VERCEL.rewrites.filter(({ source }) => !source.startsWith('/api/'))
+  .map(({ source, missing = [], destination }) => ({ pattern: new RegExp(`^${source}$`), missing: missing.map(({ key }) => key), destination }))
+const pageFor = (path, cookies = '') => {
+  const held = cookies.split(';').map((part) => part.split('=')[0].trim())
+  return PAGE_REWRITES.find(({ pattern, missing }) => pattern.test(path) && !missing.some((name) => held.includes(name)))?.destination
+}
 
 /** Vercel hands /api/runs?limit=5 to the function as /api/index?__path=runs&limit=5. */
 const asVercel = (address) => {
@@ -79,9 +91,9 @@ export async function startSite({ brands, dist, startMs, env: { SERVED_BY, ...en
     }
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://local').pathname))
     for (const [name, value] of Object.entries(headersFor(path))) res.setHeader(name, value)
-    // Any address that is not a file gets the page itself, as in vercel.json.
-    for (const file of [path, '/index.html']) {
-      if (!extname(file)) continue
+    // A file first. Any other address gets a page, as vercel.json says.
+    for (const file of [path, pageFor(path, req.headers.cookie)]) {
+      if (!file || !extname(file)) continue
       try {
         const body = await readFile(join(dist, file))
         return res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body)

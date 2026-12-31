@@ -54,9 +54,14 @@ export const test = base.extend({
     await browser.close()
   }, { scope: 'worker' }],
 
-  site: async ({ brands, siteEnv }, use) => {
+  /** React as it is for development, for the tests of the front page that arrives as HTML. See global-setup.js. */
+  reactDev: [false, { option: true }],
+
+  site: async ({ brands, siteEnv, reactDev }, use) => {
     brands.reset()
-    const site = await startSite({ brands, dist: join(process.env.E2E_WORK_DIR, 'dist'), startMs: START, env: siteEnv })
+    // Built for what it runs as, like a real deployment.
+    const built = siteEnv.STORE === 'sample' ? (reactDev ? 'dist-sample-dev' : 'dist-sample') : 'dist'
+    const site = await startSite({ brands, dist: join(process.env.E2E_WORK_DIR, built), startMs: START, env: siteEnv })
     brands.state.now = site.nowMs
     await use(site)
     await site.stop()

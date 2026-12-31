@@ -14,6 +14,7 @@ import { createAddressReader, createSite, nextNight, pickEncoding, readNightly }
 import { sealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
 import { CONSENT_VERSION } from '../../server/lib/consents.js'
+import { SESSION_COOKIE } from '../../server/lib/session.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSampleStore } from '../../server/store/sample.js'
 import { createFakeProvider } from '../server/helpers/app.js'
@@ -31,7 +32,11 @@ const write = (name, text) => {
   fs.writeFileSync(path.join(temp, name), text)
 }
 write('secret.txt', PRIVATE)
-write('dist/index.html', '<!doctype html><title>Stride Circle</title><div id="root"></div>')
+// The two pages the build leaves (vite.config.js, drawnFront). Here the front page is drawn, as for STORE=sample.
+const EMPTY = '<!doctype html><title>Stride Circle</title><div id="root"></div>'
+const DRAWN = '<!doctype html><title>Stride Circle</title><div id="root"><h1>Linking a watch is not open yet</h1></div>'
+write('dist/app.html', EMPTY)
+write('dist/front.html', DRAWN)
 write('dist/assets/index-Ab3_x-9Z.js', SCRIPT)
 write('dist/mark.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
 write('dist/.env', PRIVATE)
@@ -134,15 +139,51 @@ const holdRuns = (brand) => {
 }
 
 describe('pages', () => {
-  it('never lets a browser keep index.html, and gives it for every page address', async () => {
+  it('never lets a browser keep a page, and gives the empty one for every page address', async () => {
     const site = await startSample()
-    for (const url of ['/', '/index.html', '/today', '/runs/5f0c-1', '/check-in/', '/today?plannedKm=9']) {
+    for (const url of ['/today', '/runs/5f0c-1', '/check-in/', '/today?plannedKm=9', '/no-such-page', '/front', '/app']) {
       const answer = await site.request(url)
       assert.equal(answer.status, 200, url)
       assert.equal(answer.headers['cache-control'], 'no-store', url)
       assert.equal(answer.headers['content-type'], 'text/html; charset=utf-8')
-      assert.match(answer.text, /id="root"/)
+      assert.equal(answer.text, EMPTY, url)
     }
+  })
+
+  it('gives the drawn front page at "/" to a visitor without a session, and the empty page to one who has a session', async () => {
+    const site = await startSample()
+    for (const url of ['/', '/?deleted=1']) {
+      const stranger = await site.request(url, { headers: { cookie: 'theme=dark; sc_sessionx=1' } })
+      assert.equal(stranger.text, DRAWN, url)
+      assert.equal(stranger.headers['cache-control'], 'no-store')
+      assert.equal(stranger.headers['content-type'], 'text/html; charset=utf-8')
+    }
+    assert.equal((await site.request('/')).text, DRAWN)
+    const { cookie } = await openSampleRunner(site)
+    assert.match(cookie, /^sc_session=/)
+    assert.equal((await site.request('/', { headers: { cookie } })).text, EMPTY)
+    // Whatever the cookie holds: the server that answers /api/me decides who it is, the page only must not guess.
+    assert.equal((await site.request('/', { headers: { cookie: 'a=b; sc_session=expired-or-forged' } })).text, EMPTY)
+    assert.equal((await site.request('/', { method: 'HEAD' })).headers['content-length'], String(DRAWN.length))
+  })
+
+  it('gives neither page an address of its own, and knows no index.html', async () => {
+    const site = await startSample()
+    for (const url of ['/front.html', '/app.html', '/index.html']) assert.equal((await site.request(url)).status, 404, url)
+  })
+
+  it('keeps a front page that was drawn for the sample-only site away from a site that is not one', async () => {
+    const site = await start()
+    assert.equal((await site.request('/')).text, EMPTY)
+    assert.match(site.site.describe().at(-1), /^The front page was built with STORE=sample/)
+  })
+
+  it('reads the same cookie as vercel.json, which makes the same choice on Vercel', async () => {
+    const { rewrites } = JSON.parse(fs.readFileSync(path.join(repo, 'vercel.json'), 'utf8'))
+    const front = rewrites.find((rule) => rule.destination === '/front.html')
+    assert.deepEqual(front, { source: '/', missing: [{ type: 'cookie', key: SESSION_COOKIE }], destination: '/front.html' })
+    // Vercel takes the first rewrite that fits, so the one for every address has to come after it.
+    assert.ok(rewrites.indexOf(front) < rewrites.findIndex((rule) => rule.destination === '/app.html'))
   })
 
   it('lets a browser keep files with a hash in the name for a year, and checks the others', async () => {

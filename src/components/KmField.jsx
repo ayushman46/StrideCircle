@@ -1,8 +1,17 @@
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 
 /** A distance in kilometres: a well with the unit inside it. */
 const KmField = ({ label, hint, value, onChange, error }) => {
   const id = useId()
+  // A page can stand in the HTML before its scripts have run (the front page does), and somebody may have typed a
+  // number by then. React would put its own number back at the next change, so it is told once what the box holds.
+  const box = useRef(null)
+  const taken = useRef(false)
+  useLayoutEffect(() => {
+    if (taken.current) return
+    taken.current = true
+    if (box.current.value !== value) onChange(box.current.value)
+  }, [value, onChange])
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
@@ -13,6 +22,7 @@ const KmField = ({ label, hint, value, onChange, error }) => {
       )}
       <div className="field-box">
         <input
+          ref={box}
           id={id}
           type="text"
           inputMode="decimal"

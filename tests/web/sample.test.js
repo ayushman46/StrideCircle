@@ -4,7 +4,7 @@ import { explainRun } from '../../shared/engine/explain.js'
 import { formatDay, runDay } from '../../shared/engine/format.js'
 import { raceRange } from '../../shared/engine/race.js'
 import { safeDistance } from '../../shared/engine/safe.js'
-import { SAMPLE_NOW, sampleFor, sampleRuns } from '../../src/sample/sampleRunner.js'
+import { SAMPLE_NOW, sampleFor, sampleRuns, undated as withoutDays } from '../../src/sample/sampleRunner.js'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DATE = /\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g
@@ -120,6 +120,27 @@ describe('the made-up runner on the front page', () => {
         assert.ok(wordsOf(race).some((text) => text === formatDay(race.basis.date, race.basis.utcOffsetMin)), zone)
       }
     }
+  })
+
+  // The front page in the HTML is drawn when the site is built, on another day than the visitor's.
+  it('says the same on every day and in every time zone once the calendar days are left out, and still reads well', () => {
+    const fixed = withoutDays(example({ runs: sampleRuns, profile: {}, checkIns: [], nowIso: SAMPLE_NOW }))
+    for (const zone of zones) {
+      process.env.TZ = zone
+      for (const moment of moments) {
+        const dated = example(sampleFor(new Date(...moment)))
+        assert.ok(dated.flatMap(wordsOf).some((text) => DATE.test(text)))
+        assert.deepEqual(withoutDays(dated).map(wordsOf), fixed.map(wordsOf), `${moment} in ${zone}`)
+      }
+    }
+    const said = fixed.flatMap(wordsOf)
+    for (const text of said) assert.doesNotMatch(text, /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b| on[.,]| {2}| [.,]/, text)
+    assert.ok(said.some((text) => text.startsWith('This comes from your 5 km race, 27:32. We are fairly sure')))
+    assert.ok(said.some((text) => text.startsWith('Your longest run in the last 30 days was 10.4 km. We add 10% to that.')))
+    // Only whole figures that are a day go: every other number stays.
+    const labels = (answers) => answers.flatMap(({ numbers }) => numbers.map(({ label }) => label))
+    const whole = example({ runs: sampleRuns, profile: {}, checkIns: [], nowIso: SAMPLE_NOW })
+    assert.deepEqual(labels(whole).filter((label) => !labels(fixed).includes(label)), ['Date of that run', 'Date of that effort'])
   })
 
   it('moves every run by the same whole number of days', () => {
