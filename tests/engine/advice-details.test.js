@@ -124,6 +124,7 @@ describe('the longest run, the 10% and the limit add up', () => {
     let twoDigits = 0
     let atTheLimit = 0
     let stretched = 0
+    let past = 0
     for (let i = 0; i < 5000; i++) {
       // Half of them anywhere up to 60 km, half of them where most runs are, and every fifth a distance the runner typed in.
       const distanceM = i % 2 ? 200 + random() * 59800 : 1000 * 30 ** random()
@@ -155,7 +156,17 @@ describe('the longest run, the 10% and the limit add up', () => {
 
       // The plan and the weekly tip never go past the limit as shown.
       const plan = simplePlan(input)
-      for (const day of plan.days) assert.ok(day.km === null || day.km <= answer.limitKm, `${day.km} km planned, ${where}`)
+      for (const day of plan.days) assert.ok(day.km === null || day.km <= Math.min(answer.limitKm, 42.2), `${day.km} km planned, ${where}`)
+      // Past a marathon the figure is a sum, in every place: never a limit, a guide or sensible.
+      assert.equal(answer.beyond, limit > 422, where)
+      if (answer.beyond) {
+        past += 1
+        assert.equal(answer.headline, `Your longest run plus 10% is ${limitText}. This guide cannot say if that is safe.`, where)
+        assert.match(answer.caveat, /^The study behind this guide was of ordinary training runs\. It says nothing about distances past a marathon\. /, where)
+        assert.equal(answer.numbers[3].label, 'Longest run plus 10%', where)
+        assert.match(plan.note, /^No run here is longer than a marathon\. This guide cannot say if a longer run is safe\. /, where)
+        assert.doesNotMatch(JSON.stringify([answer, plan, weeklyAction(input)]), /sensible|Guide for today|today's guide|the limit/, where)
+      }
       if (/guide of/.test(plan.note)) assert.deepEqual(kmIn(plan.note), [limit / 10], plan.note)
       if (i % 5 <= 1) {
         // A regular runner with a marathon in mind is told to go a little further: up to this limit, and no more.
@@ -179,6 +190,13 @@ describe('the longest run, the 10% and the limit add up', () => {
         const planned = Math.round(plannedKm * 100)
         const inside = planned * 10 <= sum
         const said = `${checked.headline} (${where})`
+        if (answer.beyond && plannedKm > 42.2) {
+          // A plan past a marathon is not judged, whichever side of the sum it is on.
+          assert.equal(checked.planned.beyond, true, said)
+          assert.match(checked.headline, / is past a marathon\. This guide cannot judge a run this long\.$/, said)
+          continue
+        }
+        assert.equal(checked.planned.beyond, undefined, said)
         assert.equal(checked.planned.level === 'within', inside, said)
         assert.equal(checked.limitKm, limit / 10)
         const jump = values(checked)[5]
@@ -195,7 +213,7 @@ describe('the longest run, the 10% and the limit add up', () => {
         }
       }
     }
-    assert.ok(twoDigits > 4000 && atTheLimit > 1000 && stretched > 800, `${twoDigits} with two digits, ${atTheLimit} at the limit, ${stretched} longer runs`)
+    assert.ok(twoDigits > 4000 && atTheLimit > 1000 && stretched > 800 && past > 500, `${twoDigits} with two digits, ${atTheLimit} at the limit, ${stretched} longer runs, ${past} past a marathon`)
   })
 })
 

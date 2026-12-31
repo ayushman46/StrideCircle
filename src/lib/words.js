@@ -1,3 +1,5 @@
+import { CANNOT_JUDGE } from '../../shared/engine/safe.js'
+
 const NBSP = '\u00a0'
 
 /** Keeps a number and its unit on one line, so "10 km" or "29 °C" never breaks in the middle. */
@@ -53,8 +55,20 @@ export function layOut(answer, brief = false) {
  */
 export const isPastFlag = (plannedKm, limitKm) => limitKm > 0 && plannedKm > limitKm + 1e-9
 
+/**
+ * Whether a planned distance is past what today's answer allows: the short run while something hurts, or else the
+ * limit. The drawing and the words under it both ask here, so one cannot be clay while the other is green.
+ */
+export const isPlanOver = (planned) => Boolean(planned) && (planned.short === false || planned.level !== 'within')
+
+/**
+ * The word on the flag of the drawing when it is not "Limit": the short run while something hurts, or the sum when the
+ * longest run plus 10% is past a marathon and the guide cannot call it a limit. One rule for Today and the front page.
+ */
+export const flagLabel = (answer) => (answer.shortKm > 0 ? 'Short today' : answer.beyond ? 'Plus 10%' : undefined)
+
 /** What to say about a planned distance: a sentence in bold when it matters, then how it compares. */
-export function planWords({ planned, headline, limitKm }, painful = false) {
+export function planWords({ planned, headline, limitKm, beyond }, painful = false) {
   const { jumpPct, level } = planned
   const gap =
     jumpPct === 0
@@ -62,8 +76,11 @@ export function planWords({ planned, headline, limitKm }, painful = false) {
       : `${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'} than your longest recent run.`
   // With recent pain the advice is to rest or run less, so "inside the limit" would be the wrong thing to say.
   if (painful) return { strong: headline, rest: `That is ${gap}` }
-  // On the front page only: a longest run so long that the guide has nothing to say about it.
-  if (planned.beyond) return { strong: 'This guide cannot judge a run this long.', rest: `That is ${gap}` }
+  // A plan past a marathon: the guide has nothing to say about it.
+  if (planned.beyond) return { strong: CANNOT_JUDGE, rest: `That is ${gap}` }
+  // A plan up to a marathon, for a runner whose longest run plus 10% is past one. There is no limit to be inside of
+  // then, so it is only compared with their longest run.
+  if (beyond) return { strong: `No longer than a marathon: ${gap}`, rest: null }
   if (level === 'within') return { strong: `${isPastFlag(planned.km, limitKm) ? 'At' : 'Inside'} the limit: ${gap}`, rest: null }
   // The limit itself is already on the screen, so only the first sentence is new.
   // `note` is what the engine adds when the distance is a standard race far past the limit.

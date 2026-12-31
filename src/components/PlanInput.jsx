@@ -1,4 +1,4 @@
-import { glue, planWords } from '../lib/words.js'
+import { glue, isPlanOver, planWords } from '../lib/words.js'
 import { GlyphInside, GlyphOver } from './icons.jsx'
 import KmField from './KmField.jsx'
 
@@ -12,7 +12,7 @@ export const PLAN_ERROR = 'Enter a distance in kilometres, such as 8 or 8.5.'
 /** What the check says back, in a box of its own, for a page that puts the field somewhere else. */
 export const PlanVerdict = ({ answer, invalid, waiting = false, painful = false, failed = false }) => {
   const words = answer?.planned ? planWords(answer, painful) : null
-  const over = Boolean(words) && answer.planned.level !== 'within'
+  const over = Boolean(words) && isPlanOver(answer.planned)
   return (
       <div className="plan-result" aria-live="polite">
         {words ? (

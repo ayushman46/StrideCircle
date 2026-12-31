@@ -9,6 +9,18 @@ import {
 const GUIDE_CAVEAT =
   'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently. It knows your runs, not your health.'
 
+// The study behind the guide was of ordinary training runs. Past a marathon the longest run plus 10% is still a sum
+// anybody can check, but nothing stands behind it: it is shown as a sum, and never called sensible or a limit.
+export const MARATHON_KM = 42.2
+const BEYOND = 'The study behind this guide was of ordinary training runs. It says nothing about distances past a marathon.'
+export const CANNOT_JUDGE = 'This guide cannot judge a run this long.'
+
+/** How many runs an answer rests on, and out of how many when some recordings were left out, so no page counts twice. */
+export function countWords(used, leftOut) {
+  const all = used + leftOut
+  return leftOut ? `${used} of your ${all} runs` : `${used} ${used === 1 ? 'run' : 'runs'}`
+}
+
 /**
  * The longest recent run as we show it plus 10%, in km, rounded down to 0.1. It starts from the figure on the screen
  * (whole tens of metres, rounded down), so the runner's own sum gives this limit, and it is never more than the run
@@ -115,10 +127,13 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   const recentCount = recent.length
   const confidence = useDeclared ? 'low' : recentCount >= 4 ? 'high' : 'medium'
 
+  const beyond = limitKm > MARATHON_KM
   const planned = plan(plannedKm, shownM)
+  // A plan no longer than a marathon is still compared with the longest run. A longer one is not judged at all.
+  if (planned && beyond && planned.km > MARATHON_KM) planned.beyond = true
   // Not while pain asks for short or easy runs: then that is what the runner should read.
   const careful = stage === 'rest' || stage === 'short' || stage === 'easy'
-  const raceDay = planned && !careful ? raceDayNote({ planned, usable, nowMs }) : null
+  const raceDay = planned && !careful && !planned.beyond ? raceDayNote({ planned, usable, nowMs }) : null
   if (raceDay) planned.note = raceDay.note
   // What "short" is while pain asks for short runs: 6 tenths of the longest run, or of the usual one when that is less.
   // The plan counts the same way, so a distance it would not plan is never called short here. `shortKm` is the figure
@@ -130,7 +145,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     { label: 'Longest run in the last 30 days', value: longestText },
     { label: 'Date of that run', value: dayText },
     { label: 'Added on top', value: '10%' },
-    { label: resting || shortKm !== null ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
+    { label: beyond ? SUM_ROW : resting || shortKm !== null ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
   ]
   if (shortKm !== null) numbers.push({ label: 'Short for you today', value: formatKm(shortKm * 1000) })
   if (planned) {
@@ -139,9 +154,11 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   }
   if (raceDay) numbers.push({ label: 'Longest run in the last 16 weeks', value: raceDay.longestText })
 
+  // Recordings we did not believe are in the list of runs all the same. Said here, so the two counts read as one.
+  const counted = countWords(recentCount, leftOut.filter((r) => r.startMs >= nowMs - WINDOW_MS).length)
   const sure = {
-    high: `This uses ${recentCount} runs from the last 30 days, so we are fairly sure of the starting point.`,
-    medium: `This uses ${recentCount} ${recentCount === 1 ? 'run' : 'runs'} from the last 30 days, so we are only moderately sure.`,
+    high: `This uses ${counted} from the last 30 days, so we are fairly sure of the starting point.`,
+    medium: `This uses ${counted} from the last 30 days, so we are only moderately sure.`,
     low: 'This uses the distance you told us, not a recorded run, so take it as a rough guide.',
   }[confidence]
 
@@ -156,7 +173,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     status: 'ok',
     headline: resting
       ? words.headline
-      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm }),
+      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond }),
     detail: restFirst(
       restText ?? (careful && care.level === 3 ? words.text : null),
       // Under "do not run", a sentence that says "a guide, your body may respond differently" reads as leave to run. It
@@ -167,6 +184,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     sure,
     numbers,
     caveat: [
+      !resting && beyond ? BEYOND : null,
       // The stop is over, and the runner should not have to wonder whether we still know of it.
       !resting && clearedLately({ checkIns, nowMs }) ? CLEARED : null,
       samePlaceText(profile, care) ??
@@ -175,6 +193,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
       resting ? null : GUIDE_CAVEAT,
     ].filter(Boolean).join(' ') || null,
     limitKm,
+    beyond,
     shortKm,
     longestKm: shownTens / 100,
     longestRunId: useDeclared ? null : runId(longestRun.run),
@@ -186,6 +205,9 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   }
 }
 
+// Past a marathon the same figure is a sum and no guide, so its row in the drawer says only what it is.
+const SUM_ROW = 'Longest run plus 10%'
+
 /** What every answer without a distance has in common. */
 const NO_ANSWER = {
   confidence: 'low',
@@ -193,6 +215,7 @@ const NO_ANSWER = {
   numbers: [],
   caveat: null,
   limitKm: null,
+  beyond: false,
   shortKm: null,
   longestKm: null,
   longestRunId: null,
@@ -311,7 +334,7 @@ export function shortRunM(recent, longestM) {
   return Math.min(longestM, median(recent.map((r) => r.distanceM)) ?? longestM) * SHORT_SHARE
 }
 
-function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm }) {
+function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond }) {
   // The pain comes first: a full limit in front of it reads as leave to run the whole of it.
   if (stage === 'short') {
     // The figure the plan uses for its short runs, not the limit: "well under 68.2 km" tells an ultra runner nothing.
@@ -326,13 +349,16 @@ function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, lo
       ? `${said}. ${planText(planned.km)} is inside the limit, but keep it easy.`
       : `${said}. ${planText(planned.km)} is too far today: keep it shorter and easy.`
   }
+  if (planned?.beyond) return `${planText(planned.km)} is past a marathon. ${CANNOT_JUDGE}`
   if (planned?.note) return `${planText(planned.km)} is far past today's guide of ${limitText} for a training run.`
   if (!planned) {
+    if (ranTodayM > 0 && beyond) return `You already ran ${formatKm(ranTodayM)} today. For one whole run the 10% guide gives ${limitText}.`
     if (ranTodayM > 0) return `You already ran ${formatKm(ranTodayM)} today. For one whole run the limit is ${limitText}.`
     if (gap && !gap.back) return `Your last run was ${gap.days} days ago. Keep the first one short, and stay well under ${limitText}.`
     if (gap) return `You are just back from a break. Keep it short, and stay well under ${limitText}.`
     if (longestM < 1000) return `Start gently today. The longest recent run we know of is ${longestText}.`
     if (justRan) return `The 10% guide gives ${limitText} for one run. It does not tell you how soon.`
+    if (beyond) return `Your longest run plus 10% is ${limitText}. This guide cannot say if that is safe.`
     return `Up to ${limitText} is a sensible limit today.`
   }
   const km = planText(planned.km)

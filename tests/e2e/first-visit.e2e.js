@@ -118,4 +118,6 @@ test('first visit: with a little pain the drawing shows the short run of the hea
   await expect(page.getByText('8.0 km is too far today: keep it short and easy.')).toBeVisible()
   await expect(lane).toHaveClass('lane over')
   await expect(lane.locator('figcaption')).toHaveText(`Short today ${short} km. Plan 8.0 km, past that.`)
+  // The box that says so has the same colour and sign as the drawing: it is not the calm green of "inside".
+  await expect(page.getByRole('main').locator('.plan-result .verdict')).toHaveClass('verdict over')
 })

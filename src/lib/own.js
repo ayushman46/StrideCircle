@@ -6,9 +6,6 @@ import { parseKm } from './format.js'
 export const OWN_LIMITS = { min: 0.5, max: 250 }
 
 const DATE_ROW = 'Date of that run'
-const LIMIT_ROW = 'Guide for today'
-const MARATHON_KM = 42.2
-const BEYOND = 'The study behind this guide was of ordinary training runs. It says nothing about distances past a marathon.'
 const WITH_DATE = /^Your longest run in the last 30 days was (\S+ km) on [^.]*\./
 const A_DATE = / on \d{1,2} [A-Z][a-z]{2,8}\b/g
 
@@ -31,16 +28,9 @@ export function ownAnswer({ typed, plannedKm = null, now = new Date() }) {
     nowIso: now.toISOString(),
     plannedKm,
   })
-  // Past a marathon the guide has nothing behind it: the study it comes from was of ordinary training runs. The sum
-  // is still shown, as a sum, and is not called sensible.
-  const beyond = answer.limitKm > MARATHON_KM
-  const sum = `${answer.numbers.find((row) => row.label === LIMIT_ROW)?.value ?? ''}`
+  // Past a marathon the engine itself gives the sum as a sum, in the same words as for a runner with an account.
   return {
     ...answer,
-    beyond,
-    headline: beyond ? `Your longest run plus 10% is ${sum}. This guide cannot say if that is safe.` : answer.headline,
-    planned: beyond && answer.planned ? { ...answer.planned, beyond: true } : answer.planned,
-    caveat: beyond ? `${BEYOND} ${answer.caveat ?? ''}`.trim() : answer.caveat,
     detail: answer.detail.replace(WITH_DATE, 'The longest run you told us about was $1.').replace(A_DATE, ''),
     numbers: answer.numbers.filter((row) => row.label !== DATE_ROW),
     longestAt: null,

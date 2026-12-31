@@ -20,6 +20,7 @@ import { useTitle } from '../lib/hooks.js'
 import { ownAnswer, ownProblem } from '../lib/own.js'
 import { readPlan } from '../lib/plan.js'
 import { useMe, useProviders, useStop } from '../lib/queries.js'
+import { flagLabel, isPlanOver } from '../lib/words.js'
 import { sampleFor } from '../sample/sampleRunner.js'
 import '../styles/pages/landing.css'
 
@@ -121,14 +122,15 @@ const Start = ({ account, on = 'page' }) => {
 const wasDeletedHere = () =>
   URL.canParse(document.referrer) && new URL(document.referrer).origin === window.location.origin
 
-const Landing = () => {
+// `plan` and `longest` are what stands in the two boxes at first. Only a test gives them: it has no browser to type in.
+const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
   useTitle(null)
   const [{ sample, safe, why, race }] = useState(buildExample)
   // Both boxes start with the made-up runner's numbers. A longest run the visitor types makes the answer theirs. It
   // lives in this page only: it is not stored, and no request carries it. Emptying the box brings the example back.
-  const [typed, setTyped] = useState(START_KM)
-  const [longest, setLongest] = useState(() => String(safe.longestKm))
-  const [isTheirs, setIsTheirs] = useState(false)
+  const [typed, setTyped] = useState(startPlan)
+  const [longest, setLongest] = useState(() => startLongest ?? String(safe.longestKm))
+  const [isTheirs, setIsTheirs] = useState(startLongest !== undefined)
   const [params] = useSearchParams()
   const [deleted] = useState(wasDeletedHere)
   const account = useMe()
@@ -176,12 +178,11 @@ const Landing = () => {
       <section className="hero">
         <span className="hero-sun" aria-hidden="true" />
         <div className="hero-copy">
+          {/* True with no plan in the box as well, or with a stop in place of the box: then it names no distance. */}
           <h1 className="display">
             Your plan says{' '}
-            <span className="keep">
-              <mark role="none">{plannedKm ?? START_KM} km</mark>.
-            </span>{' '}
-            Is that too far today?
+            <span className="keep">{plannedKm && !stop ? <mark role="none">{plannedKm} km</mark> : 'how far'}.</span> Is that too far
+            today?
           </h1>
           <p className="lead">A second opinion beside Runna, Garmin Coach or any other plan.</p>
         </div>
@@ -197,7 +198,8 @@ const Landing = () => {
                 longestKm={shown.longestKm}
                 limitKm={shown.limitKm}
                 plannedKm={plannedKm}
-                over={Boolean(checked) && checked.planned.level !== 'within'}
+                over={isPlanOver(checked?.planned)}
+                label={flagLabel(shown)}
               />
               <PlanVerdict answer={checked} invalid={invalid} />
               <p className="caution-note">{GUIDE}</p>
@@ -216,6 +218,8 @@ const Landing = () => {
         </div>
       </section>
 
+      {/* A runner who is stopped gets no answer under the notice either: no run explained, and no race time. */}
+      {!stop && (
       <div className="examples">
         <p className="example-note">
           {own ? 'Two more answers, for a made-up runner.' : 'Two more answers for the same made-up runner.'}
@@ -227,6 +231,7 @@ const Landing = () => {
           <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />
         </Answer>
       </div>
+      )}
 
       <div className="pairing">
         <section className="card">

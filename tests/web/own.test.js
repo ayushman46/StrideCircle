@@ -28,12 +28,26 @@ describe("a visitor's own limit on the front page", () => {
     assert.equal(far.headline, 'Your longest run plus 10% is 275.0 km. This guide cannot say if that is safe.')
     assert.match(far.caveat, /^The study behind this guide was of ordinary training runs\. It says nothing about distances past a marathon\. This is a guide, not a guarantee\./)
     assert.doesNotMatch(wordsOf(far), /sensible/)
+    // The drawer names the same figure for what it is. It was "Guide for today" under a headline that gives no guide.
+    assert.deepEqual(far.numbers.filter((row) => row.value === '275.0 km'), [{ label: 'Longest run plus 10%', value: '275.0 km' }])
+    assert.doesNotMatch(wordsOf(far), /Guide for today/)
+    assert.match(wordsOf(ownAnswer({ typed: '38', now })), /Guide for today 41\.8 km/)
     // A typed plan is not called inside the limit there, however it compares.
     for (const plannedKm of [100, 270, 400]) {
       const answer = ownAnswer({ typed: '250', plannedKm, now })
       assert.equal(planWords(answer).strong, 'This guide cannot judge a run this long.', String(plannedKm))
       assert.doesNotMatch(`${answer.headline} ${planWords(answer).strong} ${planWords(answer).rest}`, /sensible|Inside the limit|fits/)
     }
+    // A plan no longer than a marathon is an ordinary run: "cannot judge a run this long" is not true of it. It is
+    // compared with the longest run, and still not called inside a limit, because there is none.
+    for (const plannedKm of [5, 14, 42.2]) {
+      const answer = ownAnswer({ typed: '250', plannedKm, now })
+      const words = planWords(answer)
+      assert.match(words.strong, /^No longer than a marathon: \d+% shorter than your longest recent run\.$/, String(plannedKm))
+      assert.equal(words.rest, null)
+      assert.doesNotMatch(`${answer.headline} ${words.strong}`, /sensible|limit|cannot judge/i)
+    }
+    assert.equal(planWords(ownAnswer({ typed: '250', plannedKm: 42.3, now })).strong, 'This guide cannot judge a run this long.')
     // The line is the marathon itself: a limit of 42.2 km is still the ordinary answer, one step more is not.
     assert.equal(ownAnswer({ typed: '38.4', now }).headline, 'Up to 42.2 km is a sensible limit today.')
     assert.equal(ownAnswer({ typed: '38.5', now }).headline, 'Your longest run plus 10% is 42.3 km. This guide cannot say if that is safe.')

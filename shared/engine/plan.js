@@ -3,7 +3,7 @@ import { formatDay, formatKm, formatKmExact } from './format.js'
 import { BUILD_MS, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
 import { clearedLately, freeWords, patternFrom, whoToSee } from './pain.js'
 import { bestEffort } from './race.js'
-import { safeFrom, shortKmOf, shortRunM } from './safe.js'
+import { countWords, MARATHON_KM, safeFrom, shortKmOf, shortRunM } from './safe.js'
 import {
   credibleRuns, DAY_MS, floor1, latestOffset, list, localDay, longestBetween, median, num, paceOf, positive, runId, toMs,
 } from './util.js'
@@ -77,6 +77,8 @@ function lookAt({ runs, profile, checkIns, nowIso }) {
     gap: nowMs === null ? null : recentBreak(usable, nowMs),
     jump: nowMs === null ? null : (recentJumps({ usable, nowMs, days: 7 }).pop() ?? null),
     lastFourWeeks: usable.filter((r) => r.startMs >= nowMs - 28 * DAY_MS),
+    // Recordings of those weeks that we did not believe. The list of runs shows them, so a count says "3 of your 4".
+    leftOutWeeks: leftOut.filter((r) => r.startMs >= nowMs - 28 * DAY_MS).length,
   }
 }
 
@@ -98,7 +100,10 @@ export function weeklyAction({ runs, profile, checkIns, nowIso } = {}) {
 
 /** The plan is built on the same choice, so the two never say different things. */
 function chooseAction(state, profile) {
-  const { nowMs, usable, safe, pattern, care, stage, whom, gap, jump, lastFourWeeks } = state
+  const { nowMs, usable, safe, pattern, care, stage, whom, gap, jump, lastFourWeeks, leftOutWeeks } = state
+  const recorded = leftOutWeeks
+    ? `We counted ${countWords(lastFourWeeks.length, leftOutWeeks)} from the last 4 weeks`
+    : `You recorded ${countWords(lastFourWeeks.length, 0)} in the last 4 weeks`
   if (pattern.status === 'stop') return { kind: 'medical_stop', headline: pattern.headline, detail: pattern.detail }
   const said = care ? `You reported ${care.told} ${care.when}.` : null
   if (stage === 'rest') {
@@ -198,7 +203,7 @@ function chooseAction(state, profile) {
       kind: 'add_easy_run',
       runCount: Math.round(perWeek) + 1,
       headline: 'Add one short, easy run this week.',
-      detail: `You recorded ${lastFourWeeks.length} ${lastFourWeeks.length === 1 ? 'run' : 'runs'} in the last 4 weeks. Running a little more often is a gentler way to build than making one run much longer.`,
+      detail: `${recorded}. Running a little more often is a gentler way to build than making one run much longer.`,
     }
   }
 
@@ -232,10 +237,10 @@ function chooseAction(state, profile) {
     kind: 'keep_going',
     headline: 'Keep doing what you are doing.',
     detail: care
-      ? `You recorded ${lastFourWeeks.length} runs in the last 4 weeks. ${said} Leave hard efforts for later.`
+      ? `${recorded}. ${said} Leave hard efforts for later.`
       : clearedLately({ checkIns: state.checkIns, nowMs })
-        ? `You recorded ${lastFourWeeks.length} runs in the last 4 weeks. You told us a doctor has cleared you to run. Leave hard efforts for later, and go by what the doctor said.`
-        : `You recorded ${lastFourWeeks.length} runs in the last 4 weeks and nothing in your data asks for a change. Keep most runs easy.`,
+        ? `${recorded}. You told us a doctor has cleared you to run. Leave hard efforts for later, and go by what the doctor said.`
+        : `${recorded} and nothing in your data asks for a change. Keep most runs easy.`,
   }
 }
 
@@ -303,7 +308,8 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
     }
   }
 
-  const limitKm = safe.limitKm
+  // No run past a marathon: there the longest run plus 10% is a sum, and no guide.
+  const limitKm = Math.min(safe.limitKm, MARATHON_KM)
   const fit = (km) => Math.min(limitKm, Math.max(Math.min(1, limitKm), floor1(km)))
   const recentKm = median(lastFourWeeks.map((r) => r.distanceM / 1000)) ?? safe.longestKm * 0.6
   const action = chooseAction(state, profile)
@@ -357,6 +363,10 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   }
   return {
     days: week,
-    note: `No run here goes past today's guide of ${formatKm(limitKm * 1000)}. If you already follow a plan, keep to it and use this as a second opinion.`,
+    note: `${
+      safe.beyond
+        ? 'No run here is longer than a marathon. This guide cannot say if a longer run is safe.'
+        : `No run here goes past today's guide of ${formatKm(limitKm * 1000)}.`
+    } If you already follow a plan, keep to it and use this as a second opinion.`,
   }
 }
