@@ -40,7 +40,7 @@ const PLANS = {
   miles: { plan: 'Week 1: 3 mi, 5 mi, 8 mi\nWeek 2: 3 mi, 5 mi, 10 mi\nWeek 3: 3 mi, 13 miles\nWeek 4: 4 mi', longest: '8' },
   'an ultra runner': { plan: 'Week 1: Sat 35 km, Sun 20 km\nWeek 2: Sat 45 km, Sun 20 km\nWeek 3: Sat 50 km\nWeek 4: Sat 80 km\nWeek 5: Sun 10 km', longest: '32' },
   'an ultra with nothing past the guide': { plan: 'W1: Sat 40k, Sun 25k\nW2: Sat 45k\nW3: Sat 30k\nW4: Sat 100k race', longest: '38' },
-  'three runs past the guide': { plan: 'Week 1: 14 km\nWeek 2: 18 km\nWeek 3: 25 km\nWeek 4: 40 km\nWeek 5: 20 km', longest: '10' },
+  'three runs past the guide': { plan: 'Week 1: 14 km long\nWeek 2: 18 km long\nWeek 3: 25 km long\nWeek 4: 40 km long\nWeek 5: 20 km long', longest: '10' },
   'after a break': { plan: 'Week 1: Mon 3 km, Thu 4 km, Sun 6 km\nWeek 2: Mon 4 km, Sun 5 km', noRecent: true },
   'one run twice as long': { plan: 'Mon 5 km\nWed 25 km\nFri 5 km', longest: '10' },
 }
@@ -125,6 +125,17 @@ describe('the plan check page: one set of figures', () => {
     assert.equal(await headline({ plan: '01/02 5 km\n03/04 8 km', longest: '10' }), 'Which comes first in the dates, the day or the month?')
     assert.equal(await headline({ plan: 'Week 1: 5 km, 8 km' }), 'One more number: your longest run in the past 30 days.')
     assert.equal(await headline({ plan: 'hello, I like running', longest: '10' }), 'We could not find a distance in this text.')
+  })
+
+  it('one distance beside each week is asked about: the longest run, or all of the week', async () => {
+    const plan = 'Week 1: 40 km\nWeek 2: 44 km\nWeek 3: 60 km\nWeek 4: 30 km'
+    const html = await draw({ plan, longest: '12' })
+    assert.equal(read(html).headline, 'Is that the longest run of each week, or its total?')
+    assert.ok(text(html).includes('What is the distance beside each week?'))
+    assert.doesNotMatch(text(html), /in this plan jumps?/)
+    const total = buildCheck({ text: plan, longest: '12', beside: 'total' })
+    assert.deepEqual([total.waitsFor, total.result, total.skipped], ['totals', null, 4])
+    assert.equal(buildCheck({ text: plan, longest: '39', beside: 'longest' }).result.runs.length, 4)
   })
 
   it('a race is named on its own line and is not called a mistake', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DAY_NAMES, MAX_CHARS } from '../../shared/engine/plan-read.js'
 import { BEYOND } from '../../shared/engine/safe.js'
@@ -8,8 +8,9 @@ import StopNotice from '../components/StopNotice.jsx'
 import { useTitle } from '../lib/hooks.js'
 import {
   AFTER_BREAK, beyondLine, buildCheck, changeLine, copyText, EXAMPLE_LONGEST, EXAMPLE_PLAN, FIT_NOTE, fitWords, flagLine, fromKm,
-  GUIDE, NOT_CHECKED, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
+  GUIDE, NOT_CHECKED, planWithChanges, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
 } from '../lib/plancheck.js'
+import { FILE_TYPES, planFromFile } from '../lib/planfile.js'
 import { useMe, useStop, useToday } from '../lib/queries.js'
 import { glue } from '../lib/words.js'
 import '../styles/pages/plan-check.css'
@@ -19,6 +20,9 @@ const WAITING = {
   runs: ['We could not find a distance in this text.', 'Write each run with its distance, such as “Mon 5 km” or “Week 1: 5k, 8k, 12k”. You can also add a distance to a line below.'],
   unit: ['Are the distances in kilometres or miles?', 'The plan gives numbers with no unit, and we do not guess. Choose one above.'],
   dates: ['Which comes first in the dates, the day or the month?', 'Dates such as 03/04 can be read both ways. Choose one above.'],
+  beside: ['Is that the longest run of each week, or its total?', 'The plan gives one distance for each week and does not say which. The answer would be very different, so we do not guess. Choose one above.'],
+  totals: ['Weekly totals cannot be checked.', 'This check compares single runs. Add the longest run of each week, such as “Week 1: 30 km, long run 12 km”.'],
+  weeks: ['Which week is each run in?', 'We found many runs and nothing that says when they are. Write “Week 1” before the first ones, “Week 2” before the next, or put a day or a date before each run.'],
   longest: ['One more number: your longest run in the past 30 days.', 'Every run is compared with the longest run of the 30 days before it. For the first weeks of the plan, that is a run you have already done.'],
 }
 
@@ -42,6 +46,58 @@ const Lines = ({ title, lines, clay = false }) =>
       </ul>
     </section>
   )
+
+/** Copies a text, or shows it in a box where the browser has no clipboard. Give it the text as its key: a new text has not been copied. */
+const CopyButton = ({ label, text, done, rows = 8 }) => {
+  const [copied, setCopied] = useState(null)
+  const id = useId()
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied('done')
+    } catch {
+      setCopied('show')
+    }
+  }
+  return (
+    <>
+      <div className="entry-actions">
+        <button type="button" className="button tonal compact" onClick={copy}>
+          {label}
+        </button>
+        <p className="saved" role="status">
+          {copied === 'done' ? done : ''}
+        </p>
+      </div>
+      {copied === 'show' && (
+        <div className="field">
+          <label htmlFor={id}>We could not copy it for you. Select this text and copy it.</label>
+          <textarea id={id} className="input" rows={rows} readOnly value={text} />
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Opens a file from this device. A button of the page stands in for the browser's own, which cannot be styled. */
+const OpenFile = ({ onRead }) => {
+  const input = useRef(null)
+  const open = async (event) => {
+    const file = event.target.files?.[0]
+    // The same file can be chosen again after it was changed.
+    event.target.value = ''
+    if (!file) return
+    onRead(await planFromFile(file))
+  }
+  return (
+    <>
+      <button type="button" className="button tonal compact" onClick={() => input.current.click()}>
+        Open a file
+      </button>
+      <input ref={input} type="file" accept={FILE_TYPES} aria-label="Plan file" hidden onChange={open} />
+    </>
+  )
+}
 
 /** One line of the plan as we read it, with a way to put it right or leave it out. */
 const Row = ({ row, unit, edit, onEdit }) => {
@@ -158,19 +214,21 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const [noRecent, setNoRecent] = useState(startNoRecent)
   const [unit, setUnit] = useState(null)
   const [dateOrder, setDateOrder] = useState(null)
+  const [beside, setBeside] = useState(null)
   const [edits, setEdits] = useState({})
   const [isExample, setIsExample] = useState(false)
-  const [copied, setCopied] = useState(null)
+  // What became of an opened file: `{ note }` or `{ error }`. It is about that file only, so new text clears it.
+  const [file, setFile] = useState(null)
   const longestId = useId()
   const planId = useId()
 
   // The runner's own figure stands in the box until they type one. It is theirs already: nothing new is asked for.
-  const first = useMemo(() => buildCheck({ text, unit, dateOrder }), [text, unit, dateOrder])
+  const first = useMemo(() => buildCheck({ text, unit, dateOrder, beside }), [text, unit, dateOrder, beside])
   const ownTyped = own && typed === '' ? String(fromKm(own, first.unit)) : null
   const longest = ownTyped ?? typed
   const check = useMemo(
-    () => buildCheck({ text, unit, dateOrder, longest, noRecent, edits }),
-    [text, unit, dateOrder, longest, noRecent, edits],
+    () => buildCheck({ text, unit, dateOrder, beside, longest, noRecent, edits }),
+    [text, unit, dateOrder, beside, longest, noRecent, edits],
   )
 
   if (stop) {
@@ -185,10 +243,10 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
     )
   }
 
-  const newText = (value, example = false) => {
+  const newText = (value, example = false, note = null) => {
     setText(value)
     setEdits({})
-    setCopied(null)
+    setFile(note ? { note } : null)
     setIsExample(example)
   }
   const { result, waitsFor, rows } = check
@@ -196,15 +254,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const full = text.length >= MAX_CHARS
   const longestBad = !noRecent && longest.trim() !== '' && check.longest === null
   const summary = result ? copyText(check) : ''
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(summary)
-      setCopied('done')
-    } catch {
-      // No clipboard here: the text is shown in a box to copy by hand.
-      setCopied('show')
-    }
-  }
+  const changed = result ? planWithChanges(check) : ''
   const fit = result ? [...result.fit.changes.map((run) => changeLine(run, shownUnit))] : []
   const runCount = rows.filter((row) => row.dist !== null).length
 
@@ -224,7 +274,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
           <div className="field">
             <label htmlFor={planId}>Your plan</label>
             <p className="hint" id={`${planId}-hint`}>
-              One line for each week or each day, or a table copied from a spreadsheet.
+              One line for each week or each day, a table copied from a spreadsheet, or a CSV or calendar file.
             </p>
             <textarea
               id={planId}
@@ -248,6 +298,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             )}
           </div>
           <div className="entry-actions">
+            <OpenFile onRead={(read) => (read.error ? setFile(read) : newText(read.text, false, read.note))} />
             <button
               type="button"
               className="button tonal compact"
@@ -272,6 +323,16 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
               </button>
             )}
           </div>
+          {file?.error && (
+            <p className="field-error" role="alert">
+              {file.error}
+            </p>
+          )}
+          {file?.note && (
+            <p className="muted small" role="status">
+              {file.note}
+            </p>
+          )}
           {isExample && <p className="example-note">An invented plan and an invented runner. Paste your own plan over it.</p>}
 
           {(check.read.needsUnit || (unit && check.read.rows.some((row) => row.dist !== null))) && (
@@ -298,6 +359,20 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
               ]}
               value={dateOrder}
               onChange={setDateOrder}
+            />
+          )}
+
+          {(check.read.needsBeside || check.read.beside) && (
+            <Choices
+              legend="What is the distance beside each week?"
+              hint="The plan gives one for each week and does not say."
+              columns="segments"
+              options={[
+                { value: 'longest', label: 'Longest run' },
+                { value: 'total', label: 'Week’s total' },
+              ]}
+              value={beside}
+              onChange={setBeside}
             />
           )}
 
@@ -359,6 +434,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             </div>
             <div className="answer-body">
               <p>{glue(result ? check.basis : WAITING[waitsFor][1])}</p>
+              {check.weeksNote && <p>{glue(check.weeksNote)}</p>}
               {check.placed && <p className="muted small">This plan names no days for some weeks. We put the longest run of such a week last in the week.</p>}
             </div>
             {result && (
@@ -391,6 +467,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
               <p key={line}>{glue(line)}</p>
             ))}
             <p className="caution-note">{FIT_NOTE}</p>
+            <CopyButton key={changed} label="Copy the changed plan" text={changed} done="Copied. It is your own text, with only these distances changed." />
           </section>
         )}
 
@@ -411,20 +488,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
                 'Ask a physiotherapist or a doctor before you follow any plan.'
               )}
             </p>
-            <div className="entry-actions">
-              <button type="button" className="button tonal compact" onClick={copy}>
-                Copy this check
-              </button>
-              <p className="saved" role="status">
-                {copied === 'done' ? 'Copied. Paste it into a message to your coach.' : ''}
-              </p>
-            </div>
-            {copied === 'show' && (
-              <div className="field">
-                <label htmlFor={`${planId}-copy`}>We could not copy it for you. Select this text and copy it.</label>
-                <textarea id={`${planId}-copy`} className="input" rows={8} readOnly value={summary} />
-              </div>
-            )}
+            <CopyButton key={summary} label="Copy this check" text={summary} done="Copied. Paste it into a message to your coach." />
           </section>
         )}
 
@@ -445,10 +509,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
                   row={row}
                   unit={shownUnit}
                   edit={edits[row.id] ?? {}}
-                  onEdit={(id, edit) => {
-                    setEdits({ ...edits, [id]: edit })
-                    setCopied(null)
-                  }}
+                  onEdit={(id, edit) => setEdits({ ...edits, [id]: edit })}
                 />
               ))}
             </ol>

@@ -270,13 +270,21 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 
 A plan written somewhere else is pasted in and checked before it is run. Two pure files, kept apart, and one file of words:
 
-- `shared/engine/plan-read.js`, `readPlan(text, { unit, dateOrder })` -> `{ rows, unit, needsUnit, needsDateOrder, cut, rests }`. It only
+- `shared/engine/plan-read.js`, `readPlan(text, { unit, dateOrder, beside })` -> `{ text, rows, lines, unit, needsUnit, needsDateOrder,
+  needsWeeks, needsBeside, beside, countdown, restarts, cut, rests }`. It only
   reads. A row with `dist` is a run (`week`, `pos` 0 to 6 or null, `when` for a dated plan, `unit`, `race`, `notes`); a row with
   `dist: null` was not checked and `why` says why (a time, repeats with no total, several parts, not a run, no distance). Nothing is
   guessed: a bare number has `unit: null` and `needsUnit` until the runner answers, and `12/03` is placed by the order of the lines
-  or asked about. The input is cut to 20,000 characters, 400 lines and 400 characters a line; spaces are folded first and no regular
-  expression has a repeat inside a repeat. `tests/engine/plan-read.test.js` holds 40 invented plans with their exact reading, and text
-  built to be slow.
+  or asked about. The input is cut to 20,000 characters, 400 lines and 1,500 runs, always at the end of a whole line; spaces are folded first and no regular
+  expression has a repeat inside a repeat. `tests/engine/plan-read.test.js` holds over 100 invented plans with their exact reading, text built
+  to be slow, and random plans that are written in 13 shapes and must read the same in all of them.
+  Tables come with tabs, bars, commas or semicolons, and with days, weeks or dates across the top, or one run on each line with a
+  column for each thing. A comma makes a table only when the header is one and the next line has as many cells. A distance beside a
+  week with its runs under it is that week's total, and a distance above the first week or day is a heading: neither is a run, and
+  both are listed as not checked. Weeks may count down or start again at 1; many runs with no week, day or date are asked about
+  (`needsWeeks`). One distance beside each week, with no word
+  that says what it is, may be the long run or the whole week: the page asks (`needsBeside`). `at` of a row is where its distance stands
+  in the text as it was pasted, so a changed distance leaves every other character alone.
 - `shared/engine/plan-check.js`, `checkPlan({ runs, longest, unit })`. The site's one rule, with safe.js's own sums (`limitFrom`,
   `planLevel`, `MARATHON_KM`): each run against the longest single run of the 30 days before it, plus 10%. The typed longest run
   counts as done the day before the plan's first week; runs of the plan count as done as written. Distances stay in the runner's
@@ -286,7 +294,11 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   the guide after it); no run is made longer, none is added, a race keeps its distance. A week with no days gets its longest run
   last. `tests/engine/plan-check.test.js` compares every day of 300 invented plans with `safeDistance` for the same history.
 - `src/lib/plancheck.js` makes every sentence from that one result: headline, lists, the words of each bar and the copied text
+  `planWithChanges(check)` is the runner's own text with only the distances of `fit` put
+  in at their `at`: pasted back in, it must have no flags (tested in every shape)
   (`tests/web/plan-check.test.js` reads the drawn page and fails when two of them differ, or when a word such as "safe" appears).
+- `src/lib/planfile.js` turns a chosen file into that text, in the browser: CSV and text as they are, a calendar (.ics) as one dated
+  line for each event that names a distance or running. PDF, Excel and Word files are refused with what to do instead.
 - `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is stored, sent or put in the address
   (`tests/e2e/plan-check.e2e.js` watches the network and every store). The only request is for a signed-in runner: the answer Today
   already asks for, to put their own longest run in the box. A runner who is stopped gets the notice and no distances. Weekly totals
