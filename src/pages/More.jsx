@@ -17,6 +17,7 @@ const GROUPS = [
     [
       ['/check-in', 'Check in', 'Tell us how your body feels', IconCheckIn],
       ['/plan', 'Simple 7-day plan', 'For weeks with no other plan', IconPlan],
+      ['/plan-check', 'Plan check', 'Check a plan from any app before you run it', IconPlan],
       ['/settings', 'Settings', 'Watches, your answers, your data', IconSettings],
     ],
   ],

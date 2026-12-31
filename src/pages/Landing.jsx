@@ -227,6 +227,9 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
           )}
           <Start account={account} />
           {wantsInvite(me) && <p className="muted small">For now, a new account needs an invite code.</p>}
+          <p className="plan-check-way">
+            <Link to="/plan-check">Check a whole plan</Link>: paste it, and see the first run that jumps too far.
+          </p>
         </div>
       </section>
 

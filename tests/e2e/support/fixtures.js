@@ -13,7 +13,12 @@ export { expect }
 const OWN_REMARKS = {
   // A slow machine draws the first text a few seconds after the page. Chromium's own warning about this still counts.
   // And of the test tool itself, which measures the page while its scripts are held back.
-  firefox: [/preloaded with link preload was not used within a few seconds/, /Layout was forced before the page was fully loaded.*debugger eval code/],
+  firefox: [
+    /preloaded with link preload was not used within a few seconds/,
+    /Layout was forced before the page was fully loaded.*debugger eval code/,
+    // Every site here is on 127.0.0.1, so signing in at the pretend brand looks like being passed on through it.
+    /“127\.0\.0\.1” has been classified as a bounce tracker/,
+  ],
   // Said of any page that is kept apart from other windows but does not ask for shared memory.
   // And, as in Firefox, of a page fetched ahead of its use on a slow machine.
   webkit: [/^warning: This document is not cross-origin isolated/, /was preloaded using link preload but not used within a few seconds/],

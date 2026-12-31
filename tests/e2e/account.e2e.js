@@ -51,6 +51,7 @@ test('unlinking and deleting runs: they are gone, and the same watch still opens
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Log out' }).click()
   await page.waitForURL(/\/$/)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Is that too far today?')
   await link(page, 'COROS', /\/today$/)
   expect(await userId(page)).toBe(id)
 

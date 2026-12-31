@@ -1,0 +1,462 @@
+import { useEffect, useId, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { DAY_NAMES, MAX_CHARS } from '../../shared/engine/plan-read.js'
+import { BEYOND } from '../../shared/engine/safe.js'
+import Choices from '../components/Choices.jsx'
+import PlanBars from '../components/PlanBars.jsx'
+import StopNotice from '../components/StopNotice.jsx'
+import { useTitle } from '../lib/hooks.js'
+import {
+  AFTER_BREAK, beyondLine, buildCheck, changeLine, copyText, EXAMPLE_LONGEST, EXAMPLE_PLAN, FIT_NOTE, fitWords, flagLine, fromKm,
+  GUIDE, NOT_CHECKED, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
+} from '../lib/plancheck.js'
+import { useMe, useStop, useToday } from '../lib/queries.js'
+import { glue } from '../lib/words.js'
+import '../styles/pages/plan-check.css'
+
+const QUESTION = 'Does any run jump too far?'
+const WAITING = {
+  runs: ['We could not find a distance in this text.', 'Write each run with its distance, such as “Mon 5 km” or “Week 1: 5k, 8k, 12k”. You can also add a distance to a line below.'],
+  unit: ['Are the distances in kilometres or miles?', 'The plan gives numbers with no unit, and we do not guess. Choose one above.'],
+  dates: ['Which comes first in the dates, the day or the month?', 'Dates such as 03/04 can be read both ways. Choose one above.'],
+  longest: ['One more number: your longest run in the past 30 days.', 'Every run is compared with the longest run of the 30 days before it. For the first weeks of the plan, that is a run you have already done.'],
+}
+
+/** A signed-in runner's own longest run of the past 30 days, from the answer Today already asks for. Draws nothing. */
+const OwnLongest = ({ onFound }) => {
+  const km = useToday().data?.safe?.longestKm
+  useEffect(() => {
+    if (km > 0) onFound(km)
+  }, [km, onFound])
+  return null
+}
+
+const Lines = ({ title, lines, clay = false }) =>
+  lines.length > 0 && (
+    <section className={clay ? 'found clay' : 'found'}>
+      <h3 className="title">{title}</h3>
+      <ul className="plain-list">
+        {lines.map((line) => (
+          <li key={line}>{glue(line)}</li>
+        ))}
+      </ul>
+    </section>
+  )
+
+/** One line of the plan as we read it, with a way to put it right or leave it out. */
+const Row = ({ row, unit, edit, onEdit }) => {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const isRun = row.dist !== null
+  const state = row.off ? 'Left out' : row.checked?.state === 'past' ? (row.checked.kind === 'run' ? 'Past the guide' : 'A jump') : null
+  const change = (patch) => onEdit(row.id, { ...edit, ...patch })
+  return (
+    <li className={row.off ? 'read-row off' : isRun ? 'read-row' : 'read-row unread'}>
+      <div className="read-main">
+        <p className="read-as">
+          {isRun ? (
+            <>
+              <b>
+                {row.label}: <span className="keep">{showDist(row.dist, unit)}</span>
+              </b>
+              {row.race && <span className="chip">Race</span>}
+            </>
+          ) : (
+            <b>Not checked. {row.badEdit ? 'We could not read that distance.' : row.why}</b>
+          )}
+          {state && <span className={state === 'Left out' ? 'chip' : 'chip clay'}>{state}</span>}
+          {row.edited && !row.off && <span className="chip">Changed by you</span>}
+        </p>
+        <p className="read-from muted small">
+          <span className="visually-hidden">From the line: </span>
+          {row.text}
+        </p>
+        {isRun && !row.off && (row.notes ?? []).map((note) => (
+          <p className="muted small" key={note}>
+            {note}
+          </p>
+        ))}
+      </div>
+      <button type="button" className="link-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        {open ? 'Close' : isRun ? 'Change' : 'Add a distance'}
+        <span className="visually-hidden">{isRun ? `${row.label}, ${showDist(row.dist, unit)}` : row.text}</span>
+      </button>
+      {open && (
+        <div className="read-edit" id={id}>
+          <div className="field">
+            <label htmlFor={`${id}-week`}>Week</label>
+            <input
+              id={`${id}-week`}
+              className="input"
+              type="text"
+              inputMode="numeric"
+              maxLength={2}
+              value={edit.weekTyped ?? String(row.week)}
+              onChange={(event) => {
+                const week = Number(event.target.value)
+                change({ weekTyped: event.target.value, week: Number.isInteger(week) && week >= 1 && week <= 99 ? week : undefined })
+              }}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-day`}>Day</label>
+            <select
+              id={`${id}-day`}
+              className="input"
+              value={row.when ? 'dated' : row.pos === null ? 'none' : String(row.pos)}
+              onChange={(event) => change({ pos: event.target.value === 'none' ? null : Number(event.target.value) })}
+            >
+              {row.when && <option value="dated">{row.when}</option>}
+              <option value="none">No day</option>
+              {DAY_NAMES.map((name, pos) => (
+                <option value={pos} key={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-dist`}>Distance</label>
+            <div className="field-box">
+              <input
+                id={`${id}-dist`}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                maxLength={10}
+                value={edit.dist ?? (isRun ? String(row.dist) : '')}
+                aria-invalid={row.badEdit ? true : undefined}
+                onChange={(event) => change({ dist: event.target.value })}
+              />
+              <span className="unit" aria-hidden="true">
+                {unit}
+              </span>
+            </div>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={row.race} onChange={(event) => change({ race: event.target.checked })} />
+            <span>This is a race</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={row.off} onChange={(event) => change({ off: event.target.checked })} />
+            <span>Leave this line out</span>
+          </label>
+        </div>
+      )}
+    </li>
+  )
+}
+
+// `plan` and `longest` are what stands in the boxes at first. Only a test gives them: it has no browser to type in.
+const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRecent = false }) => {
+  useTitle('Plan check')
+  const stop = useStop()
+  const me = useMe().data
+  const [text, setText] = useState(plan)
+  const [typed, setTyped] = useState(startLongest)
+  const [own, setOwn] = useState(null)
+  const [noRecent, setNoRecent] = useState(startNoRecent)
+  const [unit, setUnit] = useState(null)
+  const [dateOrder, setDateOrder] = useState(null)
+  const [edits, setEdits] = useState({})
+  const [isExample, setIsExample] = useState(false)
+  const [copied, setCopied] = useState(null)
+  const longestId = useId()
+  const planId = useId()
+
+  // The runner's own figure stands in the box until they type one. It is theirs already: nothing new is asked for.
+  const first = useMemo(() => buildCheck({ text, unit, dateOrder }), [text, unit, dateOrder])
+  const ownTyped = own && typed === '' ? String(fromKm(own, first.unit)) : null
+  const longest = ownTyped ?? typed
+  const check = useMemo(
+    () => buildCheck({ text, unit, dateOrder, longest, noRecent, edits }),
+    [text, unit, dateOrder, longest, noRecent, edits],
+  )
+
+  if (stop) {
+    return (
+      <div className="page plan-check-page">
+        <div className="page-intro">
+          <h1>Check a plan before you run it</h1>
+        </div>
+        {/* A runner who is stopped gets no distance here either. */}
+        <StopNotice stop={stop} />
+      </div>
+    )
+  }
+
+  const newText = (value, example = false) => {
+    setText(value)
+    setEdits({})
+    setCopied(null)
+    setIsExample(example)
+  }
+  const { result, waitsFor, rows } = check
+  const shownUnit = check.unit
+  const full = text.length >= MAX_CHARS
+  const longestBad = !noRecent && longest.trim() !== '' && check.longest === null
+  const summary = result ? copyText(check) : ''
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(summary)
+      setCopied('done')
+    } catch {
+      // No clipboard here: the text is shown in a box to copy by hand.
+      setCopied('show')
+    }
+  }
+  const fit = result ? [...result.fit.changes.map((run) => changeLine(run, shownUnit))] : []
+  const runCount = rows.filter((row) => row.dist !== null).length
+
+  return (
+    <div className="page wide plan-check-page">
+      {me?.user && <OwnLongest onFound={setOwn} />}
+      <div className="page-intro span">
+        <h1>Check a plan before you run it</h1>
+        <p className="lead">
+          Paste a plan from any app, book or coach. You see the first run that jumps too far, and the smallest change
+          that would fit.
+        </p>
+      </div>
+
+      <div className="column plan-entry">
+        <section className="card">
+          <div className="field">
+            <label htmlFor={planId}>Your plan</label>
+            <p className="hint" id={`${planId}-hint`}>
+              One line for each week or each day, or a table copied from a spreadsheet.
+            </p>
+            <textarea
+              id={planId}
+              className="input"
+              rows={8}
+              maxLength={MAX_CHARS}
+              spellCheck={false}
+              autoComplete="off"
+              aria-describedby={`${planId}-hint ${planId}-private`}
+              placeholder={'Week 1: 5 km, 8 km, 12 km\nWeek 2: 5 km, 8 km, 13 km'}
+              value={text}
+              onChange={(event) => newText(event.target.value)}
+            />
+            <p className="muted small" id={`${planId}-private`}>
+              Nothing you type here is saved or sent. It is worked out in your browser.
+            </p>
+            {(full || check.read.cut) && (
+              <p className="field-error" role="alert">
+                That is the most this box can read: {MAX_CHARS.toLocaleString('en-GB')} letters and 400 lines. The rest was left out.
+              </p>
+            )}
+          </div>
+          <div className="entry-actions">
+            <button
+              type="button"
+              className="button tonal compact"
+              onClick={() => {
+                newText(EXAMPLE_PLAN, true)
+                setTyped(EXAMPLE_LONGEST)
+                setNoRecent(false)
+              }}
+            >
+              Try an example plan
+            </button>
+            {text !== '' && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  newText('')
+                  if (isExample) setTyped('')
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {isExample && <p className="example-note">An invented plan and an invented runner. Paste your own plan over it.</p>}
+
+          {(check.read.needsUnit || (unit && check.read.rows.some((row) => row.dist !== null))) && (
+            <Choices
+              legend="Are the distances in kilometres or miles?"
+              hint="The plan gives numbers with no unit."
+              columns="segments"
+              options={[
+                { value: 'km', label: 'Kilometres' },
+                { value: 'mi', label: 'Miles' },
+              ]}
+              value={unit}
+              onChange={setUnit}
+            />
+          )}
+          {(check.read.needsDateOrder || (dateOrder && check.read.dateOrder === dateOrder)) && (
+            <Choices
+              legend="In the dates, which comes first?"
+              hint="Dates such as 03/04 can be read both ways."
+              columns="segments"
+              options={[
+                { value: 'dmy', label: 'The day' },
+                { value: 'mdy', label: 'The month' },
+              ]}
+              value={dateOrder}
+              onChange={setDateOrder}
+            />
+          )}
+
+          <div className="field">
+            <label htmlFor={longestId}>Your longest run in the past 30 days</label>
+            <p className="hint" id={`${longestId}-hint`}>
+              {ownTyped ? 'From your own runs. Change it if it is wrong.' : `One run, in ${UNIT_NAMES[shownUnit]}. Not a week’s total.`}
+            </p>
+            <div className="field-box">
+              <input
+                id={longestId}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                maxLength={10}
+                disabled={noRecent}
+                value={noRecent ? '' : longest}
+                onChange={(event) => {
+                  setTyped(event.target.value)
+                  if (event.target.value === '') setOwn(null)
+                }}
+                aria-invalid={longestBad ? true : undefined}
+                aria-describedby={`${longestId}-hint${longestBad ? ` ${longestId}-error` : ''}`}
+              />
+              <span className="unit" aria-hidden="true">
+                {shownUnit}
+              </span>
+            </div>
+            {longestBad && (
+              <p className="field-error" id={`${longestId}-error`} role="alert">
+                Enter a distance from 0.5 to 250 {UNIT_NAMES[shownUnit]}, such as 8 or 8.5.
+              </p>
+            )}
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={noRecent} onChange={(event) => setNoRecent(event.target.checked)} />
+            <span>I have not run in the past 30 days</span>
+          </label>
+        </section>
+      </div>
+
+      <div className="column plan-result">
+        {waitsFor === 'text' ? (
+          <section className="card">
+            <p className="eyebrow">What you get</p>
+            <ul className="plain-list">
+              <li>Each run is compared with your longest run of the 30 days before it, plus 10%.</li>
+              <li>You see every run that goes past that, and what would fit.</li>
+              <li>You see how we read each line, and can put any line right.</li>
+            </ul>
+          </section>
+        ) : (
+          <section className="card answer">
+            <div className="answer-head">
+              <p className="eyebrow">{QUESTION}</p>
+              <h2 className="voice second" aria-live="polite">
+                {glue(result ? check.headline : WAITING[waitsFor][0])}
+              </h2>
+            </div>
+            <div className="answer-body">
+              <p>{glue(result ? check.basis : WAITING[waitsFor][1])}</p>
+              {check.placed && <p className="muted small">This plan names no days for some weeks. We put the longest run of such a week last in the week.</p>}
+            </div>
+            {result && (
+              <>
+                <PlanBars weeks={result.weeks} unit={shownUnit} />
+                <Lines title="Past the guide" clay lines={result.flags.map((run) => flagLine(run, shownUnit))} />
+                <Lines
+                  title={result.races.some((run) => run.kind === 'race') ? 'The race' : 'The last run'}
+                  lines={result.races.map((run) => raceLine(run, shownUnit))}
+                />
+                <Lines title="Past a marathon" lines={result.beyond.map((run) => beyondLine(run, shownUnit))} />
+                {result.beyond.length > 0 && <p className="caution-note">{BEYOND}</p>}
+                <Lines title="Nothing to compare with" lines={result.unguided.map((run) => unguidedLine(run, shownUnit))} />
+                {result.unguided.length > 0 && <p className="caution-note">{AFTER_BREAK}</p>}
+              </>
+            )}
+          </section>
+        )}
+
+        {result && fit.length > 0 && (
+          <section className="card">
+            <p className="eyebrow">What would fit</p>
+            <h2 className="title">The same plan, with {fit.length === 1 ? '1 run' : `${fit.length} runs`} brought down to the guide</h2>
+            <ul className="plain-list">
+              {fit.map((line) => (
+                <li key={line}>{glue(line)}</li>
+              ))}
+            </ul>
+            {fitWords(result).map((line) => (
+              <p key={line}>{glue(line)}</p>
+            ))}
+            <p className="caution-note">{FIT_NOTE}</p>
+          </section>
+        )}
+
+        {result && (
+          <section className="card">
+            <h2 className="title">What this check is, and is not</h2>
+            <p>{GUIDE}</p>
+            <p>{NOT_CHECKED}</p>
+            <p>{WEEKLY}</p>
+            <p>
+              If something hurts, do not go by this page.{' '}
+              {/* The check-in needs an account. Without one, the sentence must not end at a closed door. */}
+              {me?.user ? (
+                <>
+                  <Link to="/check-in">Check in</Link> and tell us how your body feels.
+                </>
+              ) : (
+                'Ask a physiotherapist or a doctor before you follow any plan.'
+              )}
+            </p>
+            <div className="entry-actions">
+              <button type="button" className="button tonal compact" onClick={copy}>
+                Copy this check
+              </button>
+              <p className="saved" role="status">
+                {copied === 'done' ? 'Copied. Paste it into a message to your coach.' : ''}
+              </p>
+            </div>
+            {copied === 'show' && (
+              <div className="field">
+                <label htmlFor={`${planId}-copy`}>We could not copy it for you. Select this text and copy it.</label>
+                <textarea id={`${planId}-copy`} className="input" rows={8} readOnly value={summary} />
+              </div>
+            )}
+          </section>
+        )}
+
+        {rows.length > 0 && (
+          <section className="card">
+            <p className="eyebrow">How we read your plan</p>
+            <h2 className="title">
+              {runCount} {runCount === 1 ? 'run' : 'runs'} read
+              {check.skipped > 0 && `, ${check.skipped} ${check.skipped === 1 ? 'line' : 'lines'} not checked`}
+            </h2>
+            <p className="muted small">
+              Lines with a time, repeats or no distance are not checked, and never guessed. Rest days are left out of this list.
+            </p>
+            <ol className="read-rows">
+              {rows.map((row) => (
+                <Row
+                  key={row.id}
+                  row={row}
+                  unit={shownUnit}
+                  edit={edits[row.id] ?? {}}
+                  onEdit={(id, edit) => {
+                    setEdits({ ...edits, [id]: edit })
+                    setCopied(null)
+                  }}
+                />
+              ))}
+            </ol>
+          </section>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default PlanCheck

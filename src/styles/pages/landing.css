@@ -259,3 +259,17 @@
     outline-offset: -1px;
   }
 }
+
+/* The way to the plan check: one quiet sentence under the buttons, so it does not compete with the first question. */
+.landing-page .plan-check-way {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.landing-page .plan-check-way a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: var(--weight-strong);
+}
