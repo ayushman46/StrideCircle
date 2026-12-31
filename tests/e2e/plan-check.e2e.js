@@ -109,14 +109,50 @@ test('plan check: the example plan is labelled as invented, and the check can be
   await expect(page.getByText('An invented plan and an invented runner.')).toHaveCount(0)
 })
 
+test('plan check: one distance beside each week is asked about, never guessed', async ({ page }) => {
+  await open(page)
+  await box(page).fill('Week 1: 16 km\nWeek 2: 17 km\nWeek 3: 24 km\nWeek 4: 12 km')
+  await longest(page).fill('15')
+  await expect(answer(page)).toHaveText('Is that the longest run of each week, or its total?')
+  await page.getByLabel('Longest run', { exact: true }).check()
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 3.')
+  await page.getByLabel('Week’s total').check()
+  await expect(answer(page)).toHaveText('Weekly totals cannot be checked.')
+  await expect(page.locator('.week-bar')).toHaveCount(0)
+})
+
+test('plan check: open a file, and take the changed plan away', async ({ page, context, browserName }) => {
+  await open(page)
+  const file = (name, mimeType, text) => page.locator('input[type=file]').setInputFiles({ name, mimeType, buffer: Buffer.from(text) })
+  await longest(page).fill('11')
+  await file('plan.pdf', 'application/pdf', '%PDF-1.7')
+  const refused = page.getByText('This is a PDF. Open it, select the plan, copy it and paste it here.')
+  await expect(refused).toBeVisible()
+  await file('plan.csv', 'text/csv', 'Week,Tue,Sun\n1,5 km,12 km\n2,5 km,18 km\n3,5 km,12 km\n')
+  await expect(refused).toHaveCount(0)
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.getByRole('button', { name: 'Copy the changed plan' }).click()
+    await expect(page.getByText('Copied. It is your own text, with only these distances changed.')).toBeVisible()
+    const changed = await page.evaluate(() => navigator.clipboard.readText())
+    expect(changed).toBe('Week,Tue,Sun\n1,5 km,12 km\n2,5 km,13.2 km\n3,5 km,12 km\n')
+    await box(page).fill(changed)
+    await expect(answer(page)).toHaveText('No run in this plan jumps past the guide.')
+  }
+  await file('plan.ics', 'text/calendar', 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270104\nSUMMARY:Easy 5 km\nEND:VEVENT\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270105\nSUMMARY:Dentist\nEND:VEVENT\nEND:VCALENDAR')
+  await expect(page.getByText('1 event read from the calendar file. 1 was left out')).toBeVisible()
+  await expect(page.locator('.read-row')).toHaveCount(1)
+})
+
 test('plan check: with the keyboard only', async ({ page }) => {
   await open(page)
   await box(page).focus()
   await page.keyboard.type('Mon 5 km')
   await page.keyboard.press('Enter')
   await page.keyboard.type('Sun 9 km')
-  // On from the plan: the example button, Clear, then the longest run.
-  for (const name of ['Try an example plan', 'Clear']) {
+  // On from the plan: a file, the example button, Clear, then the longest run.
+  for (const name of ['Open a file', 'Try an example plan', 'Clear']) {
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name })).toBeFocused()
   }
