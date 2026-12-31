@@ -5,8 +5,9 @@ import CheckInForm from '../components/CheckInForm.jsx'
 import Choices from '../components/Choices.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
+import { Arrow, ArrowBack, GlyphHeart, GlyphRun, GlyphSun } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
-import Numbers from '../components/Numbers.jsx'
+import { HeatScene, RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
 import SplitsChart from '../components/SplitsChart.jsx'
 import StopLane from '../components/StopLane.jsx'
@@ -41,23 +42,123 @@ const AI_OFF = {
   check_failed: 'The AI wording did not match our numbers, so we dropped it.',
 }
 
+// Small pictures for the reasons, drawn like the ones in components/icons.jsx. They sit in a `.glyph` tile and
+// take its colour. Decoration only: the words beside them name the reason.
+const picture = { 'aria-hidden': true, focusable: 'false', viewBox: '0 0 24 24' }
+
+const GlyphMoon = () => (
+  <svg {...picture}>
+    <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z" fill="currentColor" />
+  </svg>
+)
+
+const GlyphHills = () => (
+  <svg {...picture}>
+    <path
+      d="M3 18.5 9 8l3.5 5.5 2.5-3.5 6 8.5z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
+
+// The tile and the picture for each kind of reason. Any other kind gets the route.
+const GLYPHS = {
+  heat: ['glyph sun', GlyphSun],
+  sleep: ['glyph night', GlyphMoon],
+  hills: ['glyph', GlyphHills],
+  easier_effort: ['glyph', GlyphHeart],
+  harder_effort: ['glyph', GlyphHeart],
+}
+
+// '5 h 18 min' -> 19080. Only the durations the engine writes; anything else is null and is not drawn.
+function secondsIn(value) {
+  const found = /^(?:(\d+) h)?\s?(?:(\d+) min)?\s?(?:(\d+) s)?$/.exec(String(value).trim())
+  if (!found) return null
+  const [, h = 0, m = 0, s = 0] = found
+  return Number(h) * 3600 + Number(m) * 60 + Number(s) || null
+}
+
+/** Two lengths of time as two bars: this run's first, the usual one second. The figures stay beside them as text. */
+const Bars = ({ rows }) => {
+  const most = Math.max(...rows.map((row) => row.sec))
+  return (
+    <dl className="bars">
+      {rows.map(({ label, value, sec }, index) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>
+            <svg height="12" aria-hidden="true" focusable="false">
+              <rect
+                className={index ? 'bar usual' : 'bar'}
+                x="0"
+                y="0"
+                width={`${((sec / most) * 100).toFixed(2)}%`}
+                height="12"
+                rx="6"
+              />
+            </svg>
+            <span>{value}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** The figures behind one reason. A short night is drawn; everything else is label over value. */
+const ReasonFigures = ({ reason }) => {
+  const numbers = Array.isArray(reason.numbers) ? reason.numbers : []
+  if (!numbers.length) return null
+  const timed = numbers.map((number) => ({ ...number, sec: secondsIn(number.value) }))
+  if (reason.kind === 'sleep' && timed.length === 2 && timed.every((row) => row.sec)) return <Bars rows={timed} />
+  return (
+    <dl className="stats">
+      {numbers.map(({ label, value }, index) => (
+        <div key={`${label}-${index}`}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 // The best reason is already told in full above, so here it only gets its label and its numbers.
 // Stops have their own part further down, with the same words and numbers.
 const Reasons = ({ reasons, told }) => (
-  <section className="section">
-    <h2>{reasons.length === 1 ? 'The reason we found' : 'The reasons we found'}</h2>
+  <section className="card">
+    <h2 className="title">{reasons.length === 1 ? 'The reason we found' : 'The reasons we found'}</h2>
     <ul className="reasons">
-      {reasons.map((reason) => (
-        <li key={reason.kind}>
-          <p>
-            <span className="strength">
-              {reason.strength === 'likely' ? 'Likely' : 'Possible'}: {KINDS[reason.kind] ?? reason.kind}.
-            </span>{' '}
-            {!told?.includes(reason.text) && glue(reason.text)}
-          </p>
-          <Numbers numbers={Array.isArray(reason.numbers) ? reason.numbers : null} />
-        </li>
-      ))}
+      {reasons.map((reason) => {
+        const [tile, Glyph] = GLYPHS[reason.kind] ?? ['glyph', GlyphRun]
+        const likely = reason.strength === 'likely'
+        return (
+          <li key={reason.kind}>
+            <div className="reason-head">
+              <span className={tile}>
+                <Glyph />
+              </span>
+              {/* Read as one sentence, "Likely: heat.", and shown as a chip and a name. */}
+              <h3 className="reason-label">
+                <span className={likely ? 'chip accent' : 'chip'}>
+                  {likely ? 'Likely' : 'Possible'}
+                  <span className="visually-hidden">: </span>
+                </span>
+                <span className="reason-name">
+                  {KINDS[reason.kind] ?? reason.kind}
+                  <span className="visually-hidden">.</span>
+                </span>
+              </h3>
+            </div>
+            {!told?.includes(reason.text) && <p className="small">{glue(reason.text)}</p>}
+            <ReasonFigures reason={reason} />
+          </li>
+        )
+      })}
     </ul>
   </section>
 )
@@ -66,32 +167,59 @@ const AiWording = ({ id }) => {
   const wording = useWording(id)
   const result = wording.data
   return (
-    <section className="section quiet">
+    <section className="ai-wording">
       {!result && (
-        <button type="button" className="button plain" onClick={() => wording.mutate()} disabled={wording.isPending}>
+        <button type="button" className="link-button" onClick={() => wording.mutate()} disabled={wording.isPending}>
           {wording.isPending ? 'Rewording' : 'Reword this with AI'}
         </button>
       )}
-      <div aria-live="polite" className="stack">
+      <div aria-live="polite" className="ai-said">
         {wording.isError && <p className="field-error">{wording.error.message}</p>}
         {result && (
-          <>
-            <p className="question">
+          <div className="card">
+            <p className="eyebrow">
               {result.source === 'ai'
                 ? 'Reworded by AI. Our code worked out the numbers.'
                 : `${AI_OFF[result.reason] ?? 'AI was not used this time.'} This is our own wording.`}
             </p>
             <p>{result.text}</p>
-          </>
+          </div>
         )}
       </div>
     </section>
   )
 }
 
+const facts = (run) =>
+  [
+    formatKm(run.distanceM),
+    run.elevationGainM != null && `${Math.round(run.elevationGainM)} m of climbing`,
+    run.avgHr && `average heart rate ${Math.round(run.avgHr)}`,
+    run.weather?.tempC != null && `${Math.round(run.weather.tempC)} °C air temperature`,
+    // The explanation speaks of how warm it felt, which counts the humidity too. Side by side, the two figures
+    // cannot be taken for one that disagrees with itself. As in the engine, the weather outside says nothing about
+    // how a treadmill felt.
+    run.weather?.apparentC != null && run.sport !== 'treadmill' && `felt like ${Math.round(run.weather.apparentC)} °C`,
+  ].filter(Boolean)
+
+/** The plain facts of the run, one chip each. Read out as one line, with commas: the chips hide them from the eye. */
+const Facts = ({ run }) => {
+  const items = facts(run)
+  return (
+    <p className="facts">
+      {items.map((item, index) => (
+        <span className="chip" key={item}>
+          <span className="fact">{item}</span>
+          {index < items.length - 1 && <span className="visually-hidden">, </span>}
+        </span>
+      ))}
+    </p>
+  )
+}
+
 const Clock = ({ run }) => (
-  <section className="section">
-    <h2>Clock time and watch time</h2>
+  <section className="card">
+    <h2 className="title">Clock time and watch time</h2>
     <dl className="clock">
       <div>
         <dt>Start to finish</dt>
@@ -105,7 +233,7 @@ const Clock = ({ run }) => (
       )}
     </dl>
     <StopLane timerSec={run.timerSec} elapsedSec={run.elapsedSec} />
-    <p>
+    <p className="small">
       {run.pausedSec == null
         ? 'Your watch did not say how long you stopped.'
         : run.pausedSec > 0
@@ -114,6 +242,9 @@ const Clock = ({ run }) => (
             ? 'Your watch did not say why these two times differ.'
             : 'You did not stop, so both times match.'}
     </p>
+    <hr className="divide" />
+    <Facts run={run} />
+    <Sources run={run} />
   </section>
 )
 
@@ -137,21 +268,28 @@ const RaceForm = ({ run }) => {
   }
 
   return (
-    <section className="section">
-      <h2 ref={box} tabIndex={-1}>
+    <section className="part">
+      <h2 className="title" ref={box} tabIndex={-1}>
         {run.isRace ? 'You raced this' : 'Was this a race?'}
       </h2>
       {run.isRace && !open && (
-        <p>
-          {raceName(run.raceDistanceM ?? run.distanceM)}
-          {run.officialTimeSec ? `, official time ${formatClock(run.officialTimeSec)}` : ', no official time yet'}.{' '}
-          <Link to="/race">See how our range did</Link>
-        </p>
+        <>
+          <p className="raced">
+            {raceName(run.raceDistanceM ?? run.distanceM)}
+            {run.officialTimeSec ? `, official time ${formatClock(run.officialTimeSec)}` : ', no official time yet'}.
+          </p>
+          <Link className="text-link" to="/race">
+            See how our range did
+            <Arrow />
+          </Link>
+        </>
       )}
-      {!run.isRace && !open && <p>Add your official time so we can check our past range against it.</p>}
+      {!run.isRace && !open && (
+        <p className="small muted">Add your official time so we can check our past range against it.</p>
+      )}
       {!open && (
         <div className="actions">
-          <button type="button" className="button plain" onClick={() => setOpen(true)}>
+          <button type="button" className="button tonal" onClick={() => setOpen(true)}>
             {run.isRace ? 'Change the race time' : 'This was a race'}
           </button>
           {run.isRace && (
@@ -172,7 +310,7 @@ const RaceForm = ({ run }) => {
         </div>
       )}
       {open && (
-        <form className="stack" onSubmit={submit} noValidate>
+        <form className="race-form" onSubmit={submit} noValidate>
           <Choices legend="Race distance" options={options} value={distanceM} onChange={setDistanceM} />
           <TimeField
             legend="Official time, from the results"
@@ -200,8 +338,8 @@ const CheckInPart = ({ run, checkIn }) => {
   const [open, setOpen] = useState(false)
   const box = useFocusOnChange(checkIn ? 'saved' : open)
   return (
-    <section className="section">
-      <h2 ref={box} tabIndex={-1}>
+    <section className="part">
+      <h2 className="title" ref={box} tabIndex={-1}>
         How you felt
       </h2>
       {checkIn ? (
@@ -212,14 +350,14 @@ const CheckInPart = ({ run, checkIn }) => {
             {checkIn.effort && ` Effort: ${checkIn.effort} out of 10.`}
             {checkIn.note && ` ${checkIn.note}`}
           </p>
-          <p className="muted">
+          <p className="small muted">
             Not right? Remove it on the <Link to="/check-in">Check in page</Link>, then check in here again.
           </p>
         </>
       ) : open ? (
         <CheckInForm runId={run.id} onCancel={() => setOpen(false)} onSaved={() => setOpen(false)} />
       ) : (
-        <button type="button" className="button plain" onClick={() => setOpen(true)}>
+        <button type="button" className="button tonal" onClick={() => setOpen(true)}>
           Check in
         </button>
       )}
@@ -227,15 +365,13 @@ const CheckInPart = ({ run, checkIn }) => {
   )
 }
 
-const facts = (run) =>
-  [
-    formatKm(run.distanceM),
-    run.elevationGainM != null && `${Math.round(run.elevationGainM)} m of climbing`,
-    run.avgHr && `average heart rate ${Math.round(run.avgHr)}`,
-    run.weather?.tempC != null && `${Math.round(run.weather.tempC)} °C air temperature`,
-  ]
-    .filter(Boolean)
-    .join(', ')
+// The way back to the list. Known before the run is, so it is in place while the answer loads.
+const back = (
+  <Link className="text-link back span" to="/runs">
+    <ArrowBack />
+    Runs
+  </Link>
+)
 
 const Run = () => {
   const { id } = useParams()
@@ -243,15 +379,19 @@ const Run = () => {
   const query = useRun(id)
   useTitle(query.data ? `Run on ${formatRunDay(query.data.run)}` : 'Run')
 
-  if (query.isPending) return <Loading question="Why did it go that way?" />
+  if (query.isPending) return <Loading question="Why did it go that way?" wide head={back} />
   if (query.error?.status === 404) {
     return (
       <div className="page run-page">
-        <h1>We could not find that run</h1>
-        <p>It may have been deleted when a watch was unlinked.</p>
-        <Link className="button" to="/runs">
-          See all runs
-        </Link>
+        <div className="card">
+          <h1 className="title big">We could not find that run</h1>
+          <p>It may have been deleted when a watch was unlinked.</p>
+          <div className="actions">
+            <Link className="button" to="/runs">
+              See all runs
+            </Link>
+          </div>
+        </div>
       </div>
     )
   }
@@ -260,28 +400,39 @@ const Run = () => {
   const { run, explanation, checkIn } = query.data
   const reasons = (explanation.reasons ?? []).filter((reason) => reason.kind !== 'stops')
   const splits = (run.splits ?? []).filter((split) => split.sec > 0)
+  // A picture only for the reason the sentence itself gives: two suns for heat, a night sky for a short night.
+  const top = reasons[0]
 
   return (
-    <div className="page run-page">
-      <Answer
-        question={`${formatRunDay(run)}, ${formatRunTime(run)}. Why did it go that way?`}
-        answer={explanation}
-        highlight
-      />
-      <p className="answer-sure">{facts(run)}</p>
-      <Sources run={run} />
-      {reasons.length > 0 && <Reasons reasons={reasons} told={explanation.detail} />}
-      {/* A new explanation, after a check-in or a race mark, must not keep the old rewording under it. */}
-      {me?.consents?.ai && <AiWording key={`${id} ${explanation.headline} ${explanation.detail}`} id={id} />}
-      <Clock run={run} />
-      {splits.length > 1 && (
-        <section className="section">
-          <h2>Kilometre by kilometre</h2>
-          <SplitsChart splits={splits} />
-        </section>
-      )}
-      <CheckInPart key={`feel-${id}`} run={run} checkIn={checkIn} />
-      <RaceForm key={`race-${id}`} run={run} />
+    <div className="page wide run-page">
+      {back}
+      <div className="column">
+        <Answer
+          question={`${formatRunDay(run)}, ${formatRunTime(run)}. Why did it go that way?`}
+          answer={explanation}
+          highlight
+          scene={top?.kind === 'sleep' ? <RestScene /> : null}
+        >
+          {top?.kind === 'heat' && <HeatScene numbers={top.numbers} />}
+        </Answer>
+        {/* A new explanation, after a check-in or a race mark, must not keep the old rewording under it. */}
+        {me?.consents?.ai && <AiWording key={`${id} ${explanation.headline} ${explanation.detail}`} id={id} />}
+        {splits.length > 1 && (
+          <section className="card">
+            <h2 className="title">Kilometre by kilometre</h2>
+            <SplitsChart splits={splits} />
+          </section>
+        )}
+      </div>
+      <div className="column aside">
+        {reasons.length > 0 && <Reasons reasons={reasons} told={explanation.detail} />}
+        <Clock run={run} />
+        <div className="card">
+          <CheckInPart key={`feel-${id}`} run={run} checkIn={checkIn} />
+          <hr className="divide" />
+          <RaceForm key={`race-${id}`} run={run} />
+        </div>
+      </div>
     </div>
   )
 }

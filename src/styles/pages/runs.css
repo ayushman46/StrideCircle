@@ -5,3 +5,96 @@
   after the visitor moves on, so an unscoped rule would leak into the next page. Shared pieces are not restyled
   here; if one is missing or wrong, tell the owner of styles/components.css.
 */
+
+/* A month of runs is a card. Its rows touch each other, so the whole of a row is the way in. */
+.runs-page .rows > li,
+.runs-page .rows > li:first-child,
+.runs-page .rows > li:last-child {
+  padding: 0;
+}
+
+.runs-page .run-row {
+  padding: var(--space-3) 0;
+}
+
+.runs-page .rows > li:last-child .run-row {
+  padding-bottom: 0;
+}
+
+/* Under the day: the time, what was special about the run, and its name, as one line with commas between. */
+.runs-page .about {
+  overflow-wrap: anywhere;
+}
+
+.runs-page .about > span + span::before,
+.runs-page .about > span > span + span::before {
+  content: ', ';
+}
+
+.runs-page .more {
+  padding-inline: var(--space-1);
+}
+
+/* ------------------------------------------------------------------ desk: the same words, in columns */
+
+@media (min-width: 65rem) {
+  .runs-page.list {
+    max-width: var(--page-wide);
+  }
+
+  .runs-page .run-row.plain {
+    grid-template-columns: 8rem minmax(0, 1fr) minmax(0, 1fr) 5rem 6.5rem;
+    column-gap: var(--space-5);
+    min-height: var(--control-height);
+    padding: var(--space-2) 0;
+  }
+
+  .runs-page .rows > li:last-child .run-row {
+    padding-bottom: 0;
+    min-height: calc(var(--control-height) - var(--space-2));
+  }
+
+  /* The wrappers step aside, so the day, the name, the notes, the time and the distance are each a column. */
+  .runs-page .when,
+  .runs-page .about {
+    display: contents;
+  }
+
+  .runs-page .when > b {
+    grid-area: 1 / 1;
+  }
+
+  .runs-page .run-row .when .names {
+    grid-area: 1 / 2;
+    color: var(--ink);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
+  }
+
+  .runs-page .run-row .when .notes {
+    grid-area: 1 / 3;
+  }
+
+  .runs-page .run-row .when .time {
+    grid-area: 1 / 4;
+    color: var(--ink);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
+    text-align: right;
+  }
+
+  .runs-page .run-row .dist {
+    grid-area: 1 / 5;
+    justify-self: end;
+  }
+
+  .runs-page .about > span + span::before {
+    content: none;
+  }
+
+  .runs-page .run-row .when .names span {
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+}
