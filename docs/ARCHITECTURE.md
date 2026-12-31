@@ -12,7 +12,7 @@ why a run went the way it did, and what time they can honestly race.
 | `shared/engine/` | Pure functions. No I/O, no `Date.now()` (callers pass `nowIso`), no dependencies. |
 | `server/` | API: `app.js` (router), `routes/`, `store/`, `providers/`, `lib/`. |
 | `api/index.js` | The only Vercel function. Hands every request to `server/app.js`. |
-| `src/` | React 19 + React Router + TanStack Query. Plain CSS. |
+| `src/` | React 19 + React Router + TanStack Query. Plain CSS. The build leaves two pages: see [The front page in the HTML](#the-front-page-in-the-html). |
 | `sql/` | Postgres schema. All tables start with `sc_`, so nothing in the old app is touched. |
 | `tests/` | `node --test`. No network, no real database, no real user data. |
 | `legacy/` | The previous Strava/groups app, archived unchanged. Never imported, linted or deployed. |
@@ -646,6 +646,33 @@ Brands that send no history make the two sign-up questions essential.
   break the working link. The new tokens are thrown away, unstored.
 - Logs never contain tokens, codes, health values, names or full callback URLs.
 - One request exports everything; one request deletes everything.
+
+## The front page in the HTML
+
+Every page is drawn in the browser by its scripts, from one empty page. The front page is the exception, where the site has only the
+sample runner: a visitor reads it straight from the HTML, before any script has run.
+
+- **The build** (`vite.config.js`, `drawnFront`) leaves `app.html`, the empty page, and `front.html`. Built with `STORE=sample` in the
+  environment, `front.html` holds the front page as HTML (`src/front.jsx` draws it with `react-dom/static`), a link to its stylesheet and
+  to its scripts. Built with any other `STORE`, `front.html` is a copy of `app.html`: what the page says then depends on `/api/me`.
+  There is no `index.html`, because Vercel would serve it at `/` without looking at the rewrites.
+- **The host** gives `front.html` only at `/`, and only to a request without a `sc_session` cookie: `vercel.json` (`missing`), and
+  `server/serve.js`, which also falls back to `app.html` when the page was built for another `STORE` than it runs with. Nobody without
+  that cookie is signed in, so nobody who is signed in, or was told to stop running, is shown the made-up runner's distance.
+  Every other address, and everybody with the cookie, gets `app.html`.
+- **The browser** (`src/main.jsx`) finds the page drawn and lets React take it over (`hydrateRoot`), starting from the answer the page was
+  drawn with: nobody signed in, linking not open (`assumeStranger`). `/api/me` is still asked and wins; when it agrees, or cannot be
+  reached, nothing on the page changes. What `tests/web/session.test.js` compares is that assumption and the server's real answer.
+- React must draw exactly what the HTML holds, so what only the visitor's device knows waits for `useInBrowser()`: the calendar days in
+  the example (`undated`, since the build cannot know the visitor's day), the note after a delete, and the buttons, which stay unseen in
+  their place until a press can be answered. A number typed into a box before the scripts ran is kept (`KmField`).
+- No inline script or style is needed: the content security policy is unchanged. `tests/web/front-page.test.js` reads the built HTML,
+  and `tests/e2e/front-page.e2e.js` opens it on both hosts, with React as it is for development, which reports any difference.
+- After a deployment, check it once from outside: `curl -s https://<site>/ | grep -c '<h1'` says 1, and the same with
+  `-H 'Cookie: sc_session=x'` says 0.
+
+A runner's page still asks for its script only after `/api/me` has answered. Asking for both at once was tried and measured:
+Today came about 80 ms later and Runs no sooner, so it was left out.
 
 ## Browsers
 

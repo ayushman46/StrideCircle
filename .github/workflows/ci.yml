@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
-      - run: docker build --build-arg VITE_CONTACT_EMAIL=help@ci.example -t stride-circle:ci .
+      - run: docker build --build-arg VITE_CONTACT_EMAIL=help@ci.example --build-arg STORE=sample -t stride-circle:ci .
       - name: Start it with the sample runner only
         # The session secret is made here and thrown away with the container. The memory is what docs/HOSTING.md asks for.
         run: |

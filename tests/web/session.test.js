@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
-import { MutationObserver, QueryObserver } from '@tanstack/react-query'
+import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { request } from '../../src/lib/api.js'
 import { keys } from '../../src/lib/keys.js'
 import { queryClient as client } from '../../src/lib/queryClient.js'
 import {
-  applyCheckIn, applyClearedCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, markSignedOut, refreshRunner,
-  returnToPage,
+  applyCheckIn, applyClearedCheckIn, applyProfile, applyRemovedCheckIn, applyRun, assumeStranger, fetchMe, forgetRunner, markSignedOut,
+  refreshRunner, returnToPage,
 } from '../../src/lib/session.js'
+import { createSampleStore } from '../../server/store/sample.js'
+import { createBrowser, createTestApp, NOW } from '../server/helpers/app.js'
 
 const realFetch = globalThis.fetch
 const reply = (status, body) => {
@@ -268,5 +270,39 @@ describe('a page the browser brings back from memory (Back in Safari)', () => {
     } finally {
       stop()
     }
+  })
+})
+
+describe('the front page that arrives already drawn (src/front.jsx)', () => {
+  it('was drawn with what a sample-only server tells a visitor without a session', async () => {
+    const app = createTestApp({
+      store: createSampleStore({ now: () => new Date(NOW) }),
+      env: { STORE: 'sample', NODE_ENV: 'production', TOKEN_ENCRYPTION_KEY: undefined, DEMO_MODE: undefined },
+    })
+    const said = await createBrowser(app).me()
+    const fresh = new QueryClient()
+    assumeStranger(fresh)
+    const assumed = fresh.getQueryData(keys.me)
+    assert.deepEqual({ ...said, ...assumed }, said)
+    assert.deepEqual([assumed.user, assumed.stop, assumed.sampleOnly, assumed.demoAvailable], [null, null, true, true])
+  })
+
+  it('still asks /api/me, and what that says wins', async () => {
+    assumeStranger(client)
+    assert.equal(client.getQueryState(keys.me).dataUpdatedAt, 0)
+    reply(200, meFor('u1'))
+    const watcher = new QueryObserver(client, { queryKey: keys.me, queryFn: (context) => fetchMe({ client, ...context }) })
+    const stop = watcher.subscribe(() => {})
+    assert.equal(watcher.getCurrentResult().data.sampleOnly, true)
+    await client.refetchQueries({ queryKey: keys.me, stale: true })
+    stop()
+    assert.equal(client.getQueryData(keys.me).user.id, 'u1')
+  })
+
+  it('keeps what was drawn when /api/me cannot be reached', async () => {
+    assumeStranger(client)
+    globalThis.fetch = async () => { throw new TypeError('offline') }
+    await client.fetchQuery({ queryKey: keys.me, queryFn: (context) => fetchMe({ client, ...context }), retry: false }).catch(() => {})
+    assert.deepEqual([client.getQueryData(keys.me).user, client.getQueryData(keys.me).sampleOnly], [null, true])
   })
 })

@@ -7,7 +7,7 @@ import { after, describe, it } from 'node:test'
 import { createSite } from '../../server/serve.js'
 
 const distDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'describe-test-'))
-fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><title>Stride Circle</title>')
+for (const page of ['app.html', 'front.html']) fs.writeFileSync(path.join(distDir, page), '<!doctype html><title>Stride Circle</title>')
 after(() => fs.rmSync(distDir, { recursive: true, force: true }))
 
 const secrets = {
@@ -40,6 +40,18 @@ describe('what the server says when it starts', () => {
     const lines = await linesFor({ ...secrets, STORE: 'supabase' })
     assert.match(lines[0], /^Nightly sync: off here: a scheduler has to call \/api\/cron\/sync every night\.$/)
     assert.match(lines[2], /^Visitor addresses: TRUST_PROXY is empty/)
+  })
+
+  it('says so when the front page was built for a site with only the sample, and this is not one', async () => {
+    const drawnDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'describe-test-'))
+    after(() => fs.rmSync(drawnDir, { recursive: true, force: true }))
+    fs.writeFileSync(path.join(drawnDir, 'app.html'), '<div id="root"></div>')
+    fs.writeFileSync(path.join(drawnDir, 'front.html'), '<div id="root"><h1>Linking is not open</h1></div>')
+    const lines = (await createSite({ env: { ...secrets, STORE: 'supabase' }, distDir: drawnDir })).describe()
+    assert.match(lines.at(-1), /^The front page was built with STORE=sample, and this site runs with another STORE\./)
+    const sample = { NODE_ENV: 'production', STORE: 'sample', APP_BASE_URL: secrets.APP_BASE_URL, SESSION_SECRET: secrets.SESSION_SECRET }
+    assert.equal((await createSite({ env: sample, distDir: drawnDir })).describe().some((line) => line.includes('front page')), false)
+    assert.equal((await linesFor({ ...secrets, STORE: 'supabase' })).some((line) => line.includes('front page')), false)
   })
 
   it('says that the sample-only site links no watch', async () => {

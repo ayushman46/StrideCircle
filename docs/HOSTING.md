@@ -70,6 +70,7 @@ Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
 | `PORT` | 8080 unless the host sets it |
 | `HOST` | Leave empty. `127.0.0.1` keeps it on this computer |
 | `VITE_CONTACT_EMAIL` | Needed while the image is built (`--build-arg`), because the page is built then |
+| `STORE` while the image is built | Only for a site that shows the sample runner alone: `--build-arg STORE=sample` puts the front page into the HTML, so it is read before any script runs. Leave it out for a site with real runners. A site built one way and run the other still works, and says so when it starts |
 
 Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
 Anything else stops the server at the start and names the setting, so a typing mistake never quietly means off.

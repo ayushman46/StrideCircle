@@ -1,5 +1,6 @@
 # The site and its API in one image, for any host that runs containers. See docs/HOSTING.md.
 # Build: docker build --build-arg VITE_CONTACT_EMAIL=you@example.com -t stride-circle .
+#        Add --build-arg STORE=sample for a site that shows only the sample runner.
 # No secrets go in here. Give them to the container when it starts.
 
 FROM node:24-alpine AS build
@@ -12,7 +13,9 @@ COPY src ./src
 COPY shared ./shared
 # Shown on the privacy page, so it is public. It is read while the pages are built.
 ARG VITE_CONTACT_EMAIL=
-RUN VITE_CONTACT_EMAIL="$VITE_CONTACT_EMAIL" npm run build
+# "sample" for a site that shows only the sample runner: its front page is then written into the HTML (vite.config.js).
+ARG STORE=
+RUN VITE_CONTACT_EMAIL="$VITE_CONTACT_EMAIL" STORE="$STORE" npm run build
 
 FROM node:24-alpine AS packages
 WORKDIR /app

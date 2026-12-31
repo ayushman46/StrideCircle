@@ -222,3 +222,25 @@ test('plan check: the ways in, and a print of the answer', async ({ page }) => {
   await expect(box(page)).toBeHidden()
   await expect(page.getByRole('button', { name: 'Copy this check' })).toBeHidden()
 })
+
+test('plan check: a long plan is laid out at once, in every engine', async ({ page }) => {
+  // Grids inside grids inside grids made Safari's engine take 1.5 seconds for one layout of a six-week plan.
+  await open(page)
+  await box(page).fill(Array.from({ length: 90 }, (_, week) => `Week ${week + 1}: Tue 5 km, Thu 6 km, Sun 12 km`).join('\n'))
+  await longest(page).fill('11')
+  await expect(page.locator('.read-row')).toHaveCount(270)
+  await page.locator('.read-row > .link-button').first().click()
+  await expect(page.locator('.read-edit')).toBeVisible()
+  const took = await page.evaluate(() => {
+    const main = document.querySelector('main')
+    const times = [1, 2, 3].map((less) => {
+      const start = performance.now()
+      main.style.width = `${main.clientWidth - less}px`
+      void document.body.offsetHeight
+      return performance.now() - start
+    })
+    main.style.width = ''
+    return Math.min(...times)
+  })
+  expect(took, 'milliseconds for one layout').toBeLessThan(250)
+})

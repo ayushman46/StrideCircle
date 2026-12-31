@@ -7,10 +7,44 @@
   }
 }
 
-.plan-check-page .card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+/*
+ * What stands one under the other here is plain blocks with a margin between them, not grids. This page lists up to 400
+ * lines inside a card, inside a column, inside the page. With a grid at each of those levels, Safari's engine measures
+ * the inner ones again and again: one layout took 1.5 seconds in WebKit on Linux, and 10 with a line open.
+ */
+.plan-check-page .column,
+.plan-check-page .card,
+.plan-check-page .answer-head,
+.plan-check-page .answer-body,
+.plan-check-page .field,
+.plan-check-page .field-box,
+.plan-check-page .plan-bars,
+.plan-check-page .found,
+.plan-check-page .read-rows {
+  display: block;
+}
+
+.plan-check-page .column > * + * {
+  margin-top: var(--stack);
+}
+
+.plan-check-page .card > * + * {
+  margin-top: var(--space-4);
+}
+
+.plan-check-page .plan-result .card.answer > * + * {
+  margin-top: var(--space-4);
+}
+
+.plan-check-page .plan-bars > ul,
+.plan-check-page .answer-body > * + * {
+  margin-top: var(--space-3);
+}
+
+.plan-check-page .answer-head > * + *,
+.plan-check-page .field > * + *,
+.plan-check-page .found > * + * {
+  margin-top: var(--space-2);
 }
 
 .plan-check-page textarea.input {
@@ -40,10 +74,8 @@
 /* ------------------------------------------------------------------ the drawing: one bar for each week */
 
 .plan-check-page .plan-bars {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-  margin: 0;
+  margin-inline: 0;
+  margin-bottom: 0;
 }
 
 .plan-check-page .plan-bars-defs {
@@ -137,12 +169,6 @@
 
 /* ------------------------------------------------------------------ what was found */
 
-.plan-check-page .found {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-}
-
 .plan-check-page .found.clay {
   padding: var(--space-4);
   border-radius: var(--radius-md);
@@ -162,24 +188,28 @@
 /* ------------------------------------------------------------------ how each line was read */
 
 .plan-check-page .read-rows {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  margin: 0;
+  margin-inline: 0;
+  margin-bottom: 0;
   padding: 0;
   list-style: none;
 }
 
 .plan-check-page .read-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 var(--space-3);
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  align-items: flex-start;
   padding: var(--space-2) 0;
   border-top: 1px solid var(--line);
 }
 
 .plan-check-page .read-row:first-child {
   border-top: 0;
+}
+
+.plan-check-page .read-main {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .plan-check-page .read-as {
@@ -205,7 +235,7 @@
 
 .plan-check-page .read-edit {
   display: grid;
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: var(--space-3);
   align-items: end;

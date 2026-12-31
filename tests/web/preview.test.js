@@ -18,7 +18,7 @@ async function buildWith(address) {
   else process.env.APP_BASE_URL = address
   const { output } = await build({ root, envDir: false, logLevel: 'silent', build: { write: false } })
   return {
-    html: String(output.find((file) => file.fileName === 'index.html').source),
+    html: String(output.find((file) => file.fileName === 'app.html').source),
     script: output.filter((file) => file.type === 'chunk').map((file) => file.code).join('\n'),
   }
 }

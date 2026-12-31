@@ -16,12 +16,12 @@ import Unconfirmed from '../components/Unconfirmed.jsx'
 import { wantsInvite } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
 import { parseKm } from '../lib/format.js'
-import { useTitle } from '../lib/hooks.js'
+import { useInBrowser, useTitle } from '../lib/hooks.js'
 import { ownAnswer, ownProblem } from '../lib/own.js'
 import { readPlan } from '../lib/plan.js'
 import { useMe, useProviders, useStop } from '../lib/queries.js'
 import { flagLabel, isPlanOver } from '../lib/words.js'
-import { sampleFor } from '../sample/sampleRunner.js'
+import { sampleFor, undated } from '../sample/sampleRunner.js'
 import '../styles/pages/landing.css'
 
 const START_KM = '14'
@@ -90,8 +90,11 @@ const Way = ({ to, look }) => {
 // Which button leads depends on the account, which arrives a moment later. Until then the usual pair holds the space
 // without being seen or pressed, so nothing jumps and no button changes under a thumb.
 // While linking is not open, a sentence that says so stands where that button would be: a button would lead nowhere.
+// While the page is only HTML, before React has taken it over, a button could not answer a press yet: it waits unseen
+// as well ("early"), and the words beside it stay.
 const Start = ({ account, on = 'page' }) => {
   const { data: me, isPending: waiting, error, refetch } = account
+  const early = !useInBrowser()
   if (!waiting && !me) {
     return (
       <div className="actions">
@@ -104,7 +107,7 @@ const Start = ({ account, on = 'page' }) => {
   }
   const { main, other } = waysIn(waiting ? { demoAvailable: true } : me)
   return (
-    <div className={waiting ? 'actions waiting' : 'actions'}>
+    <div className={waiting ? 'actions waiting' : early ? 'actions early' : 'actions'}>
       <Way to={main} look={LOOKS[on].main} />
       {other === 'link' ? (
         on === 'page' && (
@@ -125,17 +128,26 @@ const wasDeletedHere = () =>
 // `plan` and `longest` are what stands in the two boxes at first. Only a test gives them: it has no browser to type in.
 const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
   useTitle(null)
-  const [{ sample, safe, why, race }] = useState(buildExample)
+  const [{ sample, ...example }] = useState(buildExample)
+  // This page is also drawn when the site is built, for the HTML a new visitor gets (src/front.jsx). That drawing
+  // cannot know the visitor's day, so it says no date, and neither does React while it takes the drawing over.
+  const inBrowser = useInBrowser()
+  const say = inBrowser ? (answer) => answer : undated
+  const { safe, why, race } = say(example)
   // Both boxes start with the made-up runner's numbers. A longest run the visitor types makes the answer theirs. It
   // lives in this page only: it is not stored, and no request carries it. Emptying the box brings the example back.
   const [typed, setTyped] = useState(startPlan)
   const [longest, setLongest] = useState(() => startLongest ?? String(safe.longestKm))
   const [isTheirs, setIsTheirs] = useState(startLongest !== undefined)
   const [params] = useSearchParams()
-  const [deleted] = useState(wasDeletedHere)
+  const deleted = inBrowser && wasDeletedHere()
   const account = useMe()
   const me = account.data
   const stop = useStop()
+  // Until /api/me has answered, nobody knows whether this is a runner who has been told to stop. Every distance and time
+  // on this page waits for it, a made-up runner's too, and keeps its place meanwhile. The page that arrives as HTML is
+  // only given to a visitor without a session, and starts with that answer (assumeStranger).
+  const unknown = account.isPending
   const { linkingOpen } = waysIn(me)
 
   const plannedKm = parseKm(typed)
@@ -143,7 +155,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
   const own = isTheirs ? ownAnswer({ typed: longest }) : null
   const shown = own ?? safe
   const tooFar = Boolean(own?.beyond)
-  const checked = !plannedKm ? null : own ? ownAnswer({ typed: longest, plannedKm }) : safeDistance({ ...sample, plannedKm })
+  const checked = !plannedKm ? null : own ? ownAnswer({ typed: longest, plannedKm }) : say(safeDistance({ ...sample, plannedKm }))
   const heat = why.reasons?.find((reason) => reason.kind === 'heat')
 
   const fields = (
@@ -181,12 +193,12 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
           {/* True with no plan in the box as well, or with a stop in place of the box: then it names no distance. */}
           <h1 className="display">
             Your plan says{' '}
-            <span className="keep">{plannedKm && !stop ? <mark role="none">{plannedKm} km</mark> : 'how far'}.</span> Is that too far
+            <span className="keep">{plannedKm && !stop && !unknown ? <mark role="none">{plannedKm} km</mark> : 'how far'}.</span> Is that too far
             today?
           </h1>
           <p className="lead">A second opinion beside Runna, Garmin Coach or any other plan.</p>
         </div>
-        <div className="hero-tool">
+        <div className={unknown ? 'hero-tool unknown' : 'hero-tool'}>
           {stop ? (
             // A runner who is signed in and stopped gets no distance here either, not even a made-up runner's.
             <StopNotice stop={stop} />
@@ -223,7 +235,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
 
       {/* A runner who is stopped gets no answer under the notice either: no run explained, and no race time. */}
       {!stop && (
-      <div className="examples">
+      <div className={unknown ? 'examples unknown' : 'examples'}>
         <p className="example-note">
           {own ? 'Two more answers, for a made-up runner.' : 'Two more answers for the same made-up runner.'}
         </p>

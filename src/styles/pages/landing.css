@@ -66,6 +66,17 @@
   align-self: end;
 }
 
+/* A button waits unseen until it can answer a press: see Start in Landing.jsx. The words beside it stay in view. */
+.landing-page .actions.early > .button {
+  visibility: hidden;
+}
+
+/* Hold the place of the examples while it is not known who is looking: see Landing.jsx. */
+.landing-page .hero-tool.unknown,
+.landing-page .examples.unknown {
+  visibility: hidden;
+}
+
 /* The sun, rising behind the top corner of the page. Decoration: it sits under everything and takes no room. */
 .landing-page .hero-sun {
   position: absolute;
