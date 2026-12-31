@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { dayBefore, WHEN, whenFor } from '../lib/dates.js'
 import { parseKm } from '../lib/format.js'
 import { useSaveProfile } from '../lib/queries.js'
+import Button from './Button.jsx'
 import Choices from './Choices.jsx'
 import FormError from './FormError.jsx'
 import KmField from './KmField.jsx'
@@ -35,15 +36,18 @@ const LongestForm = ({ initialKm, initialAt, submitLabel = 'Save my longest run'
         label="Your longest single run in the past month"
         hint="A good guess is fine."
         value={km}
-        onChange={setKm}
+        onChange={(value) => {
+          setKm(value)
+          setError(null)
+        }}
         error={error}
       />
       <Choices legend="When was it?" options={WHEN} value={when} onChange={setWhen} columns="three wordy" />
       <FormError error={save.error} />
       <div className="actions">
-        <button className="button" type="submit" disabled={save.isPending}>
+        <Button className="button" type="submit" busy={save.isPending}>
           {submitLabel}
-        </button>
+        </Button>
         {children}
       </div>
     </form>

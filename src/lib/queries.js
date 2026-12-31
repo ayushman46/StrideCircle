@@ -1,11 +1,12 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { afterDelete } from './account.js'
 import { query, request } from './api.js'
-import { offsetToSend, utcOffsetMin } from './dates.js'
+import { localDay, offsetToSend, utcOffsetMin } from './dates.js'
+import { useNow } from './hooks.js'
 import { keys } from './keys.js'
 import {
-  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner,
+  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, refreshRunner,
 } from './session.js'
 
 const get = (path) => ({ signal }) => request(path, { signal })
@@ -57,7 +58,7 @@ function useWrite(mutationFn, { me = false, apply, scope } = {}) {
     scope,
     onSuccess: (result, variables) => apply?.(client, result, variables),
     onSettled: () => {
-      client.invalidateQueries({ queryKey: keys.runner })
+      refreshRunner(client)
       return me ? client.invalidateQueries({ queryKey: keys.me }) : undefined
     },
   })
@@ -85,6 +86,18 @@ export function useKeepTimeZone() {
     lastSent = key
     mutate({})
   }, [user, mutate])
+}
+
+/** A page left open past midnight asks again: "today" has become another day. */
+export function useNewDay() {
+  const client = useQueryClient()
+  const day = localDay(new Date(useNow()))
+  const seen = useRef(day)
+  useEffect(() => {
+    if (seen.current === day) return
+    seen.current = day
+    client.invalidateQueries({ queryKey: keys.runner })
+  }, [client, day])
 }
 
 export const useSaveCheckIn = () =>

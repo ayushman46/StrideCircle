@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
 import HealthData from '../components/HealthData.jsx'
 import { Arrow, GlyphTick } from '../components/icons.jsx'
@@ -279,10 +280,11 @@ const LinkPage = ({ me }) => {
 const Connect = () => {
   useTitle('Link your watch')
   const { state } = useLocation()
-  const { data: me, isPending } = useMe()
+  const { data: me, isPending, error, refetch } = useMe()
 
   // The account decides which page this is. Wait for it, so the page does not change under somebody's thumb.
   if (isPending) return <Loading />
+  if (!me) return <ErrorState error={error} onRetry={refetch} />
   if (!waysIn(me).linkingOpen) return <NotOpen me={me} sentHere={Boolean(state?.from) && !me.user} />
   return <LinkPage me={me} />
 }

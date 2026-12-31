@@ -47,8 +47,14 @@ export function layOut(answer, brief = false) {
   return open
 }
 
+/**
+ * A plan the engine still counts as within the limit, although it is a few metres past the limit as shown, which is
+ * rounded down. "Inside" would not agree with the drawing.
+ */
+export const isPastFlag = (plannedKm, limitKm) => limitKm > 0 && plannedKm > limitKm + 1e-9
+
 /** What to say about a planned distance: a sentence in bold when it matters, then how it compares. */
-export function planWords({ planned, headline }, painful = false) {
+export function planWords({ planned, headline, limitKm }, painful = false) {
   const { jumpPct, level } = planned
   const gap =
     jumpPct === 0
@@ -56,7 +62,7 @@ export function planWords({ planned, headline }, painful = false) {
       : `${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'} than your longest recent run.`
   // With recent pain the advice is to rest or run less, so "inside the limit" would be the wrong thing to say.
   if (painful) return { strong: headline, rest: `That is ${gap}` }
-  if (level === 'within') return { strong: `Inside the limit: ${gap}`, rest: null }
+  if (level === 'within') return { strong: `${isPastFlag(planned.km, limitKm) ? 'At' : 'Inside'} the limit: ${gap}`, rest: null }
   // The limit itself is already on the screen, so only the first sentence is new.
   return { strong: /^.*?\.(?=\s[A-Z]|$)/.exec(headline)?.[0] ?? headline, rest: `Past the limit: ${gap}` }
 }

@@ -107,6 +107,12 @@ describe('a planned distance', () => {
     assert.equal(rest, 'Past the limit: 35% longer than your longest recent run.')
   })
 
+  it('says "at the limit" when the plan is a little past the limit as shown', () => {
+    const at = (km) => planWords({ planned: { km, jumpPct: 10, level: 'within' }, headline: '', limitKm: 10.1 }).strong
+    assert.equal(at(10.12), 'At the limit: 10% longer than your longest recent run.')
+    assert.equal(at(10.1), 'Inside the limit: 10% longer than your longest recent run.')
+  })
+
   it('does not say "inside the limit" to somebody in pain', () => {
     const words = planWords({ planned: { jumpPct: -20, level: 'within' }, headline: 'Rest today.' }, true)
     assert.deepEqual(words, { strong: 'Rest today.', rest: 'That is 20% shorter than your longest recent run.' })

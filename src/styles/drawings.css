@@ -188,7 +188,13 @@
   stop-color: var(--accent);
 }
 
-/* The band runs from 8% to 92% of the track, and so do the words under its ends. */
+/* Past the two ends it fades to nothing, with no edge: a race can end outside the range. */
+.band-out {
+  stop-color: var(--accent-faint);
+  stop-opacity: 0;
+}
+
+/* The range runs from 8% to 92% of the track, and so do the words under its ends. */
 .range-ends {
   display: flex;
   flex-wrap: wrap;

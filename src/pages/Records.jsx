@@ -5,6 +5,7 @@ import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import RunCredit from '../components/RunCredit.jsx'
+import Stale from '../components/Stale.jsx'
 import StopLane from '../components/StopLane.jsx'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
@@ -159,6 +160,7 @@ const Records = () => {
 
   return (
     <div className="page wide records-page">
+      <Stale query={query} />
       <div className="column">
         <Answer
           question={QUESTION}

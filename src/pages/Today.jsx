@@ -13,6 +13,7 @@ import PlanInput from '../components/PlanInput.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
+import Stale from '../components/Stale.jsx'
 import SyncButton from '../components/SyncButton.jsx'
 import { renewals } from '../lib/account.js'
 import { brandName } from '../lib/constants.js'
@@ -122,11 +123,6 @@ const Today = () => {
     <>
       <div className="page-head">
         <p className="eyebrow">{formatDay(new Date(now).toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        {isSample && (
-          <p className="small">
-            You are looking at a sample runner with made-up runs. <Link to="/settings">Leave the sample</Link>
-          </p>
-        )}
       </div>
       {asked.includes('storage') && (
         <p className="notice warn span">
@@ -166,6 +162,7 @@ const Today = () => {
   return (
     <div className="page wide today-page">
       {head}
+      <Stale query={today} />
       <div className="column">
         <Answer
           question={QUESTION}
@@ -254,8 +251,9 @@ const Today = () => {
       </div>
 
       <div className="span sync-row">
-        {connections.length || isSample ? (
-          <SyncButton lastSyncAt={sync?.lastSyncAt} auto={connections.length > 0 && !isSample} />
+        {/* A sample has no watch, so there is nothing to check for and nothing to link. */}
+        {isSample ? null : connections.length ? (
+          <SyncButton lastSyncAt={sync?.lastSyncAt} auto />
         ) : (
           <p>
             No watch is linked. <Link to="/connect">Link your watch</Link>

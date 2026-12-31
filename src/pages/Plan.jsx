@@ -4,6 +4,7 @@ import { GlyphMoon, GlyphRun } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
+import Stale from '../components/Stale.jsx'
 import { formatDay, formatKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { usePlan } from '../lib/queries.js'
@@ -78,6 +79,7 @@ const Plan = () => {
   return (
     <div className="page wide plan-page">
       {intro}
+      <Stale query={query} />
       {/* Read before the days, and beside them on a desk. */}
       {note && (
         <div className="column aside">

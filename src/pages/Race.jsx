@@ -9,6 +9,7 @@ import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import ResultLane from '../components/ResultLane.jsx'
 import RunCredit from '../components/RunCredit.jsx'
+import Stale from '../components/Stale.jsx'
 import { RACES, raceName } from '../lib/constants.js'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
@@ -167,6 +168,7 @@ const Race = () => {
 
   return (
     <div className="page wide race-page">
+      <Stale query={query} />
       {/* The words of an answer that is about to be replaced fade. The choice of distance in it does not. */}
       <div className="column" aria-busy={query.isPlaceholderData}>
         <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>

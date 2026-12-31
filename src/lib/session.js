@@ -16,6 +16,16 @@ export function forgetRunner(client) {
   client.getMutationCache().clear()
 }
 
+/**
+ * After a write. What is on screen is asked for again; what is not is dropped, so the next page waits for the new
+ * answer. Kept, it would show the old one first: "up to 10 km" to somebody who has just reported pain. The list of
+ * runs holds no advice, so it stays and is refreshed.
+ */
+export function refreshRunner(client) {
+  client.removeQueries({ queryKey: keys.runner, type: 'inactive', predicate: ({ queryKey }) => queryKey[1] !== 'runs' })
+  client.invalidateQueries({ queryKey: keys.runner })
+}
+
 /** The session ended. Consents go too, so the next person is not shown boxes somebody else ticked. */
 export function markSignedOut(client) {
   client.setQueryData(keys.me, (me) => (me ? { ...me, ...NOBODY } : me))

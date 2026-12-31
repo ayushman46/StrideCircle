@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import Button from '../components/Button.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
+import Stale from '../components/Stale.jsx'
 import { raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDayShort, formatRunMonth } from '../lib/format.js'
 import { useNow, useTitle } from '../lib/hooks.js'
@@ -60,7 +61,9 @@ const Row = ({ run }) => {
 
 const Runs = () => {
   useTitle('Runs')
-  const [limit, setLimit] = useState(PAGE)
+  // Kept with the address, so Back from a run finds the list as long as it was.
+  const limit = useLocation().state?.limit ?? PAGE
+  const navigate = useNavigate()
   const now = useNow()
   const runs = useRuns(limit)
 
@@ -107,14 +110,18 @@ const Runs = () => {
 
   const recent = list.filter((run) => now - Date.parse(run.startAt) <= 30 * 86_400_000).length
 
+  // There are older runs than these. While they are on their way the shorter list is still the one on screen.
+  const isCut = list.length === limit || runs.isPlaceholderData
+
   return (
     <div className="page runs-page list">
+      <Stale query={runs} />
       <div className="page-intro">
         <p className="eyebrow">{QUESTION}</p>
         <h1>
           {recent ? (
             <>
-              You ran <mark>{times(recent)}</mark> in the past 30 days
+              You ran <mark role="none">{times(recent)}{isCut && recent === list.length && ' or more'}</mark> in the past 30 days
             </>
           ) : (
             'We have no runs from the past 30 days'
@@ -132,16 +139,15 @@ const Runs = () => {
           </ul>
         </section>
       ))}
-      {list.length === limit && limit < MOST && (
+      {isCut && (limit < MOST || runs.isPlaceholderData) && (
         <div className="more">
-          <button
-            type="button"
+          <Button
             className="link-button"
-            disabled={runs.isFetching}
-            onClick={() => setLimit((current) => Math.min(MOST, current + PAGE))}
+            busy={runs.isFetching}
+            onClick={() => navigate('.', { replace: true, state: { limit: Math.min(MOST, limit + PAGE) } })}
           >
             Show more runs
-          </button>
+          </Button>
         </div>
       )}
     </div>

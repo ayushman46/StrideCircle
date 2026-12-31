@@ -46,7 +46,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: min(var(--space-4), 4vw);
   width: 100%;
   min-height: var(--top-height);
   padding: var(--space-3) var(--gutter) var(--space-2);
@@ -63,7 +63,8 @@
   line-height: 1.25rem;
   letter-spacing: var(--tracking-tight);
   text-decoration: none;
-  white-space: nowrap;
+  /* On two lines where one would push the button beside it off the screen: a narrow phone, very large text. */
+  min-width: 0;
 }
 
 .wordmark:hover {
@@ -72,8 +73,8 @@
 
 .wordmark svg {
   flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: min(1.75rem, 9vw);
+  height: min(1.75rem, 9vw);
 }
 
 .mark-arc {
@@ -302,6 +303,13 @@ main {
   padding: var(--space-2) var(--space-1) 0;
 }
 
+/* Above every page of the sample: whose runs these are. In line with the page under it. */
+.sample-note {
+  max-width: var(--page);
+  margin: 0 auto var(--space-2);
+  padding: var(--space-2) var(--space-1) 0;
+}
+
 /* A title and a few words on the bare page, before the cards start. */
 .page-intro {
   display: grid;
@@ -490,6 +498,10 @@ main {
 
   .page.wide > .page-head {
     padding-top: 0;
+  }
+
+  .sample-note:has(+ :is(.wide, .two-up)) {
+    max-width: var(--page-wide);
   }
 
   .page.wide > .page-head,

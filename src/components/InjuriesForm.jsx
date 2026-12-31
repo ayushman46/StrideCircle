@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AREAS } from '../lib/constants.js'
 import { useSaveProfile } from '../lib/queries.js'
+import Button from './Button.jsx'
 import Choices from './Choices.jsx'
 import FormError from './FormError.jsx'
 
@@ -25,9 +26,9 @@ const InjuriesForm = ({ initial = [], submitLabel = 'Save past injuries', onSave
       />
       <FormError error={save.error} />
       <div className="actions">
-        <button className="button" type="submit" disabled={save.isPending}>
+        <Button className="button" type="submit" busy={save.isPending}>
           {submitLabel}
-        </button>
+        </Button>
         {children}
       </div>
     </form>

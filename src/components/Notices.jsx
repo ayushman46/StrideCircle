@@ -1,6 +1,7 @@
 import { unreadNotices } from '../lib/account.js'
 import { formatDay } from '../lib/format.js'
 import { useMe, useReadNotice } from '../lib/queries.js'
+import Button from './Button.jsx'
 import FormError from './FormError.jsx'
 
 const Notice = ({ notice, onRead }) => {
@@ -15,9 +16,9 @@ const Notice = ({ notice, onRead }) => {
         <p key={index}>{line}</p>
       ))}
       <FormError error={read.error} />
-      <button type="button" className="button tonal" disabled={read.isPending} onClick={() => read.mutate(notice.id)}>
+      <Button className="button tonal" busy={read.isPending} onClick={() => read.mutate(notice.id)}>
         I have read this
-      </button>
+      </Button>
     </div>
   )
 }

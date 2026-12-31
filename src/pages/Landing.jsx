@@ -83,22 +83,47 @@ const Way = ({ to, look }) => {
 
 // Which button leads depends on the account, which arrives a moment later. Until then the usual pair holds the space
 // without being seen or pressed, so nothing jumps and no button changes under a thumb.
-const Start = ({ me, waiting, on = 'page' }) => {
+// While linking is not open, a sentence that says so stands where that button would be: a button would lead nowhere.
+const Start = ({ account, on = 'page' }) => {
+  const { data: me, isPending: waiting, error, refetch } = account
+  if (!waiting && !me) {
+    return (
+      <div className="actions">
+        <FormError error={error} />
+        <button type="button" className={LOOKS[on].main} onClick={() => refetch()}>
+          Try again
+        </button>
+      </div>
+    )
+  }
   const { main, other } = waysIn(waiting ? { demoAvailable: true } : me)
   return (
     <div className={waiting ? 'actions waiting' : 'actions'}>
       <Way to={main} look={LOOKS[on].main} />
-      {other && <Way to={other} look={LOOKS[on].other} />}
+      {other === 'link' ? (
+        on === 'page' && (
+          <p className="not-open muted small">Linking a watch is not open yet. The sample runner shows every answer.</p>
+        )
+      ) : (
+        other && <Way to={other} look={LOOKS[on].other} />
+      )}
     </div>
   )
 }
+
+// Only our own Settings page leads here after a delete. Anybody can write this address into a link, and then it would
+// not be true.
+const wasDeletedHere = () =>
+  URL.canParse(document.referrer) && new URL(document.referrer).origin === window.location.origin
 
 const Landing = () => {
   useTitle(null)
   const [typed, setTyped] = useState(START_KM)
   const [{ sample, safe, why, race }] = useState(buildExample)
   const [params] = useSearchParams()
-  const { data: me, isPending: waiting } = useMe()
+  const [deleted] = useState(wasDeletedHere)
+  const account = useMe()
+  const me = account.data
   const { linkingOpen } = waysIn(me)
 
   const plannedKm = parseKm(typed)
@@ -108,7 +133,7 @@ const Landing = () => {
 
   return (
     <div className="page landing-page">
-      {params.has('deleted') && !me?.user && (
+      {deleted && params.has('deleted') && !me?.user && (
         <div className="notice" role="status">
           <p>Everything we held about you has been deleted.</p>
           <Unconfirmed brands={params.get('remove')?.split(',')} />
@@ -120,21 +145,19 @@ const Landing = () => {
           <h1 className="display">
             Your plan says{' '}
             <span className="keep">
-              <mark>{plannedKm ?? START_KM} km</mark>.
+              <mark role="none">{plannedKm ?? START_KM} km</mark>.
             </span>{' '}
             Is that too far today?
           </h1>
           <p className="lead">
-            Link your running watch once and get three plain answers: how far is safe today, why a run went the way it
-            did, and what time you can honestly race. It works beside Runna, Garmin Coach or any other plan.
+            Get three plain answers: how far is safe today, why a run went the way it did, and what time you can
+            honestly race. It works beside Runna, Garmin Coach or any other plan.
           </p>
-          <Start me={me} waiting={waiting} />
-          {!linkingOpen && !me.user && (
-            <p className="muted small">Linking a watch is not open yet. The sample runner shows every answer.</p>
-          )}
+          <Start account={account} />
           {wantsInvite(me) && <p className="muted small">For now, a new account needs an invite code.</p>}
         </div>
         <div className="hero-side">
+          <p className="example-note">An example with a made-up runner. Your own answers come from the same code.</p>
           <Answer question="How far is safe today?" answer={safe} highlight level={2} brief="all">
             <DistanceLane
               longestKm={safe.longestKm}
@@ -144,11 +167,11 @@ const Landing = () => {
             />
             <PlanInput value={typed} onChange={setTyped} answer={checked} invalid={invalid} />
           </Answer>
-          <p className="example-note">An example with a made-up runner. Your own answers come from the same code.</p>
         </div>
       </section>
 
       <div className="examples">
+        <p className="example-note">Two more answers for the same made-up runner.</p>
         <Answer question="Why did yesterday’s run go that way?" answer={why} level={2} brief>
           {heat && <HeatScene numbers={heat.numbers} />}
         </Answer>
@@ -189,7 +212,7 @@ const Landing = () => {
             ? 'You sign in on your watch brand’s page, so we never see your password. You can delete everything at any time.'
             : 'Made-up runs, worked out by the real code. You do not need an account.'}
         </p>
-        <Start me={me} waiting={waiting} on="panel" />
+        <Start account={account} on="panel" />
       </section>
     </div>
   )

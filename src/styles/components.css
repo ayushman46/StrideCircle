@@ -55,7 +55,7 @@
   color: var(--ink);
 }
 
-/* How sure we are, said in words. The three marks repeat the words; they are not a score. */
+/* How sure we are, said in words. The marks repeat the words; they are not a score. */
 /* The words go under the marks when there is no room beside them (very large text on a phone). */
 .sure {
   display: flex;
@@ -333,7 +333,7 @@ details[open] > summary .chev {
 
 .button.compact {
   min-height: var(--target);
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-2) min(var(--space-5), 6vw);
   font-size: var(--text-sm);
 }
 
@@ -431,7 +431,8 @@ details[open] > summary .chev {
   text-underline-offset: 0.2em;
 }
 
-.link-button:disabled {
+.link-button:disabled,
+.link-button[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
   text-decoration: none;
@@ -928,6 +929,7 @@ fieldset:has(> .choices.segments) {
   min-height: 5.75rem;
 }
 
+/* Inside the limit is plain, not green: it means "no reason found to run less", and green would say "safe". */
 .verdict {
   display: flex;
   flex-wrap: wrap;
@@ -936,7 +938,7 @@ fieldset:has(> .choices.segments) {
   align-content: center;
   padding: var(--space-4) min(var(--space-4), 5vw);
   border-radius: var(--radius-md);
-  background: var(--accent-soft);
+  background: var(--sunken);
   color: var(--ink);
 }
 
@@ -948,7 +950,6 @@ fieldset:has(> .choices.segments) {
 
 .verdict strong {
   display: block;
-  color: var(--accent-ink);
 }
 
 .verdict p + p {
@@ -959,7 +960,7 @@ fieldset:has(> .choices.segments) {
 
 .verdict .glyph {
   background: var(--surface);
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .verdict.over {
@@ -978,7 +979,6 @@ fieldset:has(> .choices.segments) {
 .verdict.idle {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  background: var(--sunken);
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--lh-sm);

@@ -8,7 +8,10 @@ const TRACK = 28
 const START = 8
 const END = 92
 
-/** The same lane, measured in time: a band that is densest at the likely time, fast on the left, slow on the right. */
+/**
+ * The same lane, measured in time: a band that is densest at the likely time, fast on the left, slow on the right. It
+ * fades out past both ends and has no edge there: a race can end outside the range, and some do.
+ */
 const RangeLane = ({ lowSec, midSec, highSec }) => {
   const id = useId()
   const stage = useRef(null)
@@ -23,12 +26,14 @@ const RangeLane = ({ lowSec, midSec, highSec }) => {
           <svg height={TRACK} focusable="false">
             <defs>
               <linearGradient id={id}>
-                <stop className="band-end" offset="0" />
-                <stop className="band-mid" offset={share.toFixed(3)} />
-                <stop className="band-end" offset="1" />
+                <stop className="band-out" offset="0" />
+                <stop className="band-end" offset={START / 100} />
+                <stop className="band-mid" offset={(mid / 100).toFixed(3)} />
+                <stop className="band-end" offset={END / 100} />
+                <stop className="band-out" offset="1" />
               </linearGradient>
             </defs>
-            <rect x={`${START}%`} y="0" width={`${END - START}%`} height={TRACK} rx={TRACK / 2} fill={`url(#${id})`} />
+            <rect x="0" y="0" width="100%" height={TRACK} fill={`url(#${id})`} />
           </svg>
         </div>
         <svg className="lane-marks" focusable="false">

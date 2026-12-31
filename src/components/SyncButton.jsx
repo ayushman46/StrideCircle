@@ -4,6 +4,7 @@ import { formatAgo } from '../lib/format.js'
 import { useNow } from '../lib/hooks.js'
 import { useSync } from '../lib/queries.js'
 import { sayResult } from '../lib/sync.js'
+import Button from './Button.jsx'
 
 const HOUR = 3_600_000
 let lastAutoSync = 0
@@ -26,9 +27,9 @@ const SyncButton = ({ lastSyncAt, auto }) => {
   return (
     <div className="sync">
       <div className="split-row">
-        <button type="button" className="link-button" onClick={() => mutate()} disabled={sync.isPending}>
+        <Button className="link-button" onClick={() => mutate()} busy={sync.isPending}>
           {sync.isPending ? 'Checking for new runs' : 'Check for new runs'}
-        </button>
+        </Button>
         {lastSyncAt && !sync.isPending && (
           <span className="sources">Last checked {formatAgo(lastSyncAt, now)}</span>
         )}

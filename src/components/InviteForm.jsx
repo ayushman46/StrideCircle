@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { useSendInvite } from '../lib/queries.js'
+import Button from './Button.jsx'
 
 const problem = (error) =>
   error?.code === 'bad_invite' ? 'That code did not work. Check it for typing mistakes, then try again.' : error?.message
@@ -49,9 +50,9 @@ const InviteForm = ({ onReturning }) => {
         </div>
       </div>
       <div className="actions">
-        <button className="button" type="submit" disabled={send.isPending}>
+        <Button className="button" type="submit" busy={send.isPending}>
           Use this code
-        </button>
+        </Button>
         <button type="button" className="link-button" onClick={onReturning}>
           I have been here before
         </button>

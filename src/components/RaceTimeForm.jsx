@@ -3,6 +3,7 @@ import { RACES } from '../lib/constants.js'
 import { localDay, raceDateProblem } from '../lib/dates.js'
 import { useSaveProfile } from '../lib/queries.js'
 import { EMPTY_TIME, timeProblem, toFields, toSeconds } from '../lib/time.js'
+import Button from './Button.jsx'
 import Choices from './Choices.jsx'
 import FormError from './FormError.jsx'
 import TimeField from './TimeField.jsx'
@@ -27,7 +28,15 @@ const RaceTimeForm = ({ initial, submitLabel = 'Save my race time', onSaved, chi
   return (
     <form className="stack" onSubmit={submit} noValidate>
       <Choices legend="Race distance" options={RACES} value={distanceM} onChange={setDistanceM} />
-      <TimeField legend="Your finish time" value={time} onChange={setTime} error={errors.time} />
+      <TimeField
+        legend="Your finish time"
+        value={time}
+        onChange={(value) => {
+          setTime(value)
+          setErrors((found) => ({ ...found, time: null }))
+        }}
+        error={errors.time}
+      />
       <div className="field">
         <label htmlFor={`${id}-date`}>Date</label>
         <p className="hint" id={`${id}-hint`}>
@@ -39,7 +48,10 @@ const RaceTimeForm = ({ initial, submitLabel = 'Save my race time', onSaved, chi
           type="date"
           max={latest}
           value={date}
-          onChange={(event) => setDate(event.target.value)}
+          onChange={(event) => {
+            setDate(event.target.value)
+            setErrors((found) => ({ ...found, date: null }))
+          }}
           aria-invalid={errors.date ? true : undefined}
           aria-describedby={errors.date ? `${id}-hint ${id}-error` : `${id}-hint`}
         />
@@ -51,9 +63,9 @@ const RaceTimeForm = ({ initial, submitLabel = 'Save my race time', onSaved, chi
       </div>
       <FormError error={save.error} />
       <div className="actions">
-        <button className="button" type="submit" disabled={save.isPending}>
+        <Button className="button" type="submit" busy={save.isPending}>
           {submitLabel}
-        </button>
+        </Button>
         {children}
       </div>
     </form>

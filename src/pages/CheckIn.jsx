@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import Button from '../components/Button.jsx'
 import CheckInForm from '../components/CheckInForm.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
 import { GlyphHeart, GlyphTick } from '../components/icons.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
+import Stale from '../components/Stale.jsx'
 import { areaName, painName } from '../lib/constants.js'
 import { formatDay } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
@@ -55,15 +57,14 @@ const Past = ({ items }) => {
             <b className="day">{formatDay(item.at, { weekday: 'short', day: 'numeric', month: 'short' })}</b>
             <p className="said small">{describe(item)}</p>
             {item.note && <p className="said small muted">{item.note}</p>}
-            <button
-              type="button"
+            <Button
               className="link-button"
-              disabled={remove.isPending}
+              busy={remove.isPending}
               onClick={() => remove.mutate(item.id, { onSuccess: () => setRemoved((count) => count + 1) })}
               aria-label={`Remove check-in from ${formatDay(item.at)}`}
             >
               Remove
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -124,6 +125,7 @@ const CheckIn = () => {
       </div>
 
       <div className="column aside">
+        <Stale query={list} />
         {!saved && hurts && <PainAnswer pain={pain} />}
         {list.isError && !list.data && (
           <ErrorState inline error={list.error} onRetry={list.refetch} title="Past check-ins did not load" />

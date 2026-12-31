@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation, useNavigationType } from 'react-router-dom'
 import { canonicalFor } from './site.js'
 
 const SITE = 'Stride Circle'
@@ -45,6 +46,82 @@ export function usePageName() {
     return () => watcher.disconnect()
   }, [])
   return name
+}
+
+/** Puts the focus on the page itself, for when the button that had it is gone. */
+export const focusMain = () => document.getElementById('main')?.focus({ preventScroll: true })
+
+const FRAMES = 30
+
+/**
+ * Where the page stands after a move inside the site. A new page starts at the top, with the focus on it; Back and
+ * Forward return to where somebody was reading. The browser cannot do that by itself here, because it moves before
+ * the page is drawn.
+ */
+export function usePlace() {
+  const { pathname, hash, key } = useLocation()
+  const isBack = useNavigationType() === 'POP'
+  const here = useRef({ pathname, key })
+  const heights = useRef(new Map())
+
+  useEffect(() => {
+    const note = () => heights.current.set(here.current.key, window.scrollY)
+    // A page that is loaded again is still put back by the browser.
+    const leave = () => { window.history.scrollRestoration = 'auto' }
+    const arrive = () => { window.history.scrollRestoration = 'manual' }
+    arrive()
+    window.addEventListener('scroll', note, { passive: true })
+    window.addEventListener('pagehide', leave)
+    window.addEventListener('pageshow', arrive)
+    return () => {
+      leave()
+      window.removeEventListener('scroll', note)
+      window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', arrive)
+    }
+  }, [])
+
+  // Before the browser paints, so that a scroll the new page causes is never noted as the old page's.
+  useLayoutEffect(() => {
+    const before = here.current
+    if (before.key === key && before.pathname === pathname) return undefined
+    here.current = { pathname, key }
+    const isNewPage = before.pathname !== pathname
+    const height = isBack && !hash ? heights.current.get(key) : undefined
+    if (isNewPage) focusMain()
+    if (height === undefined) {
+      if (isNewPage) window.scrollTo(0, 0)
+      heights.current.set(key, window.scrollY)
+      return undefined
+    }
+    // A long list can take a moment to be as long as it was.
+    let left = FRAMES
+    let frame
+    const go = () => {
+      window.scrollTo(0, height)
+      left -= 1
+      if (left > 0 && window.scrollY < height - 1) frame = requestAnimationFrame(go)
+    }
+    go()
+    return () => cancelAnimationFrame(frame)
+  }, [pathname, hash, key, isBack])
+}
+
+/** Takes somebody to the part of the page that the address names, once that part is drawn. */
+export function useHashTarget() {
+  const { hash, key } = useLocation()
+  useEffect(() => {
+    if (!hash) return undefined
+    // After usePlace, which starts every new page at the top.
+    const frame = requestAnimationFrame(() => {
+      const part = document.getElementById(hash.slice(1))
+      if (!part) return
+      part.scrollIntoView()
+      const target = part.matches('[tabindex]') ? part : part.querySelector('summary, [tabindex]')
+      target?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [hash, key])
 }
 
 export function useDebounced(value, ms = 300) {

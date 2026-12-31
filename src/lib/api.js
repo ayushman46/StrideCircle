@@ -18,9 +18,47 @@ export class OfflineError extends ApiError {
   }
 }
 
+/** An answer that never comes. A phone that lost its signal can otherwise wait for minutes without a word. */
+export class SlowError extends ApiError {
+  constructor() {
+    super({
+      code: 'slow',
+      status: 0,
+      message: 'Stride Circle is taking too long to answer. Wait a moment, then try again.',
+    })
+    this.name = 'SlowError'
+  }
+}
+
+const READ_MS = 20_000
+
+// For reading only. A sync or a delete can rightly take minutes, and stopping to listen would not stop it.
+async function read(path, signal, waitMs) {
+  const stop = new AbortController()
+  const pass = () => stop.abort()
+  let isSlow = false
+  const timer = setTimeout(() => {
+    isSlow = true
+    stop.abort()
+  }, waitMs)
+  signal?.addEventListener('abort', pass)
+  if (signal?.aborted) pass()
+  try {
+    return await ask(path, { signal: stop.signal })
+  } catch (error) {
+    throw isSlow ? new SlowError() : error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', pass)
+  }
+}
+
+export const request = (path, { method = 'GET', body, signal, waitMs = READ_MS } = {}) =>
+  method === 'GET' ? read(path, signal, waitMs) : ask(path, { method, body, signal })
+
 const FALLBACK = 'Something went wrong on our side. Wait a moment, then try again.'
 
-export async function request(path, { method = 'GET', body, signal } = {}) {
+async function ask(path, { method = 'GET', body, signal }) {
   let response
   try {
     response = await fetch(`/api${path}`, {

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import AiFacts from '../components/AiFacts.jsx'
+import Button from '../components/Button.jsx'
 import Choices from '../components/Choices.jsx'
 import Drawer from '../components/Drawer.jsx'
 import FormError from '../components/FormError.jsx'
@@ -14,7 +15,7 @@ import { brandList, renewals } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
 import { areaName, brandName, raceName, RACES } from '../lib/constants.js'
 import { formatClock, formatDay } from '../lib/format.js'
-import { useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
+import { useFocusOnChange, useHashTarget, useNow, useTitle } from '../lib/hooks.js'
 import { linkStatus, moreToCome } from '../lib/sync.js'
 import {
   useAgree,
@@ -72,14 +73,13 @@ const Watch = ({ connection, onUnlinked }) => {
         </p>
         <FormError error={unlink.error} />
         <div className="actions">
-          <button
-            type="button"
+          <Button
             className="button danger"
-            disabled={unlink.isPending}
+            busy={unlink.isPending}
             onClick={() => unlink.mutate({ id: connection.id, runs })}
           >
             {runs === 'delete' ? `Unlink ${name} and delete its runs` : `Unlink ${name}`}
-          </button>
+          </Button>
         </div>
       </Drawer>
     </li>
@@ -116,14 +116,13 @@ const Forget = ({ patch, label, onSaved }) => {
   const save = useSaveProfile()
   return (
     <>
-      <button
-        type="button"
+      <Button
         className="link-button"
-        disabled={save.isPending}
+        busy={save.isPending}
         onClick={() => save.mutate(patch, { onSuccess: onSaved })}
       >
         {label}
-      </button>
+      </Button>
       <FormError error={save.error} />
     </>
   )
@@ -139,14 +138,13 @@ const Goal = ({ initial, onSaved }) => {
       <Choices legend="Race you are aiming for" options={GOALS} value={goal} onChange={setGoal} />
       <FormError error={save.error} />
       <div className="actions">
-        <button
-          type="button"
+        <Button
           className="button"
-          disabled={save.isPending}
+          busy={save.isPending}
           onClick={() => save.mutate({ goalDistanceM: goal }, { onSuccess: onSaved })}
         >
           Save race goal
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -224,9 +222,9 @@ const StorageRenewal = () => {
       <HealthData />
       <FormError error={agree.error} />
       <div className="actions">
-        <button type="button" className="button" disabled={agree.isPending} onClick={() => agree.mutate()}>
+        <Button className="button" busy={agree.isPending} onClick={() => agree.mutate()}>
           I agree
-        </button>
+        </Button>
       </div>
     </section>
   )
@@ -248,13 +246,13 @@ const AiChoice = ({ on, changed }) => {
       )}
       <FormError error={save.error} />
       <div className="actions">
-        <button type="button" className="button tonal" disabled={save.isPending} onClick={() => save.mutate(!on)}>
+        <Button className="button tonal" busy={save.isPending} onClick={() => save.mutate(!on)}>
           {on ? 'Turn off AI wording' : 'Turn on AI wording'}
-        </button>
+        </Button>
         {changed && (
-          <button type="button" className="link-button" disabled={save.isPending} onClick={() => save.mutate(false)}>
+          <Button className="link-button" busy={save.isPending} onClick={() => save.mutate(false)}>
             Leave it off
-          </button>
+          </Button>
         )}
       </div>
     </section>
@@ -296,9 +294,9 @@ const DeleteEverything = () => {
         </div>
         <FormError error={remove.error} />
         <div className="actions">
-          <button type="submit" className="button danger" disabled={!armed || remove.isPending}>
+          <Button type="submit" className="button danger" disabled={!armed} busy={remove.isPending}>
             Delete everything
-          </button>
+          </Button>
         </div>
       </form>
     </Drawer>
@@ -307,6 +305,7 @@ const DeleteEverything = () => {
 
 const Settings = () => {
   useTitle('Settings')
+  useHashTarget()
   const { data: me } = useMe()
   const logOut = useLogOut()
   const profile = me.user?.profile ?? {}
@@ -373,14 +372,14 @@ const Settings = () => {
           </div>
           <DeleteEverything />
         </section>
-        <section className="card">
-          <h2 className="title">{me.user?.isDemo ? 'Leave the sample' : 'Log out'}</h2>
+        <section className="card" id="leave">
+          <h2 className="title" tabIndex={-1}>{me.user?.isDemo ? 'Leave the sample' : 'Log out'}</h2>
           <p>{leaving}</p>
           <FormError error={logOut.error} />
           <div className="actions">
-            <button type="button" className="button tonal" disabled={logOut.isPending} onClick={() => logOut.mutate()}>
+            <Button className="button tonal" busy={logOut.isPending} onClick={() => logOut.mutate()}>
               {me.user?.isDemo ? 'Leave the sample' : 'Log out'}
-            </button>
+            </Button>
           </div>
         </section>
       </div>

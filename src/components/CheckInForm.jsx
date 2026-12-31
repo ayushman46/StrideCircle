@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { AREAS, PAIN } from '../lib/constants.js'
 import { useSaveCheckIn } from '../lib/queries.js'
+import Button from './Button.jsx'
 import Choices from './Choices.jsx'
 import Drawer from './Drawer.jsx'
 import FormError from './FormError.jsx'
@@ -28,6 +29,12 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
   const save = useSaveCheckIn()
   const hurts = pain > 0
 
+  // What was missing is being filled in, so it no longer says that it is missing.
+  const answer = (set) => (value) => {
+    set(value)
+    setError(null)
+  }
+
   const submit = (event) => {
     event.preventDefault()
     if (pain === null) {
@@ -54,10 +61,10 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
 
   return (
     <form className="checkin" onSubmit={submit} noValidate>
-      <Choices legend="Any pain?" options={PAIN} value={pain} onChange={setPain} />
+      <Choices legend="Any pain?" options={PAIN} value={pain} onChange={answer(setPain)} />
       {hurts && (
         <>
-          <Choices legend="Where?" options={AREAS} value={area} onChange={setArea} />
+          <Choices legend="Where?" options={AREAS} value={area} onChange={answer(setArea)} />
           <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />
         </>
       )}
@@ -95,9 +102,9 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
       </Drawer>
       <FormError error={error ?? save.error} />
       <div className="checkin-save actions">
-        <button className="button" type="submit" disabled={save.isPending}>
+        <Button className="button" type="submit" busy={save.isPending}>
           Save check-in
-        </button>
+        </Button>
         {onCancel && (
           <button type="button" className="link-button" onClick={onCancel}>
             Not now

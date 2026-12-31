@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useAgree } from '../lib/queries.js'
 import { useTitle } from '../lib/hooks.js'
+import Button from './Button.jsx'
 import FormError from './FormError.jsx'
 import HealthData from './HealthData.jsx'
 import { Arrow } from './icons.jsx'
@@ -27,9 +28,9 @@ const ConsentRenewal = ({ onLater }) => {
           <HealthData />
           <FormError error={agree.error} />
           <div className="actions">
-            <button type="button" className="button" disabled={agree.isPending} onClick={() => agree.mutate()}>
+            <Button className="button" busy={agree.isPending} onClick={() => agree.mutate()}>
               I agree
-            </button>
+            </Button>
             <button type="button" className="button tonal" onClick={onLater}>
               Not now
             </button>

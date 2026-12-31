@@ -24,6 +24,13 @@
   margin-top: calc(var(--space-2) * -1);
 }
 
+/* It stands where the second button stands on other days, and is as tall, so nothing moves when it is known. */
+.landing-page .not-open {
+  flex: 1 1 14rem;
+  align-content: center;
+  min-height: var(--control-height);
+}
+
 /* The sun, rising behind the top corner of the page. Decoration: it sits under everything and takes no room. */
 .landing-page .hero-sun {
   position: absolute;
@@ -54,6 +61,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--stack);
+}
+
+.landing-page .examples > .example-note {
+  grid-column: 1 / -1;
 }
 
 /* Two example cards side by side are as tall as each other, with the numbers row at the foot of both. */
