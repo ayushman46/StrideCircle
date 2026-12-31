@@ -42,7 +42,8 @@ export function isoDurationSec(text) {
 
 /** start_time is the runner's local time without an offset. The offset is in minutes. */
 function startOf(exercise, fallbackOffsetMin) {
-  const offset = toNumber(exercise.start_time_utc_offset) ?? fallbackOffsetMin ?? 0
+  // An offset that is no time zone is left out. It once made a date that cannot be written, which ended the whole sync.
+  const offset = [toNumber(exercise.start_time_utc_offset), fallbackOffsetMin].find((min) => Number.isFinite(min) && Math.abs(min) <= 14 * 60) ?? 0
   const local = Date.parse(`${String(exercise.start_time).replace(/Z$/, '')}Z`)
   return Number.isFinite(local) ? { startAt: new Date(local - offset * 60_000).toISOString(), utcOffsetMin: offset } : null
 }

@@ -206,6 +206,53 @@ test('a real pause is not taken for a clock that was set', () => {
   }
 })
 
+test('records written after the last stop, while the runner looks at the watch, are not part of the run', () => {
+  const after = range(1, 40).map((sec) => record(T0 + SEC + sec, { d: 5000 + (sec % 3), hr: 110 }))
+  assertSteady5k(toStored(parseFit(fitFile([fileId(T0), go, ...steady(), stop(), ...after, ...tail()]))), 'with totals')
+  assertSteady5k(toStored(parseFit(fitFile([fileId(T0), go, ...steady(), stop(), ...after])), { known: { sport: 'run' } }), 'without totals')
+  // A stop that was not the last one: the runner went on, and the watch did not write the start.
+  const wentOn = toStored(parseFit(fitFile([
+    fileId(T0), go, ...range(0, 600).map((sec) => record(T0 + sec, { d: sec * 4, hr: 150 })), timerEvent(T0 + 600, 'stopAll'),
+    ...range(690, 1340).map((sec) => record(T0 + sec, { d: (sec - 90) * 4, hr: 150 })), session({ start: T0, end: T0 + 1340, timer: 1250, d: 5000 }),
+  ])))
+  assertPaused5k(wentOn)
+})
+
+test('laps in miles, the pause written as "stop and disable", and a climb in the long altitude field', () => {
+  // A lap every 1609.34 m, which is every 402.335 s. The kilometres are still ours: 250 s each.
+  const miles = [0, 1, 2].map((i) => lap({ start: T0 + Math.round(i * 402.335), end: T0 + Math.round((i + 1) * 402.335), d: 1609.34 }))
+  const rest = lap({ start: T0 + 1207, end: T0 + SEC, d: 5000 - 3 * 1609.34 })
+  assertSteady5k(toStored(parseFit(fitFile([fileId(T0), go, ...steady(), stop(), ...miles, rest, session(totals()), activity(T0 + SEC, 330)]))), 'laps in miles')
+
+  // Event type 9, stop_disable_all, is what some watches write for a pause.
+  const disable = (sec) => ({ mesg: 21, fields: [[253, 'uint32', T0 + sec], [0, 'enum', 0], [1, 'enum', 9]] })
+  assertPaused5k(toStored(parseFit(fitFile([
+    fileId(T0), go, ...range(0, 600).map((sec) => record(T0 + sec, { d: sec * 4, hr: 150 })), disable(600), timerEvent(T0 + 690, 'start'),
+    ...range(690, 1340).map((sec) => record(T0 + sec, { d: (sec - 90) * 4, hr: 150 })), disable(1340), session({ start: T0, end: T0 + 1340, timer: 1250, d: 5000 }),
+  ]))))
+
+  // Field 78, enhanced_altitude, in 0.2 m steps with the short field marked invalid. 8 cm a second for 1250 s is 100 m.
+  const climbing = range(0, SEC).map((sec) => ({
+    mesg: 20, fields: [[253, 'uint32', T0 + sec], [78, 'uint32', Math.round((900 + sec * 0.08 + 500) * 5)], [2, 'uint16', INVALID.uint16], [5, 'uint32', sec * 400]],
+  }))
+  const climbed = toStored(parseFit(whole(climbing)))
+  assertSteady5k(climbed)
+  assert.equal(climbed.elevationGainM, 100)
+})
+
+test('waiting for satellites with the watch running is time on the watch, not a pause', () => {
+  // 45 s of records with a heart rate and no distance, then 5 km. The watch says 1295 s, and so do we.
+  const run = toStored(parseFit(fitFile([
+    fileId(T0), go, ...range(0, 44).map((sec) => record(T0 + sec, { hr: 100 })), ...range(45, SEC + 45).map((sec) => record(T0 + sec, { d: (sec - 45) * 4, hr: 150 })),
+    stop(SEC + 45), session({ start: T0, end: T0 + SEC + 45, d: 5000 }),
+  ])))
+  assert.deepEqual([run.distanceM, run.elapsedSec, run.timerSec, run.pausedSec], [5000, 1295, 1295, 0])
+  assert.deepEqual(run.splits.map((split) => split.sec), [295, 250, 250, 250, 250])
+  assert.deepEqual([effort(run, 1000).nonstopSec, effort(run, 5000).nonstopSec], [250, 1250])
+  // (45 * 100 + 1250 * 150) / 1295 = 148.3
+  assert.equal(run.avgHr, 148)
+})
+
 test('a treadmill run with a foot pod', () => {
   const run = toStored(parseFit(fitFile([fileId(T0), go, ...steady(), stop(), ...tail({ sub: SUB.treadmill })])))
   assertSteady5k(run)

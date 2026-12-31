@@ -1,4 +1,4 @@
-import { MAX_FILE_BYTES, cleanPoints, gunzipIfNeeded, parseTcx, toRun, usableTrack } from '../import/index.js'
+import { MAX_FILE_BYTES, MAX_SPEED, cleanPoints, gunzipIfNeeded, parseTcx, toRun, usableTrack } from '../import/index.js'
 import { ProviderError } from './errors.js'
 import { FORM_HEADERS, failFor, formBody, isOk, parseJson, withFileMemory } from './http.js'
 import {
@@ -31,6 +31,13 @@ const SPORTS = {
 
 const hasScope = (tokens, scope) => (tokens.scope ?? '').split(/\s+/).includes(scope)
 const seconds = (duration) => toNumber(String(duration ?? '').replace(/s$/, ''))
+/** A heart rate a living runner can have, or null. */
+const heartRate = (value) => (toNumber(value) >= 30 && toNumber(value) <= 240 ? toNumber(value) : null)
+/** Moving time, or null when it is no time at all or too short for the distance: -5 s, or 1 km in 20 s. */
+const activeSeconds = (duration, metres) => {
+  const active = seconds(duration)
+  return active > 0 && metres / active <= MAX_SPEED ? active : null
+}
 const list = (value) => (Array.isArray(value) ? value.filter(Boolean) : [])
 const ms = (value) => {
   const time = Date.parse(value ?? '')
@@ -73,9 +80,9 @@ function fromSplits(exercise, startMs, endMs, pauses) {
     .map((split) => ({
       from: ms(split.startTime),
       to: ms(split.endTime),
-      active: seconds(split.activeDuration),
+      active: activeSeconds(split.activeDuration, (toNumber(split.metricsSummary?.distanceMillimeters) ?? 0) / 1000),
       metres: (toNumber(split.metricsSummary?.distanceMillimeters) ?? 0) / 1000,
-      hr: toNumber(split.metricsSummary?.averageHeartRateBeatsPerMinute),
+      hr: heartRate(split.metricsSummary?.averageHeartRateBeatsPerMinute),
     }))
     .filter((split) => split.from !== null && split.to > split.from && split.metres > 0)
     .sort((a, b) => a.from - b.from)
@@ -183,7 +190,7 @@ export function createFitbit({ http, env, now }) {
       utcOffsetMin: offset === null ? undefined : Math.round(offset / 60),
     }
     const metrics = exercise.metricsSummary ?? {}
-    const active = seconds(exercise.activeDuration)
+    const active = activeSeconds(exercise.activeDuration, (toNumber(metrics.distanceMillimeters) ?? 0) / 1000)
     const summary = {
       distanceM: (toNumber(metrics.distanceMillimeters) ?? 0) / 1000,
       elapsedSec: (endMs - startMs) / 1000,
@@ -215,16 +222,24 @@ export function createFitbit({ http, env, now }) {
     const built = fromSplits(exercise, startMs, endMs, pauses)
     const run = built && toRun({ ...common, parsed: { track: built.track, summary }, detail: 'splits' })
     if (!run) return toRun({ ...common, parsed: { track: null, summary } })
-    if (pauses) return { ...run, splits: built.splits }
+    // Kilometres the run is too short to hold were never kilometres. Nor can they add up to more time than the run moved:
+    // without their own moving time they are by the clock.
+    const fitting = (splits, timerSec) => (splits.length * 980 <= run.distanceM &&
+      splits.reduce((sum, split) => sum + split.sec, 0) <= timerSec + splits.length ? splits : [])
+    if (pauses) return { ...run, splits: fitting(built.splits, run.timerSec) }
     // There was a pause somewhere, or we cannot tell. Then no effort can be called nonstop.
-    const timerSec = active === null ? run.elapsedSec : Math.round(Math.min(active, summary.elapsedSec))
+    // The splits can end before the exercise does, and can add up to less than its total. The moving time has to
+    // fit what the splits show.
+    const rounded = active === null ? 0 : Math.round(Math.min(active, run.elapsedSec))
+    const moving = rounded > 0 && run.distanceM / rounded <= MAX_SPEED ? rounded : null
+    const timerSec = moving ?? run.elapsedSec
     return {
       ...run,
       timerSec,
-      pausedSec: active === null ? null : run.elapsedSec - timerSec,
+      pausedSec: moving ? run.elapsedSec - timerSec : null,
       pauseCount: null,
       efforts: [],
-      splits: built.splits,
+      splits: fitting(built.splits, timerSec),
     }
   }
 
