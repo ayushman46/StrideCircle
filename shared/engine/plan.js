@@ -1,4 +1,4 @@
-import { formatDay, formatKm } from './format.js'
+import { formatDay, formatKm, formatKmExact } from './format.js'
 import { jumpWords, recentBreak, recentJumps } from './jumps.js'
 import { areaName, patternFrom, recentPain } from './pain.js'
 import { bestEffort } from './race.js'
@@ -130,7 +130,7 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, j
     return {
       kind: 'stretch_long_run',
       headline: `Make one run a little longer this week, up to ${formatKm(toKm * 1000)}.`,
-      detail: `Your longest run in the last 30 days is ${formatKm(safe.longestKm * 1000)}. Your goal needs a bit more than that, and small steps get you there. Keep the pace easy.`,
+      detail: `Your longest run in the last 30 days is ${formatKmExact(safe.longestKm * 1000)}. Your goal needs a bit more than that, and small steps get you there. Keep the pace easy.`,
     }
   }
 
@@ -250,7 +250,8 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
     const isMile = action.testM < 5000
     const km = fit(Math.max(easyKm, isMile ? 2.5 : 6))
     put(indexes[1], 'quality', km, `Warm up, then run one strong ${isMile ? 'mile' : '5 km'} without stopping.`)
-  } else if (perWeek >= 3 && easyKm >= 3 && !painTwoWeeks.max) {
+  } else if (!action.runCount && perWeek >= 3 && easyKm >= 3 && !painTwoWeeks.max) {
+    // Faster running is for a habit of three runs a week, not for a week that adds a run or has only just reached three.
     put(indexes[1], 'quality', easyKm, 'Warm up, run a few short faster stretches, then finish easy.')
   }
   return {

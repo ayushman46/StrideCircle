@@ -168,7 +168,9 @@ export function checkAiText(text, facts) {
   const spelled = spellOut(clean).replace(/\bnot a bad (?:run|day)\b/g, 'fine')
   const sentences = splitSentences(spelled)
 
+  // "Not a guarantee" is ours to say. A guarantee is nobody's, even though the word is in our text.
   const withoutDenials = spelled.replace(/\b(?:not|no) (?:a )?guaranteed?\b/g, ' ')
+  if (/\bguarante/.test(withoutDenials)) return refuse('guarantee_wording')
   if (GUARANTEE.some((pattern) => pattern.test(withoutDenials) && !isOurs(pattern, withoutDenials, sourceText))) return refuse('guarantee_wording')
   if (PUT_DOWN.some((pattern) => pattern.test(spelled) && !isOurs(pattern, spelled, sourceText))) return refuse('shaming_wording')
   for (const [one, other] of OPPOSITES) {

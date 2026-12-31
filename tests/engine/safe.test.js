@@ -22,7 +22,9 @@ describe('the limit', () => {
   test('is never above 110% for any distance', () => {
     for (let m = 500; m < 43000; m += 37) {
       const limit = limitFor(m)
-      assert.ok(limit * 1000 <= m * 1.1 + 1e-6 && limit * 1000 > m * 1.1 - 100 - 1e-6, `${m} -> ${limit}`)
+      // The longest run is shown in whole tens of metres, rounded down, and the limit is that figure plus 10%.
+      const shownM = Math.floor(m / 10) * 10
+      assert.ok(limit * 1000 <= m * 1.1 + 1e-6 && limit * 1000 > shownM * 1.1 - 100 - 1e-6, `${m} -> ${limit}`)
     }
   })
   test('uses one longest run, not the total', () => {

@@ -68,6 +68,13 @@ describe('the plan, the weekly tip and the distance for today', () => {
       if (['ease_pain', 'recover_from_jump', 'start_short'].includes(weekly.kind)) assert.equal(hard.length, 0)
     })
   })
+  test('a tip that says to keep runs easy, or to add an easy one, comes without a faster run', () => {
+    each(({ weekly, plan }) => {
+      if (/Keep them easy|^Add one short, easy run/.test(`${weekly.headline} ${weekly.detail}`)) {
+        assert.ok(plan.days.every((d) => d.kind !== 'quality'), plan.days.map((d) => d.kind).join(' '))
+      }
+    })
+  })
   test('a tip to add a run, or to keep the number, is what the plan does', () => {
     each(({ weekly, running, plan }) => {
       const recorded = Number(weekly.detail.match(/You recorded (\d+) runs?/)?.[1])

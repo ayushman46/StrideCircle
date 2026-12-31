@@ -1,5 +1,5 @@
 import { useId, useRef } from 'react'
-import { formatKm } from '../lib/format.js'
+import { formatKm, formatKmExact } from '../lib/format.js'
 import { useWidth } from '../lib/measure.js'
 import LaneFlag from './LaneFlag.jsx'
 
@@ -12,10 +12,12 @@ const ROOM = 1.46
 const STILL = 1.75
 
 const km = (value) => formatKm(value * 1000)
+// Shown as the engine's sentence shows it, so that this figure plus 10% is always the limit beside it.
+const exactKm = (value) => formatKmExact(value * 1000)
 
 function describe({ longestKm, limitKm, plannedKm, over }) {
   const parts = []
-  if (longestKm) parts.push(`Longest recent run ${km(longestKm)}.`)
+  if (longestKm) parts.push(`Longest recent run ${exactKm(longestKm)}.`)
   parts.push(`Limit ${km(limitKm)}.`)
   if (plannedKm) parts.push(`Plan ${km(plannedKm)}, ${over ? 'past' : 'inside'} the limit.`)
   return parts.join(' ')
@@ -77,7 +79,7 @@ const DistanceLane = ({ longestKm, limitKm, plannedKm = null, over = false }) =>
         {longestKm > 0 && (
           <li>
             <span className="swatch" />
-            Longest lately <b>{km(longestKm)}</b>
+            Longest lately <b>{exactKm(longestKm)}</b>
           </li>
         )}
         {plannedKm > 0 && (

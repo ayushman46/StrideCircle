@@ -266,16 +266,22 @@ export function readSleep(result) {
   for (const json of replyJson(result)) {
     walk(json, (object) => {
       const entries = Object.entries(object)
-      const date = entries.find(([name, value]) => /date|day/i.test(name) && /^\d{4}-?\d\d-?\d\d$/.test(String(value)))?.[1]
+      const isDate = ([name, value]) => /date|day/i.test(name) && /^\d{4}-?\d\d-?\d\d$/.test(String(value))
+      const date = entries.find(isDate)?.[1]
       if (!date) return
-      const sleeps = entries.filter(([name, value]) => /sleep/i.test(name) && !/score|ratio|nap|awake|start|end|window|deep|light|rem/i.test(name) &&
-        (typeof value === 'number' || typeof value === 'string'))
-      const [name, value] = sleeps.find(([label]) => /main/i.test(label)) ?? sleeps[0] ?? []
-      if (!name) return
-      const number = toNumber(value)
-      // A bare number counts only when its name says the unit.
-      const minutes = number === null ? minutesOf(value) : /min/i.test(name) ? number : /sec/i.test(name) ? number / 60 : null
-      add(String(date).replace(/^(\d{4})-?(\d\d)-?(\d\d)$/, '$1-$2-$3'), minutes)
+      // The date can be called "sleepDate". It is the date, and never the length of the sleep.
+      const sleeps = entries.filter((entry) => !isDate(entry) && /sleep/i.test(entry[0]) &&
+        !/score|ratio|nap|awake|start|end|window|deep|light|rem/i.test(entry[0]) &&
+        (typeof entry[1] === 'number' || typeof entry[1] === 'string'))
+      const lengths = sleeps.map(([name, value]) => {
+        const number = toNumber(value)
+        // A bare number counts only when its name says the unit.
+        const minutes = number === null ? minutesOf(value) : /min/i.test(name) ? number : /sec/i.test(name) ? number / 60 : null
+        return { name, minutes }
+      }).filter(({ minutes }) => minutes !== null)
+      // A field such as "sleepType" is not a length, so the first one that is counts, the main sleep before any other.
+      const length = lengths.find(({ name }) => /main/i.test(name)) ?? lengths[0]
+      if (length) add(String(date).replace(/^(\d{4})-?(\d\d)-?(\d\d)$/, '$1-$2-$3'), length.minutes)
     })
   }
   if (nights.size) return [...nights].map(([date, minutes]) => ({ date, minutes }))
