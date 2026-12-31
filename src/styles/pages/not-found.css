@@ -7,10 +7,3 @@
 .not-found-page {
   padding-top: var(--space-2);
 }
-
-/* The sky across the top of the card, with nothing in it. Cut to the card's own corners, like the night over a rest day. */
-.not-found-page .empty-scene {
-  height: 7.5rem;
-  margin: calc(var(--card-pad) * -1) calc(var(--card-pad) * -1) 0;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-}

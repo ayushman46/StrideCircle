@@ -8,7 +8,6 @@ import './styles/base.css'
 import './styles/shell.css'
 import './styles/components.css'
 import './styles/drawings.css'
-import './styles/legacy.css'
 import App from './App.jsx'
 import { queryClient } from './lib/queryClient.js'
 

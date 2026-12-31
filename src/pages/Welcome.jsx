@@ -98,7 +98,7 @@ const Welcome = () => {
             <span>{linked ? 'Your watch is linked. ' : ''}Four short questions, and you can skip any of them.</span>
           </p>
         )}
-        <p className="step-count">
+        <p className="eyebrow step-label">
           <Progress step={step} />
           Question {step + 1} of {STEPS.length}
         </p>

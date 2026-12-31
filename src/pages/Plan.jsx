@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import ErrorState from '../components/ErrorState.jsx'
-import { GlyphRun } from '../components/icons.jsx'
+import { GlyphMoon, GlyphRun } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
@@ -11,13 +11,6 @@ import { glue } from '../lib/words.js'
 import '../styles/pages/plan.css'
 
 const KIND = { rest: 'Rest', easy: 'Easy run', long: 'Longer run', quality: 'Faster run' }
-
-/** A day off. Sits in a `.glyph` tile and takes its colour, like the glyphs in components/icons.jsx. */
-const GlyphMoon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-    <path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="currentColor" />
-  </svg>
-)
 
 // The first sentence of the note is what the week comes to. Sentences end at a full stop followed by a capital.
 function split(note) {

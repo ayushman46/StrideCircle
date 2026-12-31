@@ -298,7 +298,7 @@
   position: relative;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  background: var(--sun-soft);
+  background: var(--sky);
 }
 
 .hill {
@@ -370,7 +370,14 @@
   font-weight: var(--weight-strong);
 }
 
-/* Rest: a night sky across the top of the answer card. */
+/* Across the top of an answer card, cut to the card's own corners. */
+.scene.banner {
+  height: 7.5rem;
+  margin: calc(var(--card-pad) * -1) calc(var(--card-pad) * -1) 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+/* Rest: a night sky. */
 .scene.night {
   background:
     radial-gradient(circle at 14% 26%, var(--control) 0 1.5px, transparent 2px),
@@ -389,12 +396,6 @@
   background: var(--night-hill);
 }
 
-.rest-scene {
-  height: 7.5rem;
-  margin: calc(var(--card-pad) * -1) calc(var(--card-pad) * -1) 0;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-}
-
 .moon {
   position: absolute;
   right: 20%;
@@ -402,5 +403,6 @@
   width: 2.5rem;
   height: 2.5rem;
   border-radius: 50%;
-  background: var(--surface);
+  background: var(--moon);
+  box-shadow: 0 0 0 0.5rem var(--moon-glow);
 }

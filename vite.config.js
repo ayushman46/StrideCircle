@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { siteOrigin } from './src/lib/site.js'
 
 // The two font files every first screen needs: the words of the page, and the one sentence in the coach's voice.
 // Latin only: the latin-ext files are fetched by the few pages that use a letter from them.
@@ -24,9 +25,26 @@ const preloadFonts = () => ({
   },
 })
 
+/**
+ * Many sites that show a preview of a shared link only take a full address for its picture. The address of the site is
+ * known when it is built for real (APP_BASE_URL); without it the short one in index.html stays.
+ */
+const fullPreviewAddress = (origin) => ({
+  name: 'full-preview-address',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (html) => (origin ? html.replace('content="/social.png"', `content="${origin}/social.png"`) : html),
+  },
+})
+
+// Read from the environment only, never from an .env file: those can hold live keys.
+const origin = siteOrigin(process.env.APP_BASE_URL)
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), preloadFonts()],
+  plugins: [react(), preloadFonts(), fullPreviewAddress(origin)],
+  // For the canonical link, which each page writes for itself: every address is served the same index.html.
+  define: { 'import.meta.env.SITE_ORIGIN': JSON.stringify(origin) },
   server: {
     proxy: {
       '/api': {

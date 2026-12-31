@@ -1,6 +1,7 @@
 import { Children } from 'react'
 import DraftNote from './DraftNote.jsx'
 import Drawer from './Drawer.jsx'
+import '../styles/pages/words.css'
 
 const NAME = 'On this page'
 
@@ -24,15 +25,15 @@ const Contents = ({ parts }) => (
 
 /**
  * A long page of words (privacy, terms): the draft banner, the title and what the page comes to, then every `Part`
- * under its own heading, at a width that is comfortable to read. `page` is the page's root class.
+ * under its own heading, at a width that is comfortable to read.
  *
  * The list of parts is in the page twice and shown once: folded away above the words on a phone, standing beside
- * them on a desk. The page's stylesheet hides the other one, so nobody meets both.
+ * them on a desk. The stylesheet hides the other one, so nobody meets both.
  */
-const Words = ({ page, title, lead, children }) => {
+const Words = ({ title, lead, children }) => {
   const parts = Children.toArray(children).map((part) => part.props)
   return (
-    <div className={`page wide ${page}`}>
+    <div className="page wide words-page">
       <DraftNote />
       <div className="page-intro span">
         <h1>{title}</h1>

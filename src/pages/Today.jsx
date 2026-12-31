@@ -122,12 +122,12 @@ const Today = () => {
     <>
       <div className="page-head">
         <p className="eyebrow">{formatDay(new Date(now).toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        {isSample && (
+          <p className="small">
+            You are looking at a sample runner with made-up runs. <Link to="/settings">Leave the sample</Link>
+          </p>
+        )}
       </div>
-      {isSample && (
-        <p className="notice span">
-          You are looking at a sample runner with made-up runs. <Link to="/settings">Leave the sample</Link>
-        </p>
-      )}
       {asked.includes('storage') && (
         <p className="notice warn span">
           We fetch no new runs until you agree to the new text. <Link to="/settings">Read it in Settings</Link>

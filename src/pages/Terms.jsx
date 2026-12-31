@@ -2,13 +2,11 @@ import { Link } from 'react-router-dom'
 import Contact from '../components/Contact.jsx'
 import Words, { Part } from '../components/Words.jsx'
 import { useTitle } from '../lib/hooks.js'
-import '../styles/pages/terms.css'
 
 const Terms = () => {
   useTitle('Terms')
   return (
     <Words
-      page="terms-page"
       title="Terms"
       lead="Stride Circle is a second opinion on your running. You decide what to do with it."
     >

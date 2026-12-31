@@ -56,12 +56,13 @@
 }
 
 /* How sure we are, said in words. The three marks repeat the words; they are not a score. */
+/* The words go under the marks when there is no room beside them (very large text on a phone). */
 .sure {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
-  align-items: start;
-  padding: var(--space-3) var(--space-4);
+  align-items: flex-start;
+  padding: var(--space-3) min(var(--space-4), 5vw);
   border-radius: var(--radius-md);
   background: var(--sunken);
   font-size: var(--text-sm);
@@ -115,6 +116,7 @@ li > .numbers > .numbers-body {
   padding: var(--space-2) var(--card-pad);
   color: var(--accent);
   font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
   cursor: pointer;
   list-style: none;
 }
@@ -145,12 +147,18 @@ li > .numbers > .numbers-body {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 2rem;
-  height: 2rem;
+  width: min(2rem, 12vw);
+  height: min(2rem, 12vw);
   border-radius: var(--radius-full);
   background: var(--accent-soft);
   color: var(--accent-ink);
-  transition: transform var(--dur-move) var(--ease-settle);
+  transition:
+    background-color var(--dur-press) var(--ease-soft),
+    transform var(--dur-move) var(--ease-settle);
+}
+
+summary:hover .chev {
+  background: var(--accent-soft-press);
 }
 
 .chev svg {
@@ -238,7 +246,7 @@ details[open] > summary .chev {
   justify-content: center;
   gap: var(--space-2);
   min-height: var(--control-height);
-  padding: var(--space-3) var(--space-6);
+  padding: var(--space-3) min(var(--space-6), 8vw);
   border: 0;
   border-radius: var(--radius-full);
   background: var(--accent);
@@ -259,6 +267,10 @@ details[open] > summary .chev {
 
 .button:active {
   transform: scale(0.98);
+}
+
+.button.tonal:active {
+  background: var(--accent-soft-press);
 }
 
 .button:focus-visible {
@@ -336,11 +348,6 @@ details[open] > summary .chev {
   gap: var(--space-3);
 }
 
-/* An empty error slot must not take up a gap. */
-.actions > [role='alert']:empty {
-  display: none;
-}
-
 /* Holds the space of buttons that are not known yet, without showing or offering them. */
 .actions.waiting {
   visibility: hidden;
@@ -352,14 +359,32 @@ details[open] > summary .chev {
   }
 }
 
-/* A link that leads somewhere, set on its own line, with room for a thumb. */
+/* On its own in a card, a button is as wide as its words. On a phone it is as wide as the card. */
+@media (min-width: 45rem) {
+  .card > .button {
+    justify-self: start;
+  }
+}
+
+/*
+  A link that leads somewhere, set on its own line, with room for a thumb. The arrow stands in room kept for it after
+  the last word, so it never starts a line of its own.
+*/
 .text-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--target);
+  --line: var(--lh-md);
+  display: inline-block;
+  padding: calc((var(--target) - var(--line)) / 2) 1.375rem calc((var(--target) - var(--line)) / 2) 0;
   font-weight: var(--weight-strong);
   text-decoration: none;
+}
+
+.text-link.small {
+  --line: var(--lh-sm);
+}
+
+/* At the foot of a card its room for a thumb reaches into the card's own padding, so every card ends alike. */
+.card > .text-link:last-child {
+  margin-bottom: calc((var(--line) - var(--target)) / 2);
 }
 
 .text-link:hover {
@@ -367,6 +392,13 @@ details[open] > summary .chev {
 }
 
 .text-link svg {
+  display: inline-block;
+  margin: 0 -1.375rem 0 var(--space-1);
+  vertical-align: -0.2em;
+}
+
+.text-link svg,
+.link-button svg {
   flex: none;
   width: 1.125rem;
   height: 1.125rem;
@@ -381,6 +413,7 @@ details[open] > summary .chev {
 .link-button {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
   min-width: var(--target);
   min-height: var(--target);
   padding: 0;
@@ -408,6 +441,11 @@ details[open] > summary .chev {
 .back {
   justify-self: start;
   margin-bottom: calc(var(--space-3) * -1);
+  padding-inline: 0;
+}
+
+.back svg {
+  margin: 0 var(--space-1) 0 0;
 }
 
 /* ------------------------------------------------------------------ chips and glyphs */
@@ -416,8 +454,11 @@ details[open] > summary .chev {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
   min-height: 1.75rem;
-  padding: 0.125rem var(--space-3);
+  padding: 0.125rem min(var(--space-3), 4vw);
+  overflow-wrap: anywhere;
   border-radius: var(--radius-full);
   background: var(--sunken);
   color: var(--ink);
@@ -429,6 +470,19 @@ details[open] > summary .chev {
 .chip.accent {
   background: var(--accent-soft);
   color: var(--accent-ink);
+}
+
+/* Something to do: the edge of a control, and no tint. */
+.chip.action {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--control);
+}
+
+.chip svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-left: -0.125rem;
 }
 
 .chip .dot {
@@ -482,6 +536,41 @@ details[open] > summary .chev {
 .glyph.small svg {
   width: 1.125rem;
   height: 1.125rem;
+}
+
+/* The first letter of a watch brand, in a round tile: we may not show their logos. */
+.brand-letter {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--sunken);
+  font-weight: 700;
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
+/* Where somebody is in a few steps: a number or a row of marks, then the words. With `.eyebrow` for the type. */
+.step-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--text-xs);
+  line-height: 1;
 }
 
 /* ------------------------------------------------------------------ fields */
@@ -585,12 +674,13 @@ textarea.input {
 /* Hours, minutes, seconds: three small fields side by side. */
 .time-fields {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 
 .time-fields label {
-  flex: 0 1 6rem;
-  min-width: 0;
+  flex: 1 1 4.25rem;
+  max-width: 6rem;
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
@@ -608,6 +698,11 @@ textarea.input {
   font-weight: var(--weight-strong);
 }
 
+/* Between the three boxes of a time and what is wrong with them. */
+.time-fields + .field-error {
+  margin-top: var(--space-2);
+}
+
 /* A tick box with its sentence. The whole card is the target. */
 .check {
   display: grid;
@@ -623,6 +718,10 @@ textarea.input {
   transition:
     background-color var(--dur-press) var(--ease-soft),
     box-shadow var(--dur-press) var(--ease-soft);
+}
+
+.check:hover {
+  box-shadow: inset 0 0 0 1.5px var(--control);
 }
 
 .check:has(input:checked) {
@@ -662,37 +761,55 @@ textarea.input {
 
 /* ------------------------------------------------------------------ choices: one or several of a few */
 
+/* Boxes in one row are as tall as the tallest: where one label takes two lines, they all have the height of two. */
+
 .choices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
-.choices.two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* So many across, and fewer when a word would no longer fit in its box (very large text). The half pixel is for rounding. */
+.choices.two,
+.choices.four {
+  grid-template-columns: repeat(auto-fill, minmax(max(6.25rem, (100% - var(--space-2)) / 2 - 0.5px), 1fr));
 }
 
 .choices.three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(4.5rem, (100% - 2 * var(--space-2)) / 3 - 0.5px), 1fr));
 }
 
-.choices.four {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
+/* One to ten: five in a row, and never a box under 44 px wide. With very large text the row holds fewer. */
 .choices.five {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(var(--target), (100% - 4 * var(--space-2)) / 5), 1fr));
+}
+
+/* Three in a row with a few words in each: a little smaller on a phone, so each is two lines and not three. */
+@media (max-width: 33.99rem) {
+  .choices.wordy .choice span {
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
+  }
+}
+
+/* The narrowest phones: closer together, so five still fit. */
+@media (max-width: 22.49rem) {
+  .choices.five {
+    gap: var(--space-1);
+    grid-template-columns: repeat(auto-fit, minmax(max(var(--target), (100% - 4 * var(--space-1)) / 5), 1fr));
+  }
 }
 
 @media (min-width: 34rem) {
   .choices.four {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(max(6.25rem, (100% - 3 * var(--space-2)) / 4 - 0.5px), 1fr));
   }
 }
 
 .choice {
   position: relative;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .choice input {
@@ -717,6 +834,8 @@ textarea.input {
   font-weight: var(--weight-medium);
   line-height: 1.25rem;
   text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere; /* a long word breaks rather than run out of its box, when the text is very large */
   transition:
     background-color var(--dur-press) var(--ease-soft),
     box-shadow var(--dur-press) var(--ease-soft);
@@ -724,6 +843,10 @@ textarea.input {
 
 .choice input:hover + span {
   box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.choice input:active + span {
+  background: var(--accent-soft-press);
 }
 
 .choice input:checked + span {
@@ -738,10 +861,10 @@ textarea.input {
   outline-offset: 3px;
 }
 
-/* One of a few, side by side in a single pill: a race distance. */
+/* One of a few, side by side in a single pill: a race distance. The longest name takes the room it needs. */
 .choices.segments {
   grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(min-content, 1fr);
   grid-template-columns: none;
   gap: var(--space-1);
   padding: var(--space-1);
@@ -749,8 +872,15 @@ textarea.input {
   background: var(--sunken);
 }
 
+/* The choice's own column may shrink to nothing, which would hide the width of its name from the pill. */
+.choices.segments .choice {
+  grid-template-columns: minmax(min-content, 1fr);
+}
+
 .choices.segments .choice span {
+  overflow-wrap: normal;
   min-height: 3rem;
+  padding-inline: var(--space-1);
   border-radius: var(--radius-full);
   background: none;
   box-shadow: none;
@@ -770,6 +900,19 @@ textarea.input {
   color: var(--ink);
 }
 
+/* Four names in one line need about 15rem. With less (large text on a phone), two and two. */
+fieldset:has(> .choices.segments) {
+  container-type: inline-size;
+}
+
+@container (max-width: 14.49rem) {
+  .choices.segments {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(max(5rem, (100% - var(--space-1)) / 2), 1fr));
+    border-radius: var(--radius-lg);
+  }
+}
+
 /* ------------------------------------------------------------------ what the plan check says back */
 
 .plan {
@@ -786,14 +929,21 @@ textarea.input {
 }
 
 .verdict {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
+  align-items: flex-start;
   align-content: center;
-  padding: var(--space-4);
+  padding: var(--space-4) min(var(--space-4), 5vw);
   border-radius: var(--radius-md);
   background: var(--accent-soft);
   color: var(--ink);
+}
+
+.verdict > div,
+.sure > p,
+.notice-head > .notice-title {
+  flex: 1 1 7.5rem;
 }
 
 .verdict strong {
@@ -826,6 +976,7 @@ textarea.input {
 
 /* Before a distance is typed, and while one is on its way. */
 .verdict.idle {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
   background: var(--sunken);
   color: var(--muted);
@@ -846,6 +997,16 @@ textarea.input {
 
 .notice > * + * {
   margin-top: var(--space-2);
+}
+
+/* Between cards, its words start where theirs do. With a title of its own it has the air of a card too. */
+.page > .notice,
+.notices > .notice {
+  padding-inline: var(--card-pad);
+}
+
+.notice:has(> .notice-title) {
+  padding: var(--card-pad);
 }
 
 /* Something to do: agree again, link a watch again, read a message from us. */
@@ -872,8 +1033,8 @@ textarea.input {
 }
 
 .notice-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
 }
@@ -906,17 +1067,21 @@ textarea.input {
   color: var(--caution);
 }
 
-.notice.care .chev {
+.notice.care .chev,
+.notice.care summary:hover .chev {
   background: var(--surface);
   color: var(--caution);
 }
 
 /* ------------------------------------------------------------------ rows and lists */
 
-/* One run, one race: a picture, what and when, a figure, and the way in. */
+/*
+  One run, one race: a picture, what and when, a figure, and the way in. Where the three do not fit on a line (very
+  large text), the figure goes under the words.
+*/
 .run-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
   min-height: 3.5rem;
@@ -924,8 +1089,16 @@ textarea.input {
   text-decoration: none;
 }
 
-.run-row.plain {
-  grid-template-columns: minmax(0, 1fr) auto;
+.run-row .when {
+  flex: 1 1 4rem;
+}
+
+.run-row.plain .when {
+  flex-basis: 5.5rem;
+}
+
+.run-row .dist {
+  margin-left: auto;
 }
 
 .run-row:hover {
@@ -962,7 +1135,12 @@ textarea.input {
   white-space: nowrap;
 }
 
+.run-row:hover .dist svg {
+  stroke: var(--accent);
+}
+
 .run-row .dist svg {
+  transition: stroke var(--dur-press) var(--ease-soft);
   width: 1.125rem;
   height: 1.125rem;
   fill: none;
@@ -1154,18 +1332,33 @@ textarea.input {
   }
 }
 
-/* An answer arrives once, softly. With reduced motion it is simply there. */
+/*
+  An answer arrives once, softly: its card is already there from the placeholder, and what it says settles into it.
+  A title and an aside fade in with it. With reduced motion all of it is simply there.
+*/
 @keyframes arrive {
   from {
     opacity: 0;
-    transform: translateY(0.5rem);
+    transform: translateY(0.375rem);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* The placeholder that holds an answer's place while it loads is hidden from a screen reader, and stays still. */
-  .answer:not([aria-hidden='true']) {
+  /* The placeholder is hidden from a screen reader, and stays still. */
+  .answer:not([aria-hidden='true']) > :not(.scene) {
     animation: arrive var(--dur-arrive) var(--ease-settle) both;
+  }
+
+  .answer > .scene,
+  .page-intro:not([aria-hidden='true']),
+  .column.aside > * {
+    animation: appear var(--dur-arrive) var(--ease-soft) both;
   }
 }
 
@@ -1202,6 +1395,18 @@ textarea.input {
   .page.wide .answer .plan-result {
     min-height: 4.5rem;
   }
+
+  /* The aside is as narrow as a phone, so four choices are two and two there as well. */
+  .page.wide > .aside .choices.four {
+    grid-template-columns: repeat(auto-fill, minmax(max(6.25rem, (100% - var(--space-2)) / 2 - 0.5px), 1fr));
+  }
+
+  /* Very large text beside the rail (see shell.css): the field goes back under its question. */
+  @container beside-rail (max-width: 36rem) {
+    .page.wide .answer .plan {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ the check-in form (Today, a run, the check-in page) */
@@ -1232,14 +1437,15 @@ textarea.input {
   position: sticky;
   bottom: calc(min(3.5rem, 18vw) + var(--space-6) + env(safe-area-inset-bottom, 0px));
   z-index: 1;
+  /* Its own room above and below is for when it is pinned. In its place it takes no more than any other row. */
+  margin-block: calc(var(--space-3) * -1);
   padding: var(--space-3) 0;
   background: var(--ground);
   /* Hides the hairline some browsers draw around a pinned layer. */
   box-shadow: 0 0 0 2px var(--ground);
 }
 
-.card .checkin-save,
-.section .checkin-save {
+.card .checkin-save {
   background: var(--surface);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -1253,31 +1459,7 @@ textarea.input {
 @media (min-width: 65rem) {
   .checkin-save {
     position: static;
+    margin-block: 0;
+    padding: 0;
   }
-}
-
-/* ------------------------------------------------------------------ long pages of words: privacy, terms */
-
-.words h2 {
-  margin-top: var(--space-5);
-}
-
-.words li {
-  position: relative;
-  padding-left: var(--space-5);
-}
-
-.words li + li {
-  margin-top: var(--space-2);
-}
-
-.words li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0.71875rem;
-  width: 0.75rem;
-  height: 0.1875rem;
-  border-radius: var(--radius-full);
-  background: var(--accent);
 }

@@ -10,7 +10,7 @@ import HealthData from '../components/HealthData.jsx'
 import { Arrow } from '../components/icons.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import Unconfirmed from '../components/Unconfirmed.jsx'
-import { renewals } from '../lib/account.js'
+import { brandList, renewals } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
 import { areaName, brandName, raceName, RACES } from '../lib/constants.js'
 import { formatClock, formatDay } from '../lib/format.js'
@@ -331,8 +331,12 @@ const Settings = () => {
           <h2 className="title" ref={watches} tabIndex={-1}>
             Linked watches
           </h2>
-          <div className="notice warn" role="status">
-            <Unconfirmed brands={unconfirmed} />
+          <div role="status">
+            {brandList(unconfirmed) && (
+              <div className="notice warn">
+                <Unconfirmed brands={unconfirmed} />
+              </div>
+            )}
           </div>
           {linked > 0 ? (
             <ul className="rows">
@@ -358,7 +362,7 @@ const Settings = () => {
         <Answers profile={profile} />
         <AiChoice on={Boolean(me.consents?.ai)} changed={asked.includes('ai')} />
       </div>
-      <div className="column aside">
+      <div className="column aside equal">
         <section className="card">
           <h2 className="title">Your data</h2>
           <p>The download is one file with everything we hold about you.</p>

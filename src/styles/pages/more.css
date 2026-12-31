@@ -19,11 +19,7 @@
   padding-bottom: 0;
 }
 
-.more-page .run-row .dist svg {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.more-page .run-row:hover .dist svg {
-  stroke: var(--accent);
+/* The first row brings its own air, so the name of the group stays close to it. */
+.more-page .more-links {
+  margin-top: calc(var(--space-2) * -1);
 }

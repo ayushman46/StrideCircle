@@ -114,9 +114,8 @@
 /* ------------------------------------------------------------------ desk */
 
 @media (min-width: 65rem) {
-  /* A little more room beside the answer than other pages give, so two times and their labels fit side by side.
-     Never more than two fifths of the page, so text set to twice its size still leaves the answer its room. */
-  .records-page.wide {
-    grid-template-columns: minmax(0, 1fr) min(23rem, 40%);
+  /* A little more room beside the answer than other pages give, so two times and their labels fit side by side. */
+  .records-page {
+    --aside: 23rem;
   }
 }

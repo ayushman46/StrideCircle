@@ -234,15 +234,6 @@ main:focus {
   line-height: var(--lh-sm);
 }
 
-.num {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.measure {
-  max-width: var(--measure);
-}
-
 /* Things one under another, with a breath between them. */
 .stack > * + * {
   margin-top: var(--space-4);
@@ -252,7 +243,16 @@ main:focus {
   margin-top: var(--space-1);
 }
 
-/* An answer that is about to be replaced. */
-.stale {
-  opacity: 0.7;
+/* A form is one thing after another to answer: a little more air between them. */
+form.stack > * + * {
+  margin-top: var(--space-5);
+}
+
+/*
+  A slot for a message that is not there yet. It stays in the page, so a screen reader hears what is put in it, but
+  it is out of the flow: no gap in a grid, no space in a card.
+*/
+[role='alert']:empty,
+[role='status']:empty {
+  position: absolute;
 }

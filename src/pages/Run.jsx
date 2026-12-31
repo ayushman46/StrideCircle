@@ -5,7 +5,7 @@ import CheckInForm from '../components/CheckInForm.jsx'
 import Choices from '../components/Choices.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
-import { Arrow, ArrowBack, GlyphHeart, GlyphRun, GlyphSun } from '../components/icons.jsx'
+import { Arrow, ArrowBack, GlyphHeart, GlyphHills, GlyphMoon, GlyphRun, GlyphSun } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import { HeatScene, RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
@@ -41,29 +41,6 @@ const AI_OFF = {
   failed: 'The AI provider did not answer.',
   check_failed: 'The AI wording did not match our numbers, so we dropped it.',
 }
-
-// Small pictures for the reasons, drawn like the ones in components/icons.jsx. They sit in a `.glyph` tile and
-// take its colour. Decoration only: the words beside them name the reason.
-const picture = { 'aria-hidden': true, focusable: 'false', viewBox: '0 0 24 24' }
-
-const GlyphMoon = () => (
-  <svg {...picture}>
-    <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z" fill="currentColor" />
-  </svg>
-)
-
-const GlyphHills = () => (
-  <svg {...picture}>
-    <path
-      d="M3 18.5 9 8l3.5 5.5 2.5-3.5 6 8.5z"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-)
 
 // The tile and the picture for each kind of reason. Any other kind gets the route.
 const GLYPHS = {

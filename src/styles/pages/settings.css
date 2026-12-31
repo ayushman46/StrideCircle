@@ -1,14 +1,4 @@
-/*
-  Settings, and the page that asks a runner to agree again (ConsentRenewal), which is made of the same pieces.
-  Everything here starts with .settings-page: a page's stylesheet stays loaded after the visitor moves on, so an
-  unscoped rule would leak into the next page.
-*/
-
-/* An empty slot for a message takes no room. */
-.settings-page [role='alert']:empty,
-.settings-page [role='status']:empty {
-  display: none;
-}
+/* Settings. Everything here starts with .settings-page: a page's stylesheet stays loaded after the visitor moves on. */
 
 /* The text changed and the runner has to agree again: the one card on the page with the edge of a control. */
 .settings-page .renewal {
@@ -24,19 +14,6 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-3);
   align-items: center;
-}
-
-.settings-page .brand-letter {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 50%;
-  background: var(--sunken);
-  font-weight: 700;
-  font-size: var(--text-lg);
-  line-height: 1;
 }
 
 .settings-page .watch-name h3 {
@@ -67,13 +44,14 @@
 /* ------------------------------------------------------------------ your answers */
 
 .settings-page .saved-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
   align-items: center;
 }
 
 .settings-page .saved-words {
+  flex: 1 1 7.5rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;

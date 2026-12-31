@@ -36,7 +36,7 @@ const Status = ({ link }) => {
       </span>
     )
   }
-  if (link.needsReconnect) return <span className="chip again">Needs linking again</span>
+  if (link.needsReconnect) return <span className="chip action">Needs linking again</span>
   return (
     <span className="chip accent">
       <GlyphTick />
@@ -91,7 +91,7 @@ const Step = ({ number }) => (
 
 /** The site before watches can be linked. It says so first and offers what does work: nothing to tick, no dead buttons. */
 const NotOpen = ({ me, sentHere }) => (
-  <div className="page connect-page">
+  <div className="page two-up connect-page">
     <div className="page-intro">
       <h1>Linking a watch is not open yet</h1>
       <p className="lead">There is nothing to sign up for here, and we store nothing about you or your running.</p>
@@ -173,7 +173,7 @@ const LinkPage = ({ me }) => {
 
       {askInvite ? (
         <section className="card">
-          <h2 className="steps-label" ref={agreeing} tabIndex={-1}>
+          <h2 className="eyebrow step-label" ref={agreeing} tabIndex={-1}>
             <Step number="1" />
             First, your invite code
           </h2>
@@ -183,7 +183,7 @@ const LinkPage = ({ me }) => {
       ) : (
         <>
           <section className="card">
-            <h2 className="steps-label" ref={agreeing} tabIndex={-1}>
+            <h2 className="eyebrow step-label" ref={agreeing} tabIndex={-1}>
               <Step number="1" />
               First, two things to agree
             </h2>
@@ -210,7 +210,7 @@ const LinkPage = ({ me }) => {
           </section>
 
           <section className="card">
-            <h2 className="steps-label">
+            <h2 className="eyebrow step-label">
               <Step number="2" />
               Then pick your watch
             </h2>

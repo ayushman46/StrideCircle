@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
 import { raceName } from '../lib/constants.js'
-import { formatClock, formatDuration, formatKm, formatRunDayShort } from '../lib/format.js'
+import { formatClock, formatDuration, formatKm, formatRunDayShort, formatRunMonth } from '../lib/format.js'
 import { useNow, useTitle } from '../lib/hooks.js'
 import { useRuns } from '../lib/queries.js'
 import { sourcesOf } from '../lib/sources.js'
@@ -15,15 +15,11 @@ const QUESTION = 'What have you run lately?'
 
 const times = (count) => (count === 1 ? 'once' : `${count} times`)
 
-// The month a run was in, where it happened: the same clock as the day on its row.
-const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-const monthOf = (run) => monthName.format(new Date(Date.parse(run.startAt) + (run.utcOffsetMin ?? 0) * 60_000))
-
-/** The list as it came, newest first, cut into months. */
+/** The list as it came, newest first, cut into months: the month where the run happened, as on its row. */
 function byMonth(runs) {
   const months = []
   for (const run of runs) {
-    const name = monthOf(run)
+    const name = formatRunMonth(run)
     if (months.at(-1)?.name === name) months.at(-1).runs.push(run)
     else months.push({ name, runs: [run] })
   }

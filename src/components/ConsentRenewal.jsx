@@ -4,15 +4,13 @@ import { useTitle } from '../lib/hooks.js'
 import FormError from './FormError.jsx'
 import HealthData from './HealthData.jsx'
 import { Arrow } from './icons.jsx'
-// The same words and pieces as the renewal card in Settings, so the same rules.
-import '../styles/pages/settings.css'
 
 /** The consent text changed, so the runner is asked again. Nothing new is fetched until they agree. */
 const ConsentRenewal = ({ onLater }) => {
   useTitle('Please read this again')
   const agree = useAgree()
   return (
-    <div className="page wide settings-page">
+    <div className="page wide">
       <div className="page-intro span">
         <h1>We changed what you agree to</h1>
         <p className="lead">
@@ -38,7 +36,7 @@ const ConsentRenewal = ({ onLater }) => {
           </div>
         </section>
       </div>
-      <div className="column aside">
+      <div className="column aside equal">
         <section className="card">
           <h2 className="title">If you do not agree</h2>
           <p>You can take your data with you, and delete everything we hold about you.</p>

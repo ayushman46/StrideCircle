@@ -67,10 +67,8 @@
 
 @media (min-width: 65rem) {
   /* What the week comes to is read first and stands second: the days take the free place beside it. */
-  /* The aside is never more than two fifths of the page, so text set to twice its size still leaves the days their room. */
   .plan-page.wide {
     grid-auto-flow: row dense;
-    grid-template-columns: minmax(0, 1fr) min(21rem, 40%);
   }
 
   .plan-page.wide > .column {

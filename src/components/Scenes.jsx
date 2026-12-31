@@ -2,7 +2,7 @@
 
 /** Night over the hills, across the top of an answer card when the answer is to rest. */
 export const RestScene = () => (
-  <div className="scene night rest-scene" aria-hidden="true">
+  <div className="scene night banner" aria-hidden="true">
     <span className="moon" />
     <span className="hill far" />
     <span className="hill near" />

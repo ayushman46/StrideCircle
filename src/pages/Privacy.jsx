@@ -2,13 +2,11 @@ import { Link } from 'react-router-dom'
 import Contact from '../components/Contact.jsx'
 import Words, { Part } from '../components/Words.jsx'
 import { useTitle } from '../lib/hooks.js'
-import '../styles/pages/privacy.css'
 
 const Privacy = () => {
   useTitle('Privacy')
   return (
     <Words
-      page="privacy-page"
       title="Privacy"
       lead={
         <>

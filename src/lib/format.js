@@ -15,6 +15,8 @@ export const formatRunDay = (run) =>
 export const formatRunDayShort = (run) =>
   show(localDate(run), { weekday: 'short', day: 'numeric', month: 'short' })
 
+export const formatRunMonth = (run) => show(localDate(run), { month: 'long', year: 'numeric' })
+
 export const formatRunTime = (run) => show(localDate(run), { hour: '2-digit', minute: '2-digit' })
 
 const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone

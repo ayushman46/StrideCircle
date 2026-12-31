@@ -115,6 +115,10 @@
   color: var(--accent);
 }
 
+.icon-button:active {
+  background: var(--sunken);
+}
+
 .icon {
   flex: none;
   width: 1.5rem;
@@ -235,6 +239,10 @@ main {
   color: var(--ink);
 }
 
+.tab:active {
+  background: var(--sunken);
+}
+
 .tab[aria-current='page'] {
   background: var(--accent-soft);
   color: var(--accent-ink);
@@ -281,15 +289,16 @@ main {
 }
 
 .notices:empty {
-  display: none;
+  margin: 0;
 }
 
-/* The line above the first card: the date, a way back. */
+/* The line above the first card: the date, and a word about the runner. On a phone one goes under the other. */
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: 2px var(--space-6);
   padding: var(--space-2) var(--space-1) 0;
 }
 
@@ -331,18 +340,35 @@ main {
 /* ------------------------------------------------------------------ desk: the bar becomes a rail */
 
 @media (min-width: 65rem) {
+  /* Signed out, every page is as wide as the header above it, so the edges line up. */
+  .public {
+    --page-wide: var(--page-public);
+  }
+
+  .notices {
+    max-width: var(--page-wide);
+  }
+
   .public .top {
     max-width: calc(var(--page-public) + 2 * var(--gutter));
     margin-inline: auto;
     padding-block: var(--space-5);
   }
 
+  /*
+    The rail holds three things, each pinned by itself: header, links, footer. Their heights are named, so that where
+    they do not all fit (a very low window, text set to twice its size) none lies over another: the footer waits
+    under the links, and at the end of the page the whole rail moves up together.
+  */
   .has-tabs {
+    --rail-top: 6.25rem;
+    --rail-links: 16.5rem;
+    --rail-foot: 10.5rem;
+    --rail-height: calc(var(--rail-top) + var(--rail-links) + var(--rail-foot));
     display: grid;
     grid-template-columns: var(--rail-width) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    /* Tall enough that the footer at the foot of the rail never meets the links above it. */
-    min-height: max(100vh, 38rem);
+    min-height: max(100vh, var(--rail-height));
   }
 
   /* Header, navigation and footer share the one cell on the left and keep their places while the page scrolls. */
@@ -369,6 +395,7 @@ main {
   .has-tabs > .top {
     top: 0;
     min-height: 0;
+    margin-bottom: calc(var(--rail-links) + var(--rail-foot));
     padding: var(--space-6) var(--space-4) 0;
   }
 
@@ -383,10 +410,10 @@ main {
   }
 
   .has-tabs > .tabs {
-    top: 6.25rem;
+    top: var(--rail-top);
     inset-inline: auto;
     bottom: auto;
-    margin-top: 6.25rem;
+    margin-block: var(--rail-top) var(--rail-foot);
     padding: 0 var(--space-4);
     background: none;
     pointer-events: auto;
@@ -434,7 +461,7 @@ main {
 
   .has-tabs > .foot {
     top: auto;
-    bottom: 0;
+    bottom: min(0px, 100vh - var(--rail-height));
     align-self: end;
     padding: var(--space-4) calc(var(--space-4) + var(--space-3)) var(--space-6);
     font-size: var(--text-xs);
@@ -450,10 +477,13 @@ main {
     padding-inline: 0;
   }
 
-  /* A column of answers and an aside beside it. */
+  /*
+    A column of answers and an aside beside it. A page may ask for a wider aside with --aside. It is never more than
+    two fifths of the page, so text set to twice its size still leaves the answers their room.
+  */
   .page.wide {
     max-width: var(--page-wide);
-    grid-template-columns: minmax(0, 1fr) 21rem;
+    grid-template-columns: minmax(0, 1fr) min(var(--aside, 21rem), 40%);
     align-items: start;
     column-gap: var(--space-6);
   }
@@ -468,15 +498,17 @@ main {
     grid-column: 1 / -1;
   }
 
-  .page.wide > .column:not(.aside) > .card {
+  /* Everything in the column of an answer keeps the answer's inner edge. */
+  .page.wide > .column:has(> .answer) > .card {
     --card-pad: var(--space-8);
   }
 
-  .aside {
+  /* An aside says less than the column beside it. With `equal` it says as much: Settings. */
+  .aside:not(.equal) {
     --card-pad: var(--space-6);
   }
 
-  .aside .title {
+  .aside:not(.equal) .title {
     font-size: var(--text-lg);
     line-height: 1.5rem;
   }
@@ -487,5 +519,25 @@ main {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     column-gap: var(--space-6);
+  }
+
+  /*
+    With text set to twice its size, what the rail leaves is too narrow for two columns: one under the other then, in
+    the order they are written.
+  */
+  .has-tabs > main {
+    container: beside-rail / inline-size;
+  }
+
+  @container beside-rail (max-width: 36rem) {
+    .has-tabs .page.wide,
+    .has-tabs .page.two-up {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .has-tabs .page.wide > .column,
+    .has-tabs .page.wide > .column.aside {
+      grid-column: 1;
+    }
   }
 }

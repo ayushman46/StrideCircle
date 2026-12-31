@@ -11,7 +11,7 @@ export const Mark = () => (
   </svg>
 )
 
-// The line icons of the tab bar and the header: 24 px, drawn with the colour of the text around them.
+// The line icons of the tab bar, the header and the rows of More: 24 px, drawn with the colour of the text around them.
 const Line = ({ children }) => (
   <svg className="icon" viewBox="0 0 24 24" {...svg}>
     {children}
@@ -59,6 +59,41 @@ export const IconSettings = () => (
     <path d="M4 8h9M17 8h3M4 16h3M11 16h9" />
     <circle cx="15" cy="8" r="2" />
     <circle cx="9" cy="16" r="2" />
+  </Line>
+)
+
+export const IconCheckIn = () => (
+  <Line>
+    <path d="M12 19.75s-7.25-4.3-7.25-9.5A4 4 0 0 1 12 7.9a4 4 0 0 1 7.25 2.35c0 5.2-7.25 9.5-7.25 9.5z" />
+  </Line>
+)
+
+export const IconPlan = () => (
+  <Line>
+    <rect x="4" y="5.5" width="16" height="14.5" rx="3" />
+    <path d="M4 10.25h16M8.5 3.5v3.5M15.5 3.5v3.5M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01" />
+  </Line>
+)
+
+export const IconAccuracy = () => (
+  <Line>
+    <circle cx="12" cy="12" r="8" />
+    <circle cx="12" cy="12" r="3.5" />
+    <path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5" />
+  </Line>
+)
+
+export const IconPrivacy = () => (
+  <Line>
+    <rect x="5" y="10.5" width="14" height="9.5" rx="2.5" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.25v2" />
+  </Line>
+)
+
+export const IconTerms = () => (
+  <Line>
+    <path d="M7.5 3.5h6L18.5 8.5v10a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z" />
+    <path d="M13.5 3.5v5h5M9 13h6M9 16.5h4" />
   </Line>
 )
 
@@ -125,6 +160,26 @@ export const GlyphSun = () => (
       stroke="currentColor"
       strokeWidth="2"
       strokeLinecap="round"
+    />
+  </svg>
+)
+
+/** A night, a day off. */
+export const GlyphMoon = () => (
+  <svg viewBox="0 0 24 24" {...svg}>
+    <path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="currentColor" />
+  </svg>
+)
+
+export const GlyphHills = () => (
+  <svg viewBox="0 0 24 24" {...svg}>
+    <path
+      d="M3 18.5 9 8l3.5 5.5 2.5-3.5 6 8.5z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
     />
   </svg>
 )

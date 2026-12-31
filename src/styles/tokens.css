@@ -115,6 +115,7 @@
   --on-sun: #2a1c0c;
   --hill: #cfe2d3;
   --hill-far: #e3ece0;
+  --moon: #fffdf9; /* lighter than the night behind it in both themes, and never a glare */
 
   /* ---------- Colour: effects */
   --shadow-tint: rgb(84 62 28 / 0.1);
@@ -134,6 +135,8 @@
   --on-panel-edge: color-mix(in oklab, var(--on-panel) 62%, var(--panel));
   --night-hill: color-mix(in oklab, var(--accent) 26%, var(--sunken));
   --night-hill-far: color-mix(in oklab, var(--accent) 12%, var(--sunken));
+  --moon-glow: color-mix(in oklab, var(--moon) 12%, transparent);
+  --sky: var(--sun-soft); /* behind the hills by day */
 
   /* ---------- Type. Two voices: the serif is the coach speaking, the grotesque is everything you read or press. */
   --font-voice: 'Instrument Serif', 'Instrument stand-in', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
@@ -176,8 +179,9 @@
   --space-10: 4rem; /* 64 */
   --space-11: 6rem; /* 96 */
 
-  --gutter: var(--space-4);
-  --card-pad: var(--space-5);
+  /* On a phone with very large text the words need the room more than the edges do. */
+  --gutter: min(var(--space-4), 5vw);
+  --card-pad: min(var(--space-5), 6.5vw);
   --stack: var(--space-4); /* between cards */
   --measure: 34rem; /* the longest line of running text */
   --page: 40rem; /* one column of cards */
@@ -240,10 +244,14 @@
     --sun-soft: #4a3824;
     --hill: #2a4a3b;
     --hill-far: #223329;
+    --moon: #cdc7b8;
 
     --shadow-tint: rgb(0 0 0 / 0.42);
     --shadow-tint-soft: rgb(0 0 0 / 0.3);
     --edge: rgb(255 255 255 / 0.07);
+
+    /* After dark the sky is the charcoal of the wells, with the last of the sun along the hills. */
+    --sky: linear-gradient(to top, var(--sun-soft), var(--sunken) 85%);
     --scrim: rgb(20 24 21 / 0.86);
   }
 }

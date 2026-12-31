@@ -1,37 +1,35 @@
 /*
-  Privacy. Everything here starts with .privacy-page: a page's stylesheet stays loaded after the visitor moves on.
-
-  A long page of words, laid out by components/Words.jsx. styles/pages/terms.css holds the same rules for the terms:
-  change both together, until the two are folded into `.words` in styles/components.css.
+  A long page of words: Privacy and Terms, laid out by components/Words.jsx. Everything here starts with .words-page:
+  a page's stylesheet stays loaded after the visitor moves on.
 */
 
 /* ------------------------------------------------------------------ the list of parts */
 
 /* On a phone: one row above the words that opens the list. */
-.privacy-page .contents-fold {
+.words-page .contents-fold {
   padding-block: var(--space-1);
 }
 
-.privacy-page .contents-fold .drawer {
+.words-page .contents-fold .drawer {
   margin-bottom: 0;
   border-top: 0;
 }
 
-.privacy-page .contents-fold .drawer-body {
+.words-page .contents-fold .drawer-body {
   gap: 0;
   padding-bottom: var(--space-2);
 }
 
-.privacy-page .contents-fold li + li {
+.words-page .contents-fold li + li {
   border-top: 1px solid var(--line);
 }
 
 /* On a desk: standing beside the words. See the end of this file. */
-.privacy-page .contents-side {
+.words-page .contents-side {
   display: none;
 }
 
-.privacy-page .contents a {
+.words-page .contents a {
   display: flex;
   align-items: center;
   min-height: var(--target);
@@ -41,7 +39,7 @@
   text-decoration: none;
 }
 
-.privacy-page .contents a:hover {
+.words-page .contents a:hover {
   color: var(--accent);
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
@@ -50,13 +48,13 @@
 
 /* ------------------------------------------------------------------ the words */
 
-.privacy-page .words {
+.words-page .words {
   gap: 0;
   padding-inline: var(--space-1);
 }
 
 /* One part: its heading, then its sentences, with a hairline before the next. */
-.privacy-page .part {
+.words-page .part {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
@@ -66,51 +64,61 @@
   scroll-margin-top: var(--space-2);
 }
 
-.privacy-page .part:first-child {
+.words-page .part:first-child {
   padding-top: var(--space-2);
   border-top: 0;
 }
 
-.privacy-page .part:last-child {
+.words-page .part:last-child {
   padding-bottom: var(--space-2);
 }
 
-.privacy-page .part > * {
+.words-page .part > * {
   max-width: var(--measure);
 }
 
-.privacy-page .part h2 {
-  margin-top: 0;
+.words-page .part h2 {
   font-size: var(--text-xl);
   line-height: var(--lh-xl);
 }
 
-.privacy-page .part li + li {
+.words-page .part li {
+  position: relative;
+  padding-left: var(--space-5);
+}
+
+.words-page .part li + li {
   margin-top: var(--space-3);
+}
+
+.words-page .part li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.71875rem;
+  width: 0.75rem;
+  height: 0.1875rem;
+  border-radius: var(--radius-full);
+  background: var(--accent);
 }
 
 /* ------------------------------------------------------------------ desk: the words on the left, their parts beside them */
 
 @media (min-width: 65rem) {
   /* The list comes first in the page and stands second: the words take the free place beside it. */
-  /* The list is never more than two fifths of the page, so text set to twice its size still leaves the words their room. */
-  .privacy-page {
+  .words-page {
     grid-auto-flow: row dense;
   }
 
-  .privacy-page.wide {
-    grid-template-columns: minmax(0, 1fr) min(21rem, 40%);
-  }
-
-  .privacy-page > .contents-fold {
+  .words-page > .contents-fold {
     display: none;
   }
 
-  .privacy-page > .words {
+  .words-page > .words {
     grid-column: 1;
   }
 
-  .privacy-page > .contents-side {
+  .words-page > .contents-side {
     display: block;
     grid-column: 2;
     position: sticky;
@@ -122,25 +130,33 @@
     border-left: 1px solid var(--line);
   }
 
-  .privacy-page .contents-side .eyebrow {
+  .words-page .contents-side .eyebrow {
     margin-bottom: var(--space-1);
   }
 
-  .privacy-page .contents-side a {
+  .words-page .contents-side a {
     color: var(--muted);
     font-size: var(--text-sm);
     line-height: var(--lh-sm);
   }
 
-  .privacy-page .contents-side a:hover {
+  .words-page .contents-side a:hover {
     color: var(--ink);
   }
 
-  .privacy-page .part {
+  .words-page .part {
     padding-block: var(--space-7);
   }
 
-  .privacy-page .part:first-child {
+  .words-page .part:first-child {
     padding-top: var(--space-1);
+  }
+
+  @container beside-rail (max-width: 36rem) {
+    .words-page > .contents-side {
+      grid-column: 1;
+      position: static;
+      max-height: none;
+    }
   }
 }

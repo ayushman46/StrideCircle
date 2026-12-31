@@ -8,7 +8,7 @@ const NotFound = () => {
     <div className="page not-found-page">
       <section className="card answer">
         {/* Hills under an empty sky. Decoration: the words below say it. */}
-        <div className="scene empty-scene" aria-hidden="true">
+        <div className="scene banner" aria-hidden="true">
           <span className="hill far" />
           <span className="hill near" />
         </div>

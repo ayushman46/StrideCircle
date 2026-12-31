@@ -119,6 +119,31 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  /* One card in two halves: the second has less to say, and as a card of its own it would stand mostly empty. */
+  .landing-page .pairing {
+    gap: 0;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-1);
+  }
+
+  .landing-page .pairing > .card {
+    background: none;
+    box-shadow: none;
+  }
+
+  .landing-page .pairing > .card + .card::before {
+    content: '';
+    position: absolute;
+    inset: var(--card-pad) auto var(--card-pad) 0;
+    width: 1px;
+    background: var(--line);
+  }
+
+  .landing-page .pairing > .card + .card {
+    position: relative;
+  }
+
   .landing-page .hero-sun {
     top: -9rem;
     right: -4rem;

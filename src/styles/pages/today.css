@@ -8,12 +8,18 @@
 }
 
 .today-page .check-in-slot > [aria-live]:empty {
-  display: none;
+  position: absolute;
 }
 
 /* Nothing to ask and nothing saved: the slot takes no room at the foot of the card. */
 .today-page .check-in-slot:not(:has(> :not([aria-live]))):has(> [aria-live]:empty) {
   display: none;
+}
+
+@media (min-width: 45rem) {
+  .today-page .check-in-slot > .button {
+    justify-self: start;
+  }
 }
 
 /* Checking for new runs, on the bare page under the cards. */

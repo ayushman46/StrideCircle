@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { waysIn } from '../lib/access.js'
-import { usePageName } from '../lib/hooks.js'
+import { useCanonical, usePageName } from '../lib/hooks.js'
 import { useMe } from '../lib/queries.js'
 import Boundary from './Boundary.jsx'
 import { IconMore, IconRace, IconRecords, IconRuns, IconSettings, IconToday, Mark } from './icons.jsx'
@@ -53,6 +53,7 @@ const PublicLinks = ({ me, pathname }) => {
 const Shell = () => {
   const { data: me } = useMe()
   const { pathname } = useLocation()
+  useCanonical(pathname)
   const main = useRef(null)
   const previous = useRef(pathname)
   const signedIn = Boolean(me?.user)
