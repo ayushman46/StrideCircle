@@ -528,3 +528,15 @@ describe('one distance beside each week', () => {
     assert.deepEqual(rowsOf('Week 1: 40 km\nWeek 2: Sun 16 km\nWeek 3: 60 km', { beside: 'total' }), ['w1 !weekTotal', 'w2 Sun 16km', 'w3 !weekTotal'])
   })
 })
+
+describe('words beside a distance that are not another run', () => {
+  const CASES = [
+    ['last week’s distance', 'Sat 16 km, vs 15 km last week\nSun 5 km', ['w1 Sat 16km', 'w1 Sun 5km']],
+    ['a run after another sport is not lost', 'Tue 5 km + bike / after work 10 km\nSun 12 km', ['w1 Tue 5km', 'w1 Tue 10km', 'w1 Sun 12km']],
+    ['a ride in two units is still no run', 'Tue 5 km + bike 20 km / 12 mi\nSun 12 km', ['w1 Tue 5km', 'w1 Sun 12km']],
+    ['a run/walk is a run', 'Tue 5 km run/walk\nSun 12 km', ['w1 Tue 5km', 'w1 Sun 12km']],
+    ['the time of day', 'Tue easy with Tom 18.30\nSun 12 km', ['w1 Tue !time', 'w1 Sun 12km']],
+    ['but a distance with two decimals stays one', 'Tue easy 6.50\nThu 8.50\nSun with Tom 18.30 km', ['w1 Tue 6.5km', 'w1 Thu 8.5km', 'w1 Sun 18.3km']],
+  ]
+  for (const [name, text, expected] of CASES) test(name, () => assert.deepEqual(rowsOf(text), expected))
+})
