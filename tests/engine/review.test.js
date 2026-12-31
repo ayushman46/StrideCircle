@@ -75,9 +75,11 @@ describe('pain', () => {
     for (const checkIns of [[check(10, 3)], [check(1, 1), check(4, 1), check(8, 1)]]) {
       assert.equal(engine.painPattern(with_({ runs, checkIns })).status, 'see_physio')
       const answer = safe({ runs, checkIns, plannedKm: 5 })
-      assert.match(answer.headline, /^Rest today/)
-      assert.match(answer.detail, /^(?:You reported pain in the last 7 days\. Rest until it settles\. If it keeps coming back, see a physiotherapist\.|Please see a physiotherapist first\.) /)
+      assert.equal(answer.headline, 'Do not run today. Please see a physiotherapist first.')
+      assert.match(answer.detail, /^You reported (?:a little )?calf pain (?:yesterday|10 days ago)\. Do not run until a physiotherapist has seen it, or until it has gone and you have checked in without pain\. /)
       assert.doesNotMatch(answer.caveat, /physiotherapist|pain/)
+      assert.doesNotMatch(`${answer.headline} ${answer.detail}`, /short and easy/)
+      assert.equal(answer.planned.km, 5)
     }
   })
   test('no large distance in the headline of a runner in pain', () => {
@@ -88,22 +90,25 @@ describe('pain', () => {
     const input = { runs, checkIns: [check(8, 2)], profile: { goalDistanceM: 21097.5 } }
     assert.equal(weekly(input).kind, 'ease_pain')
     assert.deepEqual(hardDays(plan(input)), [])
-    assert.match(safe(input).caveat, /sore spot/)
+    assert.equal(safe(input).headline, 'You reported calf pain. Keep today short and easy, well under 9.9 km.')
   })
-  test('no test effort or fast run within two weeks of a niggle, even a cleared one', () => {
+  test('no test effort or fast run within three weeks of a little pain, even a cleared one', () => {
     // No efforts to go by, and a quicker run in every three: only somebody who already runs hard is asked for a strong effort.
     const quiet = runs.map((run, i) => ({ ...run, efforts: [], ...(i % 3 ? {} : { timerSec: Math.round(run.timerSec * 0.85), elapsedSec: Math.round(run.elapsedSec * 0.85) }) }))
     const input = { runs: quiet, checkIns: [check(4, 1), check(1, 0)] }
     assert.equal(weekly({ runs: quiet }).kind, 'test_effort')
     assert.equal(weekly(input).kind, 'keep_going')
-    assert.match(weekly(input).detail, /niggle/)
+    assert.match(weekly(input).detail, /You reported a little calf pain 4 days ago\. Leave hard efforts for later\.$/)
+    for (const days of [8, 15, 20.9]) assert.equal(weekly({ runs: quiet, checkIns: [check(days, 1), check(days - 1, 0)] }).kind, 'keep_going', `${days} days`)
+    assert.equal(weekly({ runs: quiet, checkIns: [check(21.1, 1), check(20, 0)] }).kind, 'test_effort')
     assert.ok(plan(input).days.every((d) => d.kind !== 'quality'))
   })
   test('sore after a long time off: rest, not start', () => {
     const answer = safe({ runs: [makeRun({ startAt: ago(45) })], checkIns: [check(2, 2)] })
     assert.equal(answer.status, 'returning')
-    assert.match(answer.headline, /^Rest today/)
-    assert.match(answer.detail, /^You reported pain in the last 7 days\. Rest until it settles\./)
+    assert.equal(answer.headline, 'Do not run until it has settled.')
+    assert.match(answer.detail, /^You reported calf pain 2 days ago\. Do not run until it has settled\./)
+    assert.doesNotMatch(`${answer.headline} ${answer.detail}`, /short, easy run|short and easy/)
     assert.doesNotMatch(`${answer.detail} ${answer.caveat ?? ''}`, /less than this|how you feel matters more/)
     assert.equal(answer.caveat, null)
   })

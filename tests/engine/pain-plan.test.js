@@ -15,7 +15,7 @@ const regular = ({ weeks = 8, perWeek = 3, distanceM = 8000, first = 2, ...more 
 
 describe('painPattern', () => {
   test('nothing reported', () => {
-    for (const checkIns of [[], null, [check(2, 0)], [check(22, 3)], [null, {}, { at: 'x', pain: 3 }]]) {
+    for (const checkIns of [[], null, [check(2, 0)], [check(36, 3)], [check(29, 2)], [check(22, 1)], [null, {}, { at: 'x', pain: 3 }]]) {
       const answer = pattern(checkIns)
       assert.equal(answer.status, 'none')
       assert.equal(answer.count, 0)
@@ -31,7 +31,9 @@ describe('painPattern', () => {
   })
   test('three separate days in the same place', () => {
     assert.equal(pattern([check(2, 1), check(9, 1), check(20, 1)]).status, 'see_physio')
-    assert.equal(pattern([check(2, 1), check(9, 1), check(22, 1)]).status, 'watch')
+    // Three weeks, counted back from the last report: so the pattern does not come apart as its first day gets older.
+    assert.equal(pattern([check(2, 1), check(9, 1), check(22, 1)]).status, 'see_physio')
+    assert.equal(pattern([check(2, 1), check(9, 1), check(24, 1)]).status, 'watch')
     assert.equal(pattern([check(2, 1), check(9, 1, 'calf'), check(20, 1, 'hip')]).status, 'watch')
   })
   test('three check-ins on one day are one day', () => {

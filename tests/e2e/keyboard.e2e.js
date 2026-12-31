@@ -68,7 +68,7 @@ test('the whole main path works with the keyboard alone', async ({ page, brands 
   await press(page, page.getByRole('button', { name: 'Check in', exact: true }))
   await tabTo(page, page.getByLabel('None', { exact: true }))
   await page.keyboard.press('ArrowRight')
-  await expect(page.getByLabel('A niggle', { exact: true })).toBeChecked()
+  await expect(page.getByLabel('A little', { exact: true })).toBeChecked()
   await press(page, page.getByLabel('Foot', { exact: true }), 'Space')
   await press(page, page.getByRole('button', { name: 'Save check-in' }))
   await expect(page.getByText('Check-in saved.')).toBeVisible()

@@ -24,6 +24,7 @@ Everything is in one Supabase (Postgres) project, in the region chosen when it w
 | Whether a run was a race, its distance and official time | `sc_runs` | Set by the runner, to check race ranges |
 | Minutes slept each night the brand sends, with or without a run, and which brand sent it | `sc_sleep` | As above. The brand is kept so that unlinking it can remove its nights |
 | Pain level, area, side, effort, a note of up to 500 characters, the time it is about and the time it was saved | `sc_check_ins` | Rest advice and repeated pain. The saving time lets the same answers sent twice within a minute count once |
+| A yes to "Chest pain, trouble breathing or feeling faint?", and the time the runner said a doctor has cleared them | `sc_check_ins` (`area` 'chest', `cleared_at`) | The yes stops all running advice. The time brings it back, and keeps hard efforts away for 21 days more. Both are shown in the list of check-ins and are in the download. Nothing about it is kept that the runner cannot see and remove |
 | Race ranges with the time each was worked out, and the run or race behind it. One is saved whenever it changes: after a sync, after the runner changes an answer or a race time, and when they open the Race page and it shows a range that differs from the last one saved. Only for 5 km, 10 km, half marathon, marathon and the runner's goal distance | `sc_predictions` | To check them against real results. A race is compared with the last range from before it started |
 | Each yes or no: over 18, storage, AI, with the time and wording version | `sc_consents` | Proof of what was agreed |
 | One line for each day the runner opened the site. A date, no time | `sc_visits` | To count how many come back |
@@ -47,7 +48,7 @@ Not collected at all: email address, password, phone number, date of birth, paym
 
 | Cookie | Holds | Lasts |
 | --- | --- | --- |
-| `sc_session` | The runner's random id, when the runner signed in, when the cookie was issued and when it ends. Signed | 30 days, renewed by visits, and never more than 180 days after signing in. One day with `STORE=sample`, where it also holds the visitor's time zone offset if the browser sent one, and any chest check-in the visitor saved or removed on the sample runner: its time, run, pain level and effort. Signed, not encrypted |
+| `sc_session` | The runner's random id, when the runner signed in, when the cookie was issued and when it ends. Signed | 30 days, renewed by visits, and never more than 180 days after signing in. One day with `STORE=sample`, where it also holds the visitor's time zone offset if the browser sent one, and any yes to chest pain, trouble breathing or feeling faint that the visitor saved, cleared or removed on the sample runner: its time, run, pain level and effort, and when it was cleared. Never its note. Signed, not encrypted |
 | `sc_oauth` | One attempt to link a watch, including the consent time. Encrypted | 10 minutes |
 | `sc_invite` | A mark that this browser gave a valid invite code. Not the code itself. Encrypted. Only set while `INVITE_CODES` is in use | 1 hour |
 
@@ -75,7 +76,7 @@ Nothing that may rest on Garmin data goes to Groq unless `GARMIN_AI_ALLOWED=true
 | Account id at the brand | The account is deleted. Unlinking and deleting the runs removes it too, unless it is the only way back in |
 | Runs from one brand | The runner unlinks it and chooses to delete its runs. That also deletes the sleep this brand sent and the race ranges worked out from its runs |
 | Sleep and race ranges | The account is deleted, or the brand they came from is unlinked with "delete its runs". **Unlinking and keeping the runs removes neither** |
-| Check-ins | The account is deleted. **Unlinking a brand never removes them**, also not with "delete its runs". They can be removed one at a time |
+| Check-ins | The account is deleted. **Unlinking a brand never removes them**, also not with "delete its runs". They can be removed one at a time. A yes to chest pain, trouble breathing or feeling faint can be removed once the runner has said a doctor has cleared them; until then it stays, because removing it would bring the running advice back |
 | Time of the last log-out | The account is deleted |
 | Counters for limits | The nightly job removes them when their period is over: 10 minutes to a day for requests, 26 hours for files fetched from COROS, at most a day for a brand's pause |
 | Sample runners | The nightly job removes them once they are a day old. With `STORE=sample` they live in memory only |
@@ -93,7 +94,7 @@ Periods at other companies come from their own pages, read on 31 December 2026. 
 | Wish | Where | What happens |
 | --- | --- | --- |
 | See and take a copy | Settings, Download my data | One JSON file with everything above except access keys and our COROS registration. For each watch it says when it was last synced, how far back runs are fetched, how many syncs failed in a row, and the ids of runs that came without full detail. The counters for limits are not in it: they are kept under keyed hashes and for a day at most. A long history is sent in pieces, so the file can be any size |
-| Correct | Settings, Run, Check in | Typed answers and race details can be changed. A check-in can be removed and added again. Imported numbers cannot be edited |
+| Correct | Settings, Run, Check in | Typed answers and race details can be changed. A check-in can be removed and added again. A yes to chest pain, trouble breathing or feeling faint is first marked as cleared by a doctor, and can then be removed. Imported numbers cannot be edited |
 | Stop AI wording | Settings | Nothing more goes to Groq |
 | Stop syncing | Settings, Unlink | We ask the brand to end our access, then delete the keys |
 | Delete all | Settings, Delete everything | As above for every watch, then every row about the runner is deleted |

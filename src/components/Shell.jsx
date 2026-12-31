@@ -7,6 +7,7 @@ import Boundary from './Boundary.jsx'
 import { IconMore, IconRace, IconRecords, IconRuns, IconSettings, IconToday, Mark } from './icons.jsx'
 import Loading from './Loading.jsx'
 import Notices from './Notices.jsx'
+import { StopBanner } from './StopNotice.jsx'
 import SampleButton from './SampleButton.jsx'
 
 const NAV = [
@@ -23,6 +24,8 @@ const UNDER_MORE = ['/settings', '/check-in', '/plan', '/accuracy', '/privacy', 
  * The header of a visitor. Nothing is shown until the account is known: a button that arrived late would push the
  * links beside it. The same links are in the footer of every page.
  */
+const STOP_ON = ['/runs', '/records', '/more', '/settings']
+
 const PublicLinks = ({ me, pathname }) => {
   if (!me) return null
   const signedIn = Boolean(me.user)
@@ -115,6 +118,12 @@ const Shell = () => {
       </p>
       <main id="main" tabIndex={-1}>
         <Notices onRead={focusMain} />
+        {/* Pages with no running advice of their own. A stopped runner is told on these too, in a few words. */}
+        {signedIn && STOP_ON.includes(pathname) && (
+          <div className="notices">
+            <StopBanner />
+          </div>
+        )}
         <Boundary key={pathname}>
           <Suspense fallback={<Loading />}>
             <Outlet />

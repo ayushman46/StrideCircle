@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Answer from '../components/Answer.jsx'
+import StopNotice from '../components/StopNotice.jsx'
 import Button from '../components/Button.jsx'
 import CheckInForm from '../components/CheckInForm.jsx'
 import Choices from '../components/Choices.jsx'
@@ -14,10 +15,10 @@ import SplitsChart from '../components/SplitsChart.jsx'
 import Stale from '../components/Stale.jsx'
 import StopLane from '../components/StopLane.jsx'
 import TimeField from '../components/TimeField.jsx'
-import { areaName, painName, raceName } from '../lib/constants.js'
+import { areaName, CHEST, painName, raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDay, formatRunTime } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
-import { useMarkRace, useMe, useRun, useWording } from '../lib/queries.js'
+import { useMarkRace, useMe, useRun, useStop, useWording } from '../lib/queries.js'
 import { raceChoices } from '../lib/races.js'
 import { isBlankTime, timeProblem, toFields, toSeconds } from '../lib/time.js'
 import { glue } from '../lib/words.js'
@@ -335,8 +336,14 @@ const CheckInPart = ({ run, checkIn }) => {
       {checkIn ? (
         <>
           <p>
-            Pain: {painName(checkIn.pain).toLowerCase()}
-            {checkIn.pain > 0 && checkIn.area && `, ${areaName(checkIn.area).toLowerCase()}`}.
+            {checkIn.area === CHEST ? (
+              'Chest pain, trouble breathing or feeling faint: yes.'
+            ) : (
+              <>
+                Pain: {painName(checkIn.pain).toLowerCase()}
+                {checkIn.pain > 0 && checkIn.area && `, ${areaName(checkIn.area).toLowerCase()}`}.
+              </>
+            )}
             {checkIn.effort && ` Effort: ${checkIn.effort} out of 10.`}
             {checkIn.note && ` ${checkIn.note}`}
           </p>
@@ -366,6 +373,7 @@ const back = (
 const Run = () => {
   const { id } = useParams()
   const { data: me } = useMe()
+  const stop = useStop()
   const query = useRun(id)
   useTitle(query.data ? `Run on ${formatRunDay(query.data.run)}` : 'Run')
 
@@ -388,6 +396,7 @@ const Run = () => {
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />
 
   const { run, explanation, checkIn } = query.data
+  const stopped = explanation.status === 'stop'
   const reasons = (explanation.reasons ?? []).filter((reason) => reason.kind !== 'stops')
   const splits = (run.splits ?? []).filter((split) => split.sec > 0)
   // A picture only for the reason the sentence itself gives: two suns for heat, a night sky for a short night.
@@ -398,16 +407,26 @@ const Run = () => {
       {back}
       <Stale query={query} />
       <div className="column">
-        <Answer
-          question={`${formatRunDay(run)}, ${formatRunTime(run)}. Why did it go that way?`}
-          answer={explanation}
-          highlight
-          scene={top?.kind === 'sleep' ? <RestScene /> : null}
-        >
-          {top?.kind === 'heat' && <HeatScene numbers={top.numbers} />}
-        </Answer>
+        {stopped ? (
+          // No reasons for how a run went while the runner is stopped. The run's own numbers stay below.
+          <>
+            <p className="eyebrow">
+              {formatRunDay(run)}, {formatRunTime(run)}, {formatKm(run.distanceM)}
+            </p>
+            <StopNotice stop={{ ...explanation, checkInIds: stop?.checkInIds }} level={1} />
+          </>
+        ) : (
+          <Answer
+            question={`${formatRunDay(run)}, ${formatRunTime(run)}. Why did it go that way?`}
+            answer={explanation}
+            highlight
+            scene={top?.kind === 'sleep' ? <RestScene /> : null}
+          >
+            {top?.kind === 'heat' && <HeatScene numbers={top.numbers} />}
+          </Answer>
+        )}
         {/* A new explanation, after a check-in or a race mark, must not keep the old rewording under it. */}
-        {me?.consents?.ai && <AiWording key={`${id} ${explanation.headline} ${explanation.detail}`} id={id} />}
+        {me?.consents?.ai && !stopped && <AiWording key={`${id} ${explanation.headline} ${explanation.detail}`} id={id} />}
         {splits.length > 1 && (
           <section className="card">
             <h2 className="title">Kilometre by kilometre</h2>

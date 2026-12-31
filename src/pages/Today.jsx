@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Answer from '../components/Answer.jsx'
 import CheckInForm from '../components/CheckInForm.jsx'
@@ -8,7 +8,8 @@ import ErrorState from '../components/ErrorState.jsx'
 import { Arrow, GlyphRun, GlyphSun, GlyphTick } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import LongestForm from '../components/LongestForm.jsx'
-import PainAnswer, { RunAgain } from '../components/PainAnswer.jsx'
+import PainAnswer from '../components/PainAnswer.jsx'
+import RunAgain from '../components/RunAgain.jsx'
 import PlanInput from '../components/PlanInput.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
@@ -21,13 +22,15 @@ import { brandName } from '../lib/constants.js'
 import { formatDay, formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
 import { useDebounced, useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
 import { readPlan } from '../lib/plan.js'
-import { useKeepTimeZone, useMe, useToday } from '../lib/queries.js'
+import { useKeepTimeZone, useMe, useStop, useToday } from '../lib/queries.js'
 import { blamesWeather } from '../lib/sources.js'
 import { glue } from '../lib/words.js'
 import '../styles/pages/today.css'
 
 const QUESTION = 'How far is safe today?'
 const WEEK = 7 * 86_400_000
+// What stands in for an answer that has just been overtaken by a stop.
+const NO_ADVICE = { status: 'stop', confidence: 'low', numbers: [], caveat: null, rest: true }
 
 /** `onHold` keeps this run on screen while its check-in is being filled in, even if a newer run arrives. */
 const LastRun = ({ lastRun, onHold }) => {
@@ -42,7 +45,9 @@ const LastRun = ({ lastRun, onHold }) => {
   }
   // Nobody remembers how a run from last month felt.
   const isFresh = now - Date.parse(run.startAt) < WEEK
-  const asking = isFresh && !checkedIn && !saved && !open
+  // While the runner is stopped the run is shown, and nothing is said about why it went as it did.
+  const silent = explanation.status === 'stop'
+  const asking = isFresh && !checkedIn && !saved && !open && !silent
   const hot = explanation.reasons?.some((reason) => reason.kind === 'heat')
 
   return (
@@ -59,14 +64,18 @@ const LastRun = ({ lastRun, onHold }) => {
           <Arrow />
         </span>
       </Link>
-      <p>{glue(explanation.headline)}</p>
-      <div className="split-row">
-        <Link className="text-link" to={`/runs/${run.id}`}>
-          See why
-          <Arrow />
-        </Link>
-        <Sources run={run} weather={blamesWeather(explanation)} />
-      </div>
+      {!silent && (
+        <>
+          <p>{glue(explanation.headline)}</p>
+          <div className="split-row">
+            <Link className="text-link" to={`/runs/${run.id}`}>
+              See why
+              <Arrow />
+            </Link>
+            <Sources run={run} weather={blamesWeather(explanation)} />
+          </div>
+        </>
+      )}
       <div className="check-in-slot" ref={box} tabIndex={-1}>
         {(asking || open || saved) && <hr className="divide" />}
         <div aria-live="polite">
@@ -111,6 +120,7 @@ const Today = () => {
   const plannedKm = parseKm(settled)
   const now = useNow()
   const { data: me } = useMe()
+  const stop = useStop()
   // Two answers: the limit stays put at the top while the plan below it changes with every keystroke.
   const today = useToday(null)
   const checked = useToday(plannedKm)
@@ -144,11 +154,21 @@ const Today = () => {
     </>
   )
 
+  // The answer for a typed distance is asked for later than the one at the top, so it can know more: a check-in made
+  // in another tab or on a phone. When the two differ in kind, the newer one is the answer, for the whole page, and
+  // the one at the top is asked for again. So a typed distance is never checked against advice that has gone.
+  const newer =
+    plannedKm !== null && checked.data && !checked.isPlaceholderData && today.data &&
+    checked.dataUpdatedAt > today.dataUpdatedAt && checked.data.safe.status !== today.data.safe.status
+  const { refetch } = today
+  useEffect(() => {
+    if (newer) refetch()
+  }, [newer, refetch])
   if (today.isPending) return <Loading question={QUESTION} lane wide head={head} />
   if (!today.data) return <ErrorState error={today.error} onRetry={today.refetch} />
 
-  const { safe, weekly, pain, sync } = today.data
-  const lastRun = held ?? today.data.lastRun
+  const { safe, weekly, pain, sync } = newer ? checked.data : today.data
+  const lastRun = held ?? (newer ? checked.data : today.data).lastRun
   const plan = readPlan({ typed, settled, safe: checked.data?.safe })
   const failed = plan.waiting && plannedKm !== null && checked.isError
   // The marker may trail the box by a moment, because it carries its own distance. The words may not.
@@ -156,8 +176,10 @@ const Today = () => {
   const over = Boolean(planned) && planned.level !== 'within'
   // Before there is a limit, the answer at the top already says to start short. Once is enough.
   const repeats = weekly?.kind === 'start_short' && safe.status !== 'ok'
-  // A chest check-in: one answer, to get medical help, and no running advice beside it.
-  const stopped = safe.status === 'stop'
+  // A yes to chest pain, trouble breathing or feeling faint: one answer, to get medical help, and no running advice
+  // beside it. The account says so too, and is asked more often than this page is.
+  const stopped = safe.status === 'stop' || Boolean(stop)
+  const answer = stopped && safe.status !== 'stop' ? { ...NO_ADVICE, headline: stop.headline, detail: stop.detail } : safe
   const showSaved = () => {
     window.scrollTo(0, 0)
     document.getElementById('main')?.focus({ preventScroll: true })
@@ -170,12 +192,12 @@ const Today = () => {
       <div className="column">
         <Answer
           question={QUESTION}
-          answer={safe}
-          highlight={safe.limitKm && !safe.rest ? formatKm(safe.limitKm * 1000) : false}
+          answer={answer}
+          highlight={safe.limitKm && !safe.rest && !stopped ? formatKm(safe.limitKm * 1000) : false}
           scene={safe.rest && !stopped ? <RestScene /> : null}
         >
           {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
-          {safe.limitKm > 0 && !safe.rest && (
+          {safe.limitKm > 0 && !safe.rest && !stopped && (
             <>
               <DistanceLane
                 longestKm={safe.longestKm}
@@ -198,7 +220,7 @@ const Today = () => {
         {stopped && (
           <section className="card">
             <h2 className="title">When a doctor has cleared you</h2>
-            <RunAgain ids={pain?.checkInIds} />
+            <RunAgain ids={pain?.checkInIds ?? stop?.checkInIds} />
           </section>
         )}
         {failed && (
@@ -210,7 +232,7 @@ const Today = () => {
           </div>
         )}
 
-        {safe.status === 'needs_input' && (
+        {safe.status === 'needs_input' && !stopped && (
           <section className="card">
             <h2 className="title">One question to get started</h2>
             {/* This section goes away once saved. Show the answer it made possible. */}
@@ -218,7 +240,7 @@ const Today = () => {
           </section>
         )}
 
-        {safe.status === 'returning' && !safe.rest && (
+        {safe.status === 'returning' && !safe.rest && !safe.wait && !stopped && (
           <section className="card">
             <h2 className="title">Did you run without your watch?</h2>
             <Drawer label="Tell us your longest run">

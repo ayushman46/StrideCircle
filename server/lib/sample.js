@@ -65,13 +65,19 @@ export const createSampleOpener = ({ store, buildDemoRunner }) => {
     const [carried, removed] = [entries(stop), entries(gone)]
     if (!carried.length && !removed.length) return user
     const held = await store.listCheckIns(user.id, { area: CHEST })
-    for (const [at, runId, pain, effort] of carried) {
+    for (const [at, runId, pain, effort, clearedAt] of carried) {
       const onRun = isUuid(runId) && (await store.getRun(user.id, runId)) ? runId : null
-      if (held.some((item) => Date.parse(item.at) === at && item.runId === onRun)) continue
+      const known = held.find((item) => Date.parse(item.at) === at && item.runId === onRun)
+      // Said on another instance that a doctor cleared them: this copy is cleared with the same time.
+      const clear = (item) => (clearedAt && !item.clearedAt ? store.clearCheckIn(user.id, item.id, new Date(clearedAt).toISOString()) : null)
+      if (known) {
+        await clear(known)
+        continue
+      }
       // The same answers get the same id on every instance, so this one can be removed wherever the request lands.
-      await store.restoreCheckIn({
+      await clear(await store.restoreCheckIn({
         userId: user.id, runId: onRun, at: new Date(at).toISOString(), pain, area: CHEST, effort: effort || null,
-      })
+      }))
     }
     for (const item of held) if (removed.some(isSame(Date.parse(item.at), item.runId))) await store.deleteCheckIn(user.id, item.id)
     return user

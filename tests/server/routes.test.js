@@ -446,43 +446,138 @@ describe('chest, breathing, dizziness', () => {
   const STOP = 'Stop running and get medical help now.'
   const stores = () => [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]
 
-  it('stops every piece of running advice in both stores, for somebody who never agreed to AI, until the check-in is removed', async () => {
+  const DAY = 86_400_000
+  const ago = (days) => new Date(Date.parse(NOW) - days * DAY).toISOString()
+  /** Every answer a runner can get. */
+  const answers = async (browser, runId) => {
+    const today = (await browser.get('/today?plannedKm=5')).json
+    const { plan } = (await browser.get('/plan')).json
+    const races = await Promise.all([5000, 10000, 21097.5, 42195, 1609.34].map(async (m) => (await browser.get(`/race?distanceM=${m}`)).json.race))
+    const run = (await browser.get(`/runs/${runId}`)).json
+    const wording = (await browser.post(`/runs/${runId}/wording`)).json
+    const { stop } = await browser.me()
+    return { today, plan, races, run, wording, stop }
+  }
+  const assertStopped = ({ today, plan, races, run, wording, stop }) => {
+    assert.deepEqual([today.safe.status, today.safe.headline, today.safe.limitKm, today.safe.numbers.length], ['stop', STOP, null, 0])
+    assert.deepEqual([today.weekly.kind, today.weekly.headline], ['medical_stop', STOP])
+    assert.deepEqual([plan.status, plan.days.length, plan.headline], ['stop', 0, STOP])
+    for (const race of races) assert.deepEqual([race.status, race.headline, race.lowSec], ['stop', STOP, null])
+    // No reasons for how a run went, on Today or on the run's own page. The run itself stays.
+    for (const explanation of [today.lastRun.explanation, run.explanation]) {
+      assert.deepEqual([explanation.status, explanation.headline, explanation.reasons, explanation.numbers], ['stop', STOP, [], []])
+    }
+    assert.ok(run.run.distanceM > 0)
+    assert.deepEqual([wording.source, wording.reason], ['code', 'health'])
+    assert.equal(stop.headline, STOP)
+    const said = JSON.stringify([today.safe, today.weekly, today.pain, today.lastRun.explanation, plan, races, run.explanation, wording, stop])
+    assert.doesNotMatch(said, /physiotherapist|\d km\b|sensible limit|slower than usual|heat|easy/)
+    // What to do comes first, on a line of its own.
+    assert.ok(today.safe.detail.startsWith('Call your local emergency number if you have chest pain, trouble breathing or feel faint.\n'))
+  }
+
+  it('stops every answer in both stores, also for a yes with no pain, until the runner says a doctor has cleared them', async () => {
     for (const store of stores()) {
-      const app = createTestApp({ store })
-      const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(5), daysAgo(8)] })
+      const sent = []
+      const app = createTestApp({ store, env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: async (url) => {
+        sent.push(String(url))
+        return Response.json({ choices: [{ message: { content: 'It was the heat.' } }] })
+      } })
+      const browser = await signedIn(app, { runs: [daysAgo(1, { weather: { tempC: 31, apparentC: 34 } }), daysAgo(3), daysAgo(5), daysAgo(8)] })
       await browser.put('/profile', { goalDistanceM: 5000, planWanted: true })
+      await browser.put('/consents', { ai: true })
+      const [{ id: runId }] = (await browser.get('/runs')).json.runs
       assert.equal((await browser.get('/today')).json.safe.status, 'ok')
-      // The mildest level, a side that means nothing for a chest, and 200 days ago: outside the 150 days the pages
-      // read, because it does not wear off.
-      const at = new Date(Date.parse(NOW) - 200 * 86_400_000).toISOString()
-      const added = await browser.post('/checkins', { pain: 1, area: 'chest', side: 'left', at })
-      assert.deepEqual([added.status, added.json.checkIn.area, added.json.checkIn.side], [201, 'chest', null])
+      assert.equal((await browser.me()).stop, null)
+      const before = (await browser.get('/export')).json.predictions.length
+
+      // Yes to the first question, with no pain at all, and 200 days ago: outside the 150 days the pages read,
+      // because it does not wear off. A side means nothing here.
+      const added = await browser.post('/checkins', { unwell: true, pain: 0, side: 'left', at: ago(200) })
+      assert.deepEqual([added.status, added.json.checkIn.area, added.json.checkIn.side, added.json.checkIn.pain], [201, 'chest', null, 0])
+      assert.equal(added.json.checkIn.clearedAt, null)
       assert.deepEqual([added.json.pain.status, added.json.pain.headline], ['stop', STOP])
       assert.deepEqual(added.json.pain.checkInIds, [added.json.checkIn.id])
+      const { id } = added.json.checkIn
 
-      const stopped = async () => {
-        const today = (await browser.get('/today?plannedKm=5')).json
-        const { plan } = (await browser.get('/plan')).json
-        const { race } = (await browser.get('/race?distanceM=5000')).json
-        assert.deepEqual([today.safe.status, today.safe.headline, today.safe.limitKm, today.safe.numbers.length], ['stop', STOP, null, 0])
-        assert.deepEqual([today.weekly.kind, today.weekly.headline], ['medical_stop', STOP])
-        assert.deepEqual([plan.status, plan.days.length], ['stop', 0])
-        assert.deepEqual([race.status, race.headline], ['stop', STOP])
-        const said = JSON.stringify([today.safe, today.weekly, today.pain, plan, race])
-        assert.match(said, /call your local emergency number/)
-        assert.doesNotMatch(said, /physiotherapist|\d km\b|sensible limit/)
-      }
-      await stopped()
-      // A later check-in without pain does not clear it either. Only removing it does.
+      assertStopped(await answers(browser, runId))
+      assert.deepEqual(sent.filter((url) => url.includes('groq')), [], 'nothing about the run goes to the AI')
+      // A later check-in without pain does not clear it, and neither does a check for new runs.
       await browser.post('/checkins', { pain: 0 })
-      await stopped()
-      const exported = (await browser.get('/export')).json
-      assert.equal(exported.checkIns.find((item) => item.id === added.json.checkIn.id).area, 'chest')
+      await browser.post('/sync')
+      assertStopped(await answers(browser, runId))
+      // No range is worked out or saved while the runner is stopped.
+      await browser.put(`/runs/${runId}`, { isRace: true, raceDistanceM: 5000 })
+      await browser.put(`/runs/${runId}`, { isRace: false })
+      assert.equal((await browser.get('/export')).json.predictions.length, before)
 
-      assert.deepEqual((await browser.delete(`/checkins/${added.json.checkIn.id}`)).json, { ok: true })
-      assert.notEqual((await browser.get('/today')).json.safe.status, 'stop')
-      assert.notEqual((await browser.get('/plan')).json.plan.status, 'stop')
+      // It cannot be taken away without the question about a doctor: not from the list, and not by address.
+      const refused = await browser.delete(`/checkins/${id}`)
+      assert.deepEqual([refused.status, refused.json.error.code], [409, 'needs_doctor'])
+      assert.equal((await browser.post(`/checkins/${id}/clear`, {})).status, 400)
+      assert.equal((await browser.post(`/checkins/${id}/clear`, { doctor: 'yes' })).status, 400)
+      assertStopped(await answers(browser, runId))
+
+      const cleared = await browser.post(`/checkins/${id}/clear`, { doctor: true })
+      assert.equal(cleared.status, 200)
+      assert.deepEqual([cleared.json.checkIn.id, cleared.json.checkIn.clearedAt, cleared.json.pain.status], [id, NOW, 'none'])
+      const after = await answers(browser, runId)
+      assert.deepEqual([after.today.safe.status, after.plan.status, after.races[0].status, after.run.explanation.status, after.stop], ['ok', undefined, 'ok', 'ok', null])
+      // The check-in is still there, marked, for the runner to see, to download and to delete.
+      const listed = (await browser.get('/checkins')).json.checkIns.find((item) => item.id === id)
+      assert.deepEqual([listed.area, listed.clearedAt], ['chest', NOW])
+      assert.equal((await browser.get('/export')).json.checkIns.find((item) => item.id === id).clearedAt, NOW)
+      // Saying it again changes nothing, and now it can be removed like any other.
+      assert.equal((await browser.post(`/checkins/${id}/clear`, { doctor: true })).json.checkIn.clearedAt, NOW)
+      assert.deepEqual((await browser.delete(`/checkins/${id}`)).json, { ok: true })
+      assert.equal((await browser.post(`/checkins/${id}/clear`, { doctor: true })).status, 404)
     }
+  })
+
+  it('takes a yes at every pain level, the old "Chest" place, and a time on either side of now', async () => {
+    for (const store of stores()) {
+      for (const body of [
+        { unwell: true }, { unwell: true, pain: 0 }, { unwell: true, pain: 3, area: 'knee' }, { pain: 0, area: 'chest' },
+        { pain: 1, area: 'chest' }, { pain: 2, area: 'chest', side: 'left' }, { unwell: true, at: ago(364) },
+        { unwell: true, at: new Date(Date.parse(NOW) + 23 * 3_600_000).toISOString() },
+      ]) {
+        const browser = await signedIn(createTestApp({ store }), { runs: [daysAgo(1), daysAgo(3), daysAgo(5), daysAgo(8)] })
+        const added = await browser.post('/checkins', body)
+        assert.deepEqual([added.status, added.json.checkIn.area, added.json.checkIn.side, added.json.pain.status], [201, 'chest', null, 'stop'], JSON.stringify(body))
+        assert.equal((await browser.get('/today')).json.safe.status, 'stop', JSON.stringify(body))
+      }
+      const browser = await signedIn(createTestApp({ store }))
+      assert.equal((await browser.post('/checkins', { unwell: 'no', pain: 0 })).status, 400)
+      assert.deepEqual((await browser.post('/checkins', { unwell: false, pain: 0 })).json.checkIn.area, null)
+      assert.equal((await browser.post('/checkins', { unwell: false })).status, 400)
+    }
+  })
+
+  it('still stops when the server that reads it has a clock behind the one that saved it', async () => {
+    const clock = { now: NOW }
+    const app = createTestApp({ now: () => new Date(clock.now) })
+    const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(5), daysAgo(8)] })
+    await browser.post('/checkins', { unwell: true })
+    for (const seconds of [-1, -30, -600]) {
+      clock.now = new Date(Date.parse(NOW) + seconds * 1000).toISOString()
+      assert.equal((await browser.get('/today')).json.safe.status, 'stop', `${seconds} s`)
+      assert.equal((await browser.get('/plan')).json.plan.status, 'stop', `${seconds} s`)
+    }
+  })
+
+  it('counts every open one, and names no day that could be the wrong one', async () => {
+    const browser = await signedIn(createTestApp(), { runs: [daysAgo(1), daysAgo(3), daysAgo(5), daysAgo(8)] })
+    const first = (await browser.post('/checkins', { unwell: true, at: ago(40) })).json
+    assert.match(first.pain.detail, /\nYou reported this in a check-in\. /)
+    const second = (await browser.post('/checkins', { unwell: true })).json
+    assert.match(second.pain.detail, /\nYou reported this in 2 check-ins\. /)
+    assert.doesNotMatch(second.pain.detail, /\d{1,2} [A-Z][a-z]{2}\b/)
+    assert.deepEqual(second.pain.checkInIds, [first.checkIn.id, second.checkIn.id])
+    // Clearing one leaves the other, and what is said is still true.
+    const left = (await browser.post(`/checkins/${second.checkIn.id}/clear`, { doctor: true })).json
+    assert.deepEqual([left.pain.status, left.pain.checkInIds], ['stop', [first.checkIn.id]])
+    assert.match(left.pain.detail, /\nYou reported this in a check-in\. /)
+    assert.equal((await browser.post(`/checkins/${first.checkIn.id}/clear`, { doctor: true })).json.pain.status, 'none')
   })
 
   it('is a place for a check-in only: a past injury cannot be "chest", and no health condition is kept', async () => {

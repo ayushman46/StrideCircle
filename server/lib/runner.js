@@ -1,4 +1,5 @@
 import { mergeRuns } from '../../shared/engine/index.js'
+import { medicalStop } from '../../shared/engine/pain.js'
 import { cursorOf, newestFirst } from '../../shared/runs-page.js'
 import { DAY_MS, isoMinusDays } from './time.js'
 import { CHEST, emptyProfile } from './validate.js'
@@ -89,9 +90,26 @@ const withWholeSpell = async (store, userId, recent, { sinceIso, nowMs }) => {
 }
 
 /**
+ * The stop for a runner who said yes to chest pain, trouble breathing or feeling faint, and has not said since that
+ * a doctor cleared them. Null for everybody else. One small read, for the pages that give no answer of their own.
+ */
+export const loadStop = async (store, user) => {
+  const stop = medicalStop({ checkIns: await store.listCheckIns(user.id, { area: CHEST }) })
+  return stop && { headline: stop.headline, detail: stop.detail, count: stop.count, checkInIds: stop.checkInIds, latestAt: stop.latestAt }
+}
+
+/**
+ * While a runner is stopped, no run is explained: a slow run may have a reason nobody here can see. The run's own
+ * numbers stay on the page. In the shape of every answer, so the pages need no rule of their own.
+ */
+export const stoppedExplanation = (stop) => ({
+  status: 'stop', headline: stop.headline, detail: stop.detail, confidence: 'low', numbers: [], caveat: null, reasons: [],
+})
+
+/**
  * What the answers about today need: the last 150 days, not a runner's whole history. Before that it reads only
  * what a rule asks for: the last runs before a break, the runs around the day a lasting pain began, and any chest
- * check-in, which stops all running advice until the runner removes it, however long ago it was.
+ * check-in, which stops all running advice until the runner says a doctor cleared them, however long ago it was.
  */
 export const loadRunner = async (store, user, nowIso) => {
   const nowMs = Date.parse(nowIso)

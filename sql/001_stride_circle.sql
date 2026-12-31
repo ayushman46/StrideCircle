@@ -101,6 +101,9 @@ create table if not exists sc_check_ins (
   note text check (char_length(note) <= 500),
   created_at timestamptz not null default now()
 );
+-- When the runner said that a doctor cleared them to run again. Only on a check-in that says yes to chest pain,
+-- trouble breathing or feeling faint (area 'chest'), which stops all running advice until this is set.
+alter table sc_check_ins add column if not exists cleared_at timestamptz;
 create index if not exists sc_check_ins_user_at_idx on sc_check_ins (user_id, at desc);
 create index if not exists sc_check_ins_run_idx on sc_check_ins (run_id);
 

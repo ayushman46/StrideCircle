@@ -1,35 +1,57 @@
-import { fastestKm, feelsLike } from './explain.js'
+import { feelsLike } from './explain.js'
 import { formatDay, formatKm, formatKmExact } from './format.js'
 import { BUILD_MS, jumpWords, recentBreak, recentJumps } from './jumps.js'
-import { areaName, patternFrom, recentPain, whoToSee } from './pain.js'
+import { clearedLately, patternFrom, whoToSee } from './pain.js'
 import { bestEffort } from './race.js'
 import { safeFrom } from './safe.js'
 import {
-  credibleRuns, DAY_MS, floor1, latestOffset, list, localDay, longestBetween, median, paceOf, positive, toMs,
+  credibleRuns, DAY_MS, floor1, latestOffset, list, localDay, longestBetween, median, num, paceOf, positive, runId, toMs,
 } from './util.js'
 
 // Slower than 8:30 per km over a whole run is, for most adults, running with walking in it. Asking for "strong" or
 // "faster" there asks for something else than it does of a steady runner, so we do not ask.
 const RUN_WALK_KM_SEC = 510
-// Usual runs that feel like 28 C or more are hard work at any pace.
+// A run that feels like 28 C or more is hard work at any pace.
 const VERY_HOT_C = 28
 const HARD_WEEKS_MS = 42 * DAY_MS
+const HEAT_DAYS_MS = 7 * DAY_MS
+// A run the runner rated this hard, out of 10, was a hard run whatever its pace.
+const FELT_HARD = 8
 
 /**
- * Whether a harder run may be suggested at all. Only to somebody whose own last six weeks already hold harder running,
- * twice at least: a race, a run clearly quicker than their usual, or one with a clearly quicker kilometre in it. So we
- * never introduce it. And never with pain in the last three weeks, on the way back from a break, at run-walk paces, or
- * when their usual runs are very hot.
+ * Whether a harder run may be suggested at all. Only to somebody whose own last six weeks already hold hard running,
+ * twice at least: a race, a run they rated 8 out of 10 or more, or one clearly quicker than their usual over at least
+ * three quarters of their usual distance. One quick kilometre or a short quick jog is not a habit of hard running. So we
+ * never introduce it. And never while any pain of the last weeks still asks for care, within 3 weeks of a doctor
+ * clearing them, within 3 weeks of coming back from a break, at run-walk paces, or when any run of the last 7 days
+ * felt very hot.
  */
-function mayGoHard({ usable, nowMs, pattern, gap, lastFourWeeks }) {
-  if (pattern.status !== 'none' || gap) return false
-  const recent = usable.filter((r) => r.startMs >= nowMs - HARD_WEEKS_MS).map((r) => r.run)
-  const usual = median(recent.map(paceOf))
+function mayGoHard({ usable, nowMs, pattern, checkIns, lastFourWeeks }) {
+  if (pattern.status !== 'none' || clearedLately({ checkIns, nowMs }) || recentBreak(usable, nowMs, 21)) return false
+  const recent = usable.filter((r) => r.startMs >= nowMs - HARD_WEEKS_MS)
+  const usual = median(recent.map((r) => paceOf(r.run)))
   if (usual === null || usual >= RUN_WALK_KM_SEC) return false
+  if (isHotNow({ usable, nowMs, lastFourWeeks })) return false
+  const usualM = median(recent.map((r) => r.distanceM))
+  const feltHard = new Set(
+    list(checkIns).filter((c) => (num(c.effort) ?? 0) >= FELT_HARD && c.runId != null).map((c) => c.runId),
+  )
+  const isHard = (r) =>
+    r.run.isRace === true || feltHard.has(runId(r.run)) || (paceOf(r.run) <= usual * 0.93 && r.distanceM >= usualM * 0.75)
+  return recent.filter(isHard).length >= 2
+}
+
+/** Any run of the last 7 days that felt very hot, or, with no weather for those, usual runs of 4 weeks that did. */
+function isHotNow({ usable, nowMs, lastFourWeeks }) {
+  const week = usable.filter((r) => r.startMs >= nowMs - HEAT_DAYS_MS).map((r) => feelsLike(r.run)).filter((c) => c !== null)
+  if (week.some((c) => c >= VERY_HOT_C)) return true
   const feels = median(lastFourWeeks.map((r) => feelsLike(r.run)))
-  if (feels !== null && feels >= VERY_HOT_C) return false
-  const isHarder = (run) => run.isRace === true || paceOf(run) <= usual * 0.93 || (fastestKm(run) ?? Infinity) <= usual * 0.88
-  return recent.filter(isHarder).length >= 2
+  return feels !== null && feels >= VERY_HOT_C
+}
+
+/** Whether we know what the weather was for any run of the last 7 days. Without it, the advice says "not on a hot day". */
+function knowsHeat({ usable, nowMs }) {
+  return usable.some((r) => r.startMs >= nowMs - HEAT_DAYS_MS && feelsLike(r.run) !== null)
 }
 
 /** How far a long run should reach to feel comfortable at the goal distance. */
@@ -48,10 +70,10 @@ function lookAt({ runs, profile, checkIns, nowIso }) {
     usable,
     safe: safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs }),
     pattern,
-    pain: recentPain({ checkIns, nowMs, days: 7 }),
+    checkIns,
+    care: pattern.care ?? null,
+    stage: pattern.care?.stage ?? 'none',
     whom: whoToSee({ checkIns, nowMs }),
-    // Resting for a week is not the same as being free of pain, so hard work waits for two.
-    painTwoWeeks: recentPain({ checkIns, nowMs, days: 14 }),
     gap: nowMs === null ? null : recentBreak(usable, nowMs),
     jump: nowMs === null ? null : (recentJumps({ usable, nowMs, days: 7 }).pop() ?? null),
     lastFourWeeks: usable.filter((r) => r.startMs >= nowMs - 28 * DAY_MS),
@@ -75,17 +97,31 @@ export function weeklyAction({ runs, profile, checkIns, nowIso } = {}) {
 }
 
 /** The plan is built on the same choice, so the two never say different things. */
-function chooseAction({ nowMs, usable, safe, pattern, pain, whom, painTwoWeeks, gap, jump, lastFourWeeks }, profile) {
+function chooseAction(state, profile) {
+  const { nowMs, usable, safe, pattern, care, stage, whom, gap, jump, lastFourWeeks } = state
   if (pattern.status === 'stop') return { kind: 'medical_stop', headline: pattern.headline, detail: pattern.detail }
-  if (pattern.status === 'see_physio') {
-    return { kind: 'see_physio', headline: pattern.headline, detail: pattern.detail }
-  }
-  if (pain.active) {
-    const name = areaName(pain.area)
+  const said = care ? `You reported ${care.told} ${care.when}.` : null
+  if (stage === 'rest') {
+    if (care.level === 3) return { kind: 'see_physio', headline: pattern.headline, detail: pattern.detail }
     return {
       kind: 'ease_pain',
-      headline: pain.max >= 2 ? 'Rest until the pain settles.' : 'Keep every run short and easy this week.',
-      detail: `You reported ${name ? `${name} pain` : 'pain'} in the last 7 days. Leave out long and fast runs until it has gone, and see ${whom} if it stays or gets worse.`,
+      headline: 'Do not run until it has settled.',
+      detail: `${said} Do not run until it has settled. Then check in without pain. If it keeps coming back, see ${whom}.`,
+    }
+  }
+  const seen = care?.level === 3 ? ` If it has not gone, do not run, and see ${whom}.` : ` If it stays or gets worse, see ${whom}.`
+  if (stage === 'short' && safe.status !== 'ok') {
+    return {
+      kind: 'ease_pain',
+      headline: 'Start short once the pain has gone.',
+      detail: `${said} You have no runs from the last 30 days, so wait until it has gone. Then start with short, easy runs.${seen}`,
+    }
+  }
+  if (stage === 'short') {
+    return {
+      kind: 'ease_pain',
+      headline: 'Keep every run short and easy this week.',
+      detail: `${said} Leave out long and fast runs, and stop if it hurts.${seen}`,
     }
   }
   if (jump) {
@@ -106,12 +142,11 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, whom, painTwoWeeks, 
     }
   }
 
-  if (painTwoWeeks.active) {
-    const name = areaName(painTwoWeeks.area)
+  if (stage === 'easy') {
     return {
       kind: 'ease_pain',
-      headline: 'Keep every run easy for another week.',
-      detail: `You reported ${name ? `${name} pain` : 'pain'} in the last 14 days. Leave long and fast runs until you have had two weeks without it, and see ${whom} if it comes back.`,
+      headline: 'Keep every run easy this week.',
+      detail: `${said} Leave out long and fast runs for now.${seen}`,
     }
   }
   if (gap) {
@@ -181,7 +216,7 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, whom, painTwoWeeks, 
   const testM = safe.limitKm >= 6 ? 5000 : 1609.34
   const targetM = Math.min(positive(profile?.goalDistanceM) ?? 5000, testM * 4.5)
   const test = testState({ usable, profile, nowMs, target: targetM })
-  if (mayGoHard({ nowMs, usable, pattern, gap, lastFourWeeks }) && safe.limitKm >= 2.5 && !test.isFresh) {
+  if (mayGoHard(state) && safe.limitKm >= 2.5 && !test.isFresh) {
     const distance = testM === 5000 ? '5 km' : 'mile'
     return {
       kind: 'test_effort',
@@ -189,14 +224,14 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, whom, painTwoWeeks, 
       headline: `Run one strong ${distance} without stopping this week.`,
       detail: `${
         test.hasAny ? 'Your race estimate rests on an effort from more than 6 weeks ago.' : 'We have no recent effort to base a race estimate on.'
-      } Pick a day you feel fresh, warm up first, and hold a pace you can keep to the end. If you have a heart condition, or have been told to be careful with exercise, ask a doctor first.`,
+      } Pick a day you feel fresh${knowsHeat(state) ? '' : ', and not a hot day'}. Warm up first, and hold a pace you can keep to the end. If you have a heart condition, or have been told to be careful with exercise, ask a doctor first.`,
     }
   }
   return {
     kind: 'keep_going',
     headline: 'Keep doing what you are doing.',
-    detail: painTwoWeeks.max
-      ? `You recorded ${lastFourWeeks.length} runs in the last 4 weeks. You also reported a niggle in the last 14 days, so leave hard efforts for later.`
+    detail: care
+      ? `You recorded ${lastFourWeeks.length} runs in the last 4 weeks. ${said} Leave hard efforts for later.`
       : `You recorded ${lastFourWeeks.length} runs in the last 4 weeks and nothing in your data asks for a change. Keep most runs easy.`,
   }
 }
@@ -208,7 +243,7 @@ const DAYS_FROM_TOMORROW = { 2: [1, 4], 3: [1, 3, 6], 4: [1, 3, 4, 6], 5: [1, 2,
 /** A light outline for the next 7 days, starting today. */
 export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   const state = lookAt({ runs, profile, checkIns, nowIso })
-  const { nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, jump, lastFourWeeks } = state
+  const { nowMs, usable, safe, pattern, care, stage, gap, jump, lastFourWeeks } = state
   if (nowMs === null) return { days: [], note: 'We could not work out the date for this plan.' }
 
   const offset = latestOffset(usable)
@@ -229,13 +264,23 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
     week[index] = { dateIso: dayOf(index), kind, km, note }
   }
 
-  if (pattern.status === 'stop') return { status: 'stop', days: [], note: `${pattern.headline} ${pattern.detail}` }
-  if (pattern.status === 'see_physio' || (pain.active && pain.max >= 3)) {
-    return { days: week, note: `No runs planned. See ${state.whom} first, then build back slowly.` }
+  if (pattern.status === 'stop') {
+    const { headline, detail } = pattern
+    return { status: 'stop', days: [], headline, detail, note: `${headline} ${detail.replace('\n', ' ')}` }
+  }
+  const said = care ? `you reported ${care.told} ${care.when}` : null
+  if (stage === 'rest') {
+    return {
+      days: week,
+      note:
+        care.level === 3
+          ? `No runs planned. Please see ${state.whom} first. If the pain has gone, check in without pain.`
+          : 'No runs planned. Do not run until the pain has settled. Then check in without pain.',
+    }
   }
 
   if (safe.status !== 'ok') {
-    if (pain.active) return { days: week, note: 'No runs planned while you have pain. Start short once it has gone.' }
+    if (stage === 'short') return { days: week, note: 'No runs planned yet. Start short once the pain has gone.' }
     const typical = usable.length ? median(usable.slice(-10).map((r) => r.distanceM)) / 1000 : 4
     const km = Math.max(0.5, Math.min(3, floor1(typical * 0.5)))
     for (const index of startTomorrow ? [1, 4] : [0, 3]) {
@@ -253,13 +298,12 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   const action = chooseAction(state, profile)
   const perWeek = Math.min(5, Math.max(2, action.runCount ?? Math.round(lastFourWeeks.length / 4)))
 
-  if (pain.active) {
-    // Sore: two clear days first. A niggle: short runs with a rest day between them.
-    const sore = pain.max >= 2
-    const km = fit(Math.min(recentKm, limitKm) * (sore ? 0.4 : 0.6))
-    const indexes = sore ? [3, 6] : startTomorrow ? [1, 4] : [0, 3, 6].slice(0, Math.max(2, Math.min(3, perWeek)))
+  if (stage === 'short') {
+    // Short runs with a rest day between them, each 6 tenths of the usual: what Today calls short.
+    const km = fit(Math.min(recentKm, limitKm) * 0.6)
+    const indexes = startTomorrow ? [1, 4] : [0, 3, 6].slice(0, Math.max(2, Math.min(3, perWeek)))
     for (const index of indexes) put(index, 'easy', km, 'Only if it does not hurt. Stop if it does.')
-    return { days: week, note: 'Short, easy runs only, because you reported pain in the last 7 days.' }
+    return { days: week, note: `Short, easy runs only, because ${said}.${care.level === 3 ? ` If it has not gone, do not run, and see ${state.whom}.` : ''}` }
   }
 
   const goalKm = longRunGoalKm(profile?.goalDistanceM)
@@ -280,8 +324,8 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
       note: `All easy this week, because your ${formatKm(jump.distanceM)} run was a bigger step than usual.`,
     }
   }
-  if (painTwoWeeks.active) {
-    return { days: week, note: 'All easy this week, because you reported pain in the last 14 days.' }
+  if (stage === 'easy') {
+    return { days: week, note: `All easy this week, because ${said}.` }
   }
   if (gap) {
     return { days: week, note: gap.back
@@ -293,10 +337,10 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   if (action.kind === 'test_effort') {
     const isMile = action.testM < 5000
     const km = fit(Math.max(easyKm, isMile ? 2.5 : 6))
-    put(indexes[1], 'quality', km, `Warm up, then run one strong ${isMile ? 'mile' : '5 km'} without stopping.`)
+    put(indexes[1], 'quality', km, `Warm up, then run one strong ${isMile ? 'mile' : '5 km'} without stopping.${knowsHeat(state) ? '' : ' Not on a hot day.'}`)
   } else if (!action.runCount && !action.easedOff && perWeek >= 3 && easyKm >= 3 && mayGoHard(state)) {
     // Faster running is for a habit of three runs a week, not for a week that adds a run or has only just reached three.
-    put(indexes[1], 'quality', easyKm, 'Warm up, run a few short faster stretches, then finish easy.')
+    put(indexes[1], 'quality', easyKm, `Warm up, run a few short faster stretches, then finish easy.${knowsHeat(state) ? '' : ' Not on a hot day.'}`)
   }
   return {
     days: week,

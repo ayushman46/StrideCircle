@@ -336,10 +336,20 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       if (twin) return copy(twin)
       if (mine.length >= max) throw new StoreError('full')
       const id = newId(checkIns, 'check-in', userId, runId, at)
-      const row = { id, userId, ...fresh, at }
+      const row = { id, userId, ...fresh, at, clearedAt: null }
       checkIns.set(row.id, row)
       createdAt.set(row.id, madeAt)
-      return copy(pick(row, ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note']))
+      return copy(row)
+    },
+    /**
+     * Marks a check-in as cleared by a doctor, at `atIso`. The first time counts: once set, it stays. Gives the
+     * check-in, or null when the runner has none with this id.
+     */
+    async clearCheckIn(userId, id, atIso) {
+      const row = owned(checkIns, userId, id)
+      if (!row) return null
+      row.clearedAt ??= time(atIso, 'at')
+      return copy(row)
     },
     /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made, and `area` those for one place. */
     async listCheckIns(userId, { sinceIso, beforeIso, runIds, area } = {}) {

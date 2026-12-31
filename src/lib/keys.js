@@ -12,4 +12,5 @@ export const keys = {
   race: (distanceM) => ['runner', 'race', distanceM],
   checkIns: ['runner', 'checkins'],
   plan: ['runner', 'plan'],
+  stop: ['runner', 'stop'],
 }

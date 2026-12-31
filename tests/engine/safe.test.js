@@ -124,18 +124,22 @@ describe('caution', () => {
   const pain = (score, days) => ({ checkIns: [{ at: ago(days), pain: score, area: 'knee' }] })
   test('recent pain changes the advice', () => {
     const answer = safe(runs, pain(2, 3))
-    assert.match(answer.detail, /^You reported pain in the last 7 days\. Rest until it settles\./)
-    assert.match(answer.headline, /rest/i)
+    assert.match(answer.detail, /^You reported knee pain 3 days ago\. Do not run until it has settled\./)
+    assert.equal(answer.headline, 'Do not run until it has settled.')
     assert.equal(answer.limitKm, 11)
   })
-  test('a niggle or old pain does not', () => {
-    for (const answer of [safe(runs, pain(1, 3)), safe(runs, pain(3, 8))]) {
-      assert.doesNotMatch(`${answer.detail} ${answer.caveat}`, /pain/i)
-    }
+  test('a little pain is said in the headline and changes no other word; old pain is said last, and only for hard efforts', () => {
+    const little = safe(runs, pain(1, 3))
+    assert.equal(little.headline, 'You reported a little knee pain. Keep today short and easy, well under 11.0 km.')
+    assert.doesNotMatch(`${little.detail} ${little.caveat}`, /pain/i)
+    const old = safe(runs, pain(2, 22))
+    assert.equal(old.headline, 'Up to 11.0 km is a sensible limit today.')
+    assert.match(old.caveat, /^You reported knee pain 22 days ago, so leave hard efforts for later\. /)
+    assert.doesNotMatch(safe(runs, pain(2, 29)).caveat, /pain/)
   })
   test('pain is mentioned even without a limit', () => {
     const answer = safe([], pain(2, 1))
-    assert.match(answer.detail, /^You reported pain in the last 7 days\. Rest until it settles\./)
+    assert.match(answer.detail, /^You reported knee pain yesterday\. Do not run until it has settled\./)
     assert.equal(answer.caveat, null)
   })
   test('always says it is a guide, and only claims a link', () => {

@@ -226,8 +226,17 @@ describe('STORE=sample', () => {
       const { instances, on, next } = await visitor(4)
       const { checkIn } = (await on(0).post('/checkins', { pain: 1, area: 'chest' })).json
       for (const index of [0, 1, 2, 3]) assert.ok(stopped(await on(index).get('/today'), '/today'))
-      // Removed on an instance other than the one that saved it.
-      const removed = await on(2).delete(`/checkins/${checkIn.id}`)
+      // Not removed without the question about a doctor, on any instance.
+      assert.equal((await on(3).delete(`/checkins/${checkIn.id}`)).json.error.code, 'needs_doctor')
+      // Cleared on an instance other than the one that saved it: the answers come back everywhere, and it stays listed.
+      const cleared = await on(2).post(`/checkins/${checkIn.id}/clear`, { doctor: true })
+      assert.equal(cleared.json.pain.status, 'watch')
+      for (const index of [0, 1, 2, 3]) {
+        const { json } = await on(index).get('/checkins')
+        assert.deepEqual(json.checkIns.filter((item) => item.area === 'chest').map((item) => item.clearedAt), [cleared.json.checkIn.clearedAt])
+        assert.ok(!stopped(await on(index).get('/today'), '/today'))
+      }
+      const removed = await on(1).delete(`/checkins/${checkIn.id}`)
       assert.deepEqual(removed.json, { ok: true })
       for (let round = 0; round < 2; round += 1) {
         for (const path of PATHS) {
@@ -255,13 +264,14 @@ describe('STORE=sample', () => {
         assert.equal(json.pain.count, 2)
       }
       assert.equal((await on(2).get(`/runs/${run.id}`)).json.checkIn.id, second.id)
+      await on(2).post(`/checkins/${first.id}/clear`, { doctor: true })
       await on(2).delete(`/checkins/${first.id}`)
       for (const index of [0, 1, 2]) {
         const { json } = await on(index).get('/checkins')
         assert.deepEqual(json.checkIns.filter((item) => item.area === 'chest').map((item) => item.id), [second.id])
         assert.equal(json.pain.status, 'stop')
       }
-      await on(0).delete(`/checkins/${second.id}`)
+      await on(1).post(`/checkins/${second.id}/clear`, { doctor: true })
       for (const index of [0, 1, 2]) assert.ok(!stopped(await on(index).get('/today'), '/today'))
     })
 
@@ -271,6 +281,7 @@ describe('STORE=sample', () => {
       for (let i = 0; i < 12; i += 1) {
         instances[0].clock.now = later(i / 10)
         const { json } = await on(0).post('/checkins', { pain: 1 + (i % 3), area: 'chest' })
+        await on(0).post(`/checkins/${json.checkIn.id}/clear`, { doctor: true })
         await on(0).delete(`/checkins/${json.checkIn.id}`)
         instances[0].clock.now = later(i / 10 + 0.05)
         await on(0).post('/checkins', { pain: 1 + (i % 3), area: 'chest', note: 'x'.repeat(400) })
@@ -300,6 +311,7 @@ describe('STORE=sample', () => {
       await browser.post('/demo')
       const saved = await browser.post('/checkins', { pain: 1, area: 'chest' })
       assert.equal(saved.headers['set-cookie'], undefined)
+      assert.equal((await browser.post(`/checkins/${saved.json.checkIn.id}/clear`, { doctor: true })).headers['set-cookie'], undefined)
       assert.equal((await browser.delete(`/checkins/${saved.json.checkIn.id}`)).headers['set-cookie'], undefined)
     })
   })

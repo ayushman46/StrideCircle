@@ -8,6 +8,7 @@ const NOBODY = {
   onboarded: false,
   needsConsent: [],
   notices: [],
+  stop: null,
 }
 
 /** Drops everything held about the runner: answers, and what was sent or received while saving. */
@@ -60,9 +61,28 @@ export function applyProfile(client, { profile }, patch) {
   })
 }
 
+/** A yes to the first question stops every page at once, before the account is asked again. */
+const applyStop = (client, pain) => {
+  const stop = pain?.status === 'stop' ? { headline: pain.headline, detail: pain.detail, count: pain.count, checkInIds: pain.checkInIds } : null
+  // Not for nobody: a save that was still on its way when the runner signed out leaves nothing behind.
+  if (!client.getQueryData(keys.me)?.user) return
+  client.setQueryData(keys.me, (me) => ({ ...me, stop }))
+  client.setQueryData(keys.stop, { stop })
+}
+
 export function applyCheckIn(client, { checkIn, pain }) {
-  client.setQueryData(keys.checkIns, (list) => (list ? { checkIns: [checkIn, ...list.checkIns], pain } : list))
+  applyStop(client, pain)
+  client.setQueryData(keys.checkIns, (list) =>
+    list ? { checkIns: [checkIn, ...list.checkIns.filter((item) => item.id !== checkIn.id)], pain } : list,
+  )
   if (checkIn.runId) client.setQueryData(keys.run(checkIn.runId), (data) => (data ? { ...data, checkIn } : data))
+}
+
+export function applyClearedCheckIn(client, { checkIn, pain }) {
+  applyStop(client, pain)
+  client.setQueryData(keys.checkIns, (list) =>
+    list ? { checkIns: list.checkIns.map((item) => (item.id === checkIn.id ? checkIn : item)), pain } : list,
+  )
 }
 
 export function applyRemovedCheckIn(client, id) {

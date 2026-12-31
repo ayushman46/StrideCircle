@@ -29,17 +29,21 @@ export const AREAS = [
 ]
 
 /**
- * Where a check-in can point. "Chest" is not a sore leg: it stands for chest pain, trouble breathing or feeling
- * faint, and choosing it stops all running advice. It is never a past injury.
+ * Not a place that hurts. A check-in with this area is a yes to the first question of every check-in, about chest
+ * pain, trouble breathing or feeling faint, and it stops all running advice. It is never among the places to pick.
  */
 export const CHEST = 'chest'
-export const CHECK_IN_AREAS = [...AREAS.slice(0, -1), { value: CHEST, label: 'Chest' }, AREAS.at(-1)]
+export const UNWELL_QUESTION = 'Chest pain, trouble breathing or feeling faint?'
+export const UNWELL = [
+  { value: false, label: 'No' },
+  { value: true, label: 'Yes' },
+]
 
-export const areaName = (value) => CHECK_IN_AREAS.find((area) => area.value === value)?.label ?? 'Somewhere'
+export const areaName = (value) => AREAS.find((area) => area.value === value)?.label ?? 'Somewhere'
 
 export const PAIN = [
   { value: 0, label: 'None' },
-  { value: 1, label: 'A niggle' },
+  { value: 1, label: 'A little' },
   { value: 2, label: 'Sore' },
   { value: 3, label: 'Made me stop' },
 ]

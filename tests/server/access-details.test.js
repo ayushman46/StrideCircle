@@ -261,6 +261,6 @@ it('says that a visitor without a session has agreed to nothing', async () => {
   const me = await createBrowser(createTestApp()).me()
   assert.deepEqual(me, {
     user: null, connections: [], consents: { storage: false, ai: false, adult: false }, needsConsent: [], notices: [], onboarded: false,
-    demoAvailable: true, sampleOnly: false, inviteOnly: false, invited: false,
+    stop: null, demoAvailable: true, sampleOnly: false, inviteOnly: false, invited: false,
   })
 })

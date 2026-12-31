@@ -3,11 +3,11 @@ import { json, notFound } from '../lib/http.js'
 import { forgetAccuracy } from './answers.js'
 import { isOn } from '../lib/config.js'
 import { currentConsents } from '../lib/consents.js'
-import { loadLatestRuns, loadRun } from '../lib/runner.js'
+import { loadLatestRuns, loadRun, loadStop, stoppedExplanation } from '../lib/runner.js'
 import { savePredictions } from '../lib/sync.js'
 import { DAY_MS } from '../lib/time.js'
 import { isUuid, parseCursor, parseLimit, parseRaceFields } from '../lib/validate.js'
-import { wordAnswer } from '../lib/wording.js'
+import { codeText, wordAnswer } from '../lib/wording.js'
 
 const COMPARED_DAYS = 121 // the engine looks back 120 days
 const SAME_RUN_MS = 180_000 // a second copy of this run can start a little later
@@ -25,8 +25,8 @@ const findRun = async ({ ctx, user, params }) => {
 }
 
 const explain = async (request) => {
-  const runner = await findRun(request)
-  return { ...runner, explanation: explainRun(runner) }
+  const [runner, stop] = await Promise.all([findRun(request), loadStop(request.ctx.store, request.user)])
+  return { ...runner, stop, explanation: stop ? stoppedExplanation(stop) : explainRun(runner) }
 }
 
 const getRun = async (request) => {
@@ -77,6 +77,8 @@ const usesBrand = async ({ ctx, user }, { run, stored, explanation }, brands) =>
 const wording = async (request) => {
   const { ctx, user } = request
   const explained = await explain(request)
+  // Never handed over to be reworded, and nothing of the run is sent anywhere.
+  if (explained.stop) return json({ text: codeText(explained.explanation), source: 'code', reason: 'health' })
   const consents = currentConsents(await ctx.store.listConsents(user.id))
   return json(
     await wordAnswer('run', explained.explanation, {

@@ -19,7 +19,7 @@ const COLUMN = {
   elapsedSec: 'elapsed_sec', timerSec: 'timer_sec', pausedSec: 'paused_sec', pauseCount: 'pause_count',
   elevationGainM: 'elevation_gain_m', avgHr: 'avg_hr', maxHr: 'max_hr', startLat: 'start_lat', startLon: 'start_lon',
   sleepMin: 'sleep_min', isRace: 'is_race', raceDistanceM: 'race_distance_m', officialTimeSec: 'official_time_sec',
-  linkId: 'link_id', coarseIds: 'coarse_ids', runId: 'run_id', madeAt: 'made_at', lowSec: 'low_sec', midSec: 'mid_sec', highSec: 'high_sec',
+  linkId: 'link_id', coarseIds: 'coarse_ids', runId: 'run_id', clearedAt: 'cleared_at', madeAt: 'made_at', lowSec: 'low_sec', midSec: 'mid_sec', highSec: 'high_sec',
 }
 const column = (field) => COLUMN[field] ?? field
 const toRow = (source, fields) =>
@@ -27,7 +27,7 @@ const toRow = (source, fields) =>
 
 const TIME_FIELDS = new Set([
   'createdAt', 'sessionsValidFrom', 'syncClaimedAt', 'syncFreeAt', 'syncRetryAt', 'lastSyncAt', 'syncedTo', 'caughtUpAt', 'startAt',
-  'madeAt', 'at',
+  'madeAt', 'at', 'clearedAt',
 ])
 const fromRow = (row, fields) =>
   Object.fromEntries(
@@ -49,7 +49,7 @@ const OUTLINE = ['id', 'userId', 'provider', 'providerRunId', ...OUTLINE_FIELDS]
 // The same run with `fast_splits` in the place of `splits`, which is most of what a stored run weighs.
 const OUTLINE_COLUMNS = OUTLINE.map((field) => (field === 'splits' ? 'splits:fast_splits' : column(field))).join(',')
 const LINE_COLUMNS = LINE_FIELDS.map(column).join(',')
-const CHECK_IN = ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note']
+const CHECK_IN = ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note', 'clearedAt']
 const NIGHT = ['id', 'provider', 'date', 'minutes']
 const PREDICTION = ['id', 'userId', 'distanceM', 'madeAt', 'lowSec', 'midSec', 'highSec', 'confidence', 'basis']
 const CONSENT = ['userId', 'kind', 'granted', 'version', 'at']
@@ -331,6 +331,12 @@ export const createSupabaseStore = ({ getClient }) => {
       )
       if (!row) throw new StoreError('full')
       return fromRow(row, CHECK_IN)
+    },
+    /** Marks a check-in as cleared by a doctor. The first time counts: once set, it stays. Null when there is none. */
+    async clearCheckIn(userId, id, atIso) {
+      const held = await one(from('sc_check_ins').select('*').eq('user_id', userId).eq('id', id), CHECK_IN)
+      if (!held || held.clearedAt) return held
+      return one(from('sc_check_ins').update({ cleared_at: atIso }).eq('user_id', userId).eq('id', id).select(), CHECK_IN)
     },
     /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made. */
     async listCheckIns(userId, { sinceIso, beforeIso, runIds, area } = {}) {

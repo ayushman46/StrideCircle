@@ -6,9 +6,10 @@ import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
 import { GlyphHeart, GlyphTick } from '../components/icons.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
+import RunAgain from '../components/RunAgain.jsx'
 import Stale from '../components/Stale.jsx'
 import { runToCheckIn } from '../lib/checkin.js'
-import { areaName, painName } from '../lib/constants.js'
+import { areaName, CHEST, painName } from '../lib/constants.js'
 import { formatDay, formatKm, formatRunDayShort } from '../lib/format.js'
 import { useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
 import { useCheckIns, useRemoveCheckIn, useToday } from '../lib/queries.js'
@@ -16,15 +17,21 @@ import '../styles/pages/check-in.css'
 
 const PAGE = 10
 
+const isStop = (item) => item.area === CHEST
+
 const describe = (item) =>
-  [
+  isStop(item)
+    ? `Chest pain, trouble breathing or feeling faint: yes. ${
+        item.clearedAt ? `Cleared by a doctor, you told us on ${formatDay(item.clearedAt)}.` : 'This stops your running answers.'
+      }`
+    : [
     `Pain: ${painName(item.pain).toLowerCase()}`,
     item.pain > 0 && item.area && areaName(item.area).toLowerCase(),
     item.pain > 0 && item.side && (item.side === 'both' ? 'both sides' : `${item.side} side`),
     item.effort && `effort ${item.effort} out of 10`,
   ]
-    .filter(Boolean)
-    .join(', ')
+        .filter(Boolean)
+        .join(', ')
 
 const Past = ({ items }) => {
   const [shown, setShown] = useState(PAGE)
@@ -52,20 +59,25 @@ const Past = ({ items }) => {
         {items.slice(0, shown).map((item) => (
           <li className="past" key={item.id}>
             {/* The picture repeats the first words of the line beside it: pain, or none. */}
-            <span className={item.pain > 0 ? 'glyph small hurt' : 'glyph small'} aria-hidden="true">
-              {item.pain > 0 ? <GlyphHeart /> : <GlyphTick />}
+            <span className={item.pain > 0 || isStop(item) ? 'glyph small hurt' : 'glyph small'} aria-hidden="true">
+              {item.pain > 0 || isStop(item) ? <GlyphHeart /> : <GlyphTick />}
             </span>
             <b className="day">{formatDay(item.at, { weekday: 'short', day: 'numeric', month: 'short' })}</b>
             <p className="said small">{describe(item)}</p>
             {item.note && <p className="said small muted">{item.note}</p>}
-            <Button
-              className="link-button"
-              busy={remove.isPending}
-              onClick={() => remove.mutate(item.id, { onSuccess: () => setRemoved((count) => count + 1) })}
-              aria-label={`Remove check-in from ${formatDay(item.at)}`}
-            >
-              Remove
-            </Button>
+            {isStop(item) && !item.clearedAt ? (
+              // Never one tap: taking this one away is the question about a doctor, as everywhere else.
+              <RunAgain ids={[item.id]} />
+            ) : (
+              <Button
+                className="link-button"
+                busy={remove.isPending}
+                onClick={() => remove.mutate(item.id, { onSuccess: () => setRemoved((count) => count + 1) })}
+                aria-label={`Remove check-in from ${formatDay(item.at)}`}
+              >
+                Remove
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -92,6 +104,8 @@ const CheckIn = () => {
   const run = apart ? null : runToCheckIn(today.data?.lastRun, now)
   const pain = list.data?.pain ?? saved?.pain
   const hurts = pain && pain.status !== 'none'
+  // The stop goes above the form, where a phone shows it first. Any other word about pain stays beside the list.
+  const stopped = pain?.status === 'stop'
 
   return (
     <div className="page wide check-in-page">
@@ -103,6 +117,7 @@ const CheckIn = () => {
         </div>
       )}
       <div className="column">
+        {!saved && stopped && <PainAnswer pain={pain} />}
         {saved ? (
           <section className="card answer">
             <div className="answer-head">
@@ -146,7 +161,7 @@ const CheckIn = () => {
 
       <div className="column aside">
         <Stale query={list} />
-        {!saved && hurts && <PainAnswer pain={pain} />}
+        {!saved && hurts && !stopped && <PainAnswer pain={pain} />}
         {list.isError && !list.data && (
           <ErrorState inline error={list.error} onRetry={list.refetch} title="Past check-ins did not load" />
         )}

@@ -3,11 +3,18 @@ import assert from 'node:assert/strict'
 import { safeDistance } from '../../shared/engine/index.js'
 import { inventedRunner, seeded } from './helpers.js'
 
-const PAIN = 'You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see a physiotherapist.'
-const PHYSIO = 'Please see a physiotherapist first. Until then, rest or keep any run short and easy.'
-// Pain in no named place may be anything, so a doctor is named first.
-const anyone = (text) => text.replace('a physiotherapist', 'a doctor or a physiotherapist')
-const REASONS = [PAIN, PHYSIO, anyone(PAIN), anyone(PHYSIO)]
+// The reason not to run: what was reported and when, then what to do. Pain in no named place may be anything, so a
+// doctor is named first.
+const SAID = 'You reported [a-zA-Z ]*pain (?:today|yesterday|\\d+ days ago)\\.'
+const WHOM = '(a doctor or )?a physiotherapist'
+const KINDS = {
+  sore: new RegExp(`^${SAID} Do not run until it has settled\\. Then check in without pain\\. If it keeps coming back, see ${WHOM}\\.`),
+  seen: new RegExp(`^${SAID} Do not run until ${WHOM} has seen it, or until it has gone and you have checked in without pain\\.`),
+  // Not a reason to rest: pain that stopped a run, more than two weeks ago, with no check-in since.
+  later: new RegExp(`^${SAID} If it has not gone, do not run, and see ${WHOM}\\.`),
+}
+const PAIN = 'You reported left calf pain 2 days ago. Do not run until it has settled. Then check in without pain. If it keeps coming back, see a physiotherapist.'
+const PHYSIO = 'You reported left calf pain 10 days ago. Do not run until a physiotherapist has seen it, or until it has gone and you have checked in without pain.'
 const SAME_PLACE = /^Your \w+ is where you told us about a past injury\. In one study of 224 runners, those who had been injured before were about twice as likely to be injured again, so it is worth being extra careful with it\. /
 const GUIDE = 'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
 
@@ -33,7 +40,7 @@ test('says to rest when a runner was sore this week, and only then', () => {
 
 test('a rest answer opens with the pain, before how the distance was worked out', () => {
   const answer = safeDistance({ runs, checkIns: [checkIn(2)], nowIso })
-  assert.equal(answer.headline, 'Rest today, or keep any run short and easy.')
+  assert.equal(answer.headline, 'Do not run until it has settled.')
   assert.equal(
     answer.detail,
     `${PAIN} Your longest run in the last 30 days was 8.0 km on 4 May. We add 10% to that. A bigger jump was linked with more injuries in one large study. This uses 4 runs from the last 30 days, so we are fairly sure of the starting point.`,
@@ -48,10 +55,10 @@ test('with no distance to work out, the pain still comes first', () => {
   assert.equal(answer.detail, `${PAIN} We have no recent runs to work from. One number from you is enough to start.`)
   assert.equal(answer.caveat, null)
   const away = safeDistance({ runs: runs.map((run) => ({ ...run, startAt: '2026-03-01T08:00:00Z' })), checkIns: [checkIn(2)], nowIso })
-  assert.equal(away.headline, 'Rest today, and start short once the pain has gone.')
+  assert.equal(away.headline, 'Do not run until it has settled.')
   assert.equal(
     away.detail,
-    `${PAIN} Your last run we know of was on 1 Mar. After a break we cannot give a fair distance, so begin with a short, easy run and build from there.`,
+    `${PAIN} Your last run we know of was on 1 Mar. After a break we cannot give a fair distance.`,
   )
   assert.equal(away.caveat, null)
 })
@@ -60,13 +67,15 @@ test('pain that needs a physiotherapist opens the answer in the same way', () =>
   const stopped = { id: 'c', at: '2026-05-10T08:00:00Z', pain: 3, area: 'calf', side: 'left' } // ten days ago
   const answer = safeDistance({ runs, checkIns: [stopped], nowIso })
   assert.equal(answer.rest, true)
+  assert.equal(answer.headline, 'Do not run today. Please see a physiotherapist first.')
   assert.ok(answer.detail.startsWith(`${PHYSIO} Your longest run in the last 30 days was 8.0 km`))
   assert.equal(answer.caveat, GUIDE)
+  assert.doesNotMatch(`${answer.headline} ${answer.detail}`, /short and easy/)
 })
 
 test('a niggle is not a reason to rest: it opens the headline, and the detail stays where it was', () => {
   const answer = safeDistance({ runs, checkIns: [checkIn(1)], nowIso })
-  assert.equal(answer.headline, 'You reported a calf niggle. Keep today short and easy, well under 8.8 km.')
+  assert.equal(answer.headline, 'You reported a little left calf pain. Keep today short and easy, well under 8.8 km.')
   assert.ok(answer.detail.startsWith('Your longest run in the last 30 days was 8.0 km'))
   assert.equal(answer.caveat, GUIDE)
 })
@@ -78,7 +87,9 @@ describe('rest, for 2,000 invented runners', () => {
     // The same runner without a single check-in: what the answer is made of when nothing hurts.
     calm: safeDistance({ ...input, checkIns: [] }),
   }))
-  const reasonIn = ({ detail }) => REASONS.find((text) => detail.startsWith(`${text} `)) ?? null
+  const kindOf = ({ detail }) => Object.keys(KINDS).find((kind) => KINDS[kind].test(detail)) ?? null
+  const reasonIn = ({ detail }) => Object.values(KINDS).map((kind) => kind.exec(detail)?.[0]).find(Boolean) ?? null
+  const withDoctor = (answer) => /a doctor or a physiotherapist/.test(reasonIn(answer) ?? '')
   const each = (check) => {
     for (const [i, pair] of answers.entries()) {
       try {
@@ -91,24 +102,26 @@ describe('rest, for 2,000 invented runners', () => {
   }
 
   test('every kind of rest answer comes up often enough for this to mean something', () => {
-    const count = { ...Object.fromEntries(REASONS.map((reason) => [reason, 0])), limit: 0, none: 0, calm: 0 }
+    const count = { sore: 0, seen: 0, later: 0, 'sore, a doctor': 0, 'seen, a doctor': 0, limit: 0, none: 0, calm: 0 }
     for (const { answer } of answers) {
+      const kind = kindOf(answer)
+      if (kind) count[kind] += 1
+      if (kind && kind !== 'later' && withDoctor(answer)) count[`${kind}, a doctor`] += 1
       if (!answer.rest) count.calm += 1
-      else {
-        count[reasonIn(answer)] += 1
-        count[answer.limitKm === null ? 'none' : 'limit'] += 1
-      }
+      else count[answer.limitKm === null ? 'none' : 'limit'] += 1
     }
     for (const [kind, seen] of Object.entries(count)) assert.ok(seen >= 20, `${kind}: ${seen}`)
   })
   test('`rest` is true exactly when the detail opens with the reason to rest', () => {
-    each(({ answer }) => assert.equal(reasonIn(answer) !== null, answer.rest))
+    each(({ answer }) => assert.equal(['sore', 'seen'].includes(kindOf(answer)), answer.rest))
   })
   test('the reason is said once, and never again in the caution', () => {
     each(({ answer }) => {
       const text = `${answer.detail} ${answer.caveat ?? ''}`
-      const said = REASONS.reduce((sum, reason) => sum + text.split(reason).length - 1, 0)
+      const said = text.split('Do not run until').length - 1
       assert.equal(said, answer.rest ? 1 : 0)
+      // And a rest answer never says "short and easy", in the headline or under it.
+      if (answer.rest) assert.doesNotMatch(`${answer.headline} ${text}`, /short and easy|keep it easy/i)
       if (answer.rest) assert.doesNotMatch(answer.caveat ?? '', /pain|physiotherapist|\brest\b/i)
     })
   })
@@ -123,7 +136,9 @@ describe('rest, for 2,000 invented runners', () => {
   test('what follows is word for word the detail this runner would get without pain', () => {
     each(({ answer, calm }) => {
       const reason = reasonIn(answer)
-      assert.equal(answer.detail, reason ? `${reason} ${calm.detail}` : calm.detail)
+      // But for one clause: nobody is told to begin with a short, easy run in the breath after being told not to run.
+      const plain = /^(?:Do not run|You reported)/.test(answer.headline) ? calm.detail.replace(', so begin with a short, easy run and build from there', '') : calm.detail
+      assert.equal(answer.detail, reason ? `${reason} ${plain}` : plain)
     })
   })
   test('the caution of a rest answer is the guide sentence, after an old injury in the same place, or nothing when there is no distance', () => {

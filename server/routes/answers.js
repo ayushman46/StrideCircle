@@ -3,7 +3,7 @@ import {
 } from '../../shared/engine/index.js'
 import { clientIp, tooMany } from '../lib/guards.js'
 import { json, redirect } from '../lib/http.js'
-import { isInWindow, loadOutline, loadRaces, loadRun, loadRunner } from '../lib/runner.js'
+import { isInWindow, loadOutline, loadRaces, loadRun, loadRunner, stoppedExplanation } from '../lib/runner.js'
 import { saveRange, savedDistances } from '../lib/sync.js'
 import { parsePlannedKm, parseRaceDistance } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
@@ -28,13 +28,14 @@ const today = async ({ ctx, user, query }) => {
   const latest = begun.reduce((newest, item) => (!newest || item.startAt > newest.startAt ? item : newest), null)
   // A last run from weeks ago is compared with months this page has not read, so those are read for it alone.
   const last = latest && ((isInWindow(latest, nowIso) ? null : await loadRun(ctx.store, user, latest.id)) ?? { ...loaded, run: latest })
+  const pain = painPattern({ checkIns, runs, nowIso })
   return json({
     safe: safeDistance({ runs, profile, checkIns, nowIso, plannedKm }),
     weekly: weeklyAction({ runs, profile, checkIns, nowIso }),
-    pain: painPattern({ checkIns, runs, nowIso }),
+    pain,
     lastRun: last && {
       run: last.run,
-      explanation: explainRun(last),
+      explanation: pain.status === 'stop' ? stoppedExplanation(pain) : explainRun(last),
       checkedIn: last.checkIns.some((item) => item.runId === last.run.id),
     },
     sync: { lastSyncAt: connections.map((item) => item.lastSyncAt).filter(Boolean).sort().at(-1) ?? null },
