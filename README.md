@@ -26,6 +26,7 @@ Open http://localhost:5173 and choose **Try a sample runner**. Everything is kep
 | --- | --- |
 | `npm run dev` | Starts the site and its server |
 | `npm test` | Runs the tests. They use no network and no real data |
+| `npm run test:postgres` | Runs the store, API and browser tests on a Postgres on this computer (`POSTGRES_URL`) |
 | `npm run lint` | Checks the code style |
 | `npm run build` | Builds the site into `dist/` |
 

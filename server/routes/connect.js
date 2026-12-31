@@ -41,7 +41,7 @@ const start = async ({ ctx, req, params, query, cookies, user }) => {
     if (await isWaiting(ctx, { provider: params.provider })) return redirect('/connect?error=temporary')
   } catch (error) {
     ctx.logError('limit connect', error)
-    return redirect('/connect?error=temporary')
+    return redirect('/connect?error=ours')
   }
   if (ctx.listProviders(ctx.env).find((item) => item.id === params.provider)?.status !== 'ready') {
     return redirect('/connect?error=not_ready')
@@ -166,7 +166,7 @@ const callback = async (request) => {
     pending = await takePending(request)
   } catch (error) {
     ctx.logError('limit state', error)
-    return fail('temporary')
+    return fail('ours')
   }
   if (!pending) return fail('state')
   if (query.get('error')) return fail('denied')

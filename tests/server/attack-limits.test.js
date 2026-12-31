@@ -149,16 +149,16 @@ describe('replies with no end', () => {
 })
 
 describe('the mark of the Runs list', () => {
-  it('is refused, not an error on our side, when it names the last moment a date can hold', async () => {
+  it('is refused, not an error on our side, when it names a moment past what the database can hold', async () => {
     const app = createTestApp()
     const runner = await signedIn(app)
     const [{ id }] = (await runner.get('/runs')).json.runs
-    for (const ms of ['8640000000000000', '8639999999999999', '8639999999640000']) {
+    for (const ms of ['8640000000000000', '8639999999999999', '253402300799999', '253402214400001']) {
       const response = await runner.get(`/runs?cursor=${ms}_${id}`)
       assert.deepEqual([response.status, response.json.error.code], [400, 'bad_request'], ms)
     }
     assert.deepEqual(app.logs, [])
-    // The year 9999 is far enough.
-    assert.equal((await runner.get(`/runs?cursor=253402300799999_${id}`)).status, 200)
+    // The start of the last day of the year 9999.
+    assert.equal((await runner.get(`/runs?cursor=253402214400000_${id}`)).status, 200)
   })
 })

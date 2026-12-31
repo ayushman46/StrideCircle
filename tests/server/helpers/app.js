@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { createApp } from '../../../server/app.js'
 import { createMemoryStore } from '../../../server/store/memory.js'
+import { onPostgres, postgresStore } from '../../support/postgres/client.js'
 import { makeRun } from './data.js'
 
 export const NOW = '2026-12-30T10:00:00.000Z'
@@ -57,7 +58,8 @@ export const createTestApp = ({ env = {}, store, fetchImpl, limits, ...options }
   }
   const logs = []
   const requests = []
-  const theStore = store ?? createMemoryStore({ now })
+  // npm run test:postgres runs the same tests on the database driver and a real Postgres.
+  const theStore = store ?? (onPostgres ? postgresStore({ now }) : createMemoryStore({ now }))
   const fullEnv = {
     SESSION_SECRET: randomBytes(48).toString('base64'),
     TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),

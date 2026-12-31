@@ -92,6 +92,32 @@ jobs:
           persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
           fetch-depth: 0 # the first release's script is read from history
       - run: bash tests/sql/check-schema.sh
+  # The whole site on a real Postgres: the store's contract, the API tests and the browser tests.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres # of a database that lives for this job only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:postgres
   # Packages that reach the site, against the public list of known faults.
   audit:
     runs-on: ubuntu-latest

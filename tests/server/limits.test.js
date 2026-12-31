@@ -87,8 +87,8 @@ describe('limits across server instances', () => {
 
     const calls = app.brands.coros.calls.length
     const start = await createBrowser(app).get('/connect/coros/start?adult=1&storage=1')
-    assert.equal(start.location, '/connect?error=temporary')
-    assert.equal((await visitor.get(`/connect/coros/callback?code=c&state=${state}`)).location, '/connect?error=temporary')
+    assert.equal(start.location, '/connect?error=ours')
+    assert.equal((await visitor.get(`/connect/coros/callback?code=c&state=${state}`)).location, '/connect?error=ours')
     assert.equal(app.brands.coros.calls.length, calls)
     assert.equal((await createBrowser(app).post('/demo')).status, 500)
     assert.equal((await createBrowser(app).get('/accuracy')).status, 500)

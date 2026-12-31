@@ -153,6 +153,10 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 
 `STORE=memory` (dev and test default) or `STORE=supabase` (required in production). The dev server must never pick Supabase just because
 its keys are in `.env`. Memory and Supabase implement and pass the same contract test (Supabase tested against a fake client).
+`npm run test:postgres` runs that contract, the API suites and the browser suite on a real Postgres through the database driver
+(`tests/support/postgres/README.md`). The memory store refuses what Postgres refuses (`server/store/checks.js`): a value that is not
+valid text, a number that does not fit its column, an id or a time that is not one. So a test on the memory store fails where the
+database would.
 `STORE=sample` is the site before it has a database, see below.
 
 ```
@@ -209,6 +213,13 @@ dropped by name. The version before this rule failed on every older database at 
 one-range-a-day key on `sc_predictions` in place. `tests/server/schema.test.js` holds the rule. The script was run on databases made from
 both earlier copies and gave the same columns, keys, indexes, functions and rights as a new one, 216 lines compared. Adding the
 `fast_splits` column rewrites `sc_runs` under a lock: seconds for thousands of runs, so run it in a quiet hour once there are many.
+
+**Changing a function the running server calls takes two releases.** The script and the server are not put live in the same moment.
+Run first, a script that drops or reshapes a function leaves the server that is still live calling something that is gone; deployed
+first, the new server calls something that is not there yet. `sc_count_hit` went from two arguments to three in one step, which is
+safe only while no database has runners. From the first real runner on: add the new form under a new name or with a new argument
+list and keep the old one, run the script, deploy the server, and drop the old form in the script of the release after. Both forms can
+live side by side: the API picks a function by the names of the arguments it is sent.
 
 ### What a page reads
 
