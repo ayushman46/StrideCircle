@@ -7,10 +7,11 @@ import FormError from '../components/FormError.jsx'
 import { GlyphHeart, GlyphTick } from '../components/icons.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
 import Stale from '../components/Stale.jsx'
+import { runToCheckIn } from '../lib/checkin.js'
 import { areaName, painName } from '../lib/constants.js'
-import { formatDay } from '../lib/format.js'
-import { useFocusOnChange, useTitle } from '../lib/hooks.js'
-import { useCheckIns, useRemoveCheckIn } from '../lib/queries.js'
+import { formatDay, formatKm, formatRunDayShort } from '../lib/format.js'
+import { useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
+import { useCheckIns, useRemoveCheckIn, useToday } from '../lib/queries.js'
 import '../styles/pages/check-in.css'
 
 const PAGE = 10
@@ -83,6 +84,12 @@ const CheckIn = () => {
   const [saved, setSaved] = useState(null)
   const heading = useFocusOnChange(saved)
   const list = useCheckIns()
+  // The last run, when it is new enough to remember: the check-in is then about it, and can say how hard it felt.
+  // Without it, or while it has not loaded, the page asks about pain only, as it always did.
+  const today = useToday()
+  const now = useNow()
+  const [apart, setApart] = useState(false)
+  const run = apart ? null : runToCheckIn(today.data?.lastRun, now)
   const pain = list.data?.pain ?? saved?.pain
   const hurts = pain && pain.status !== 'none'
 
@@ -119,7 +126,20 @@ const CheckIn = () => {
           </section>
         ) : (
           <div className="card">
-            <CheckInForm onSaved={setSaved} />
+            <CheckInForm
+              runId={run?.id ?? null}
+              about={
+                run && (
+                  <p className="about-run small">
+                    About your run on {formatRunDayShort(run)}, {formatKm(run.distanceM)}.{' '}
+                    <button type="button" className="link-button" onClick={() => setApart(true)}>
+                      Not about that run
+                    </button>
+                  </p>
+                )
+              }
+              onSaved={setSaved}
+            />
           </div>
         )}
       </div>

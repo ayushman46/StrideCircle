@@ -1,9 +1,11 @@
 import { checkAiText, factsForAi } from '../../shared/engine/index.js'
+import { readLimited } from '../providers/http.js'
 
 const URL = 'https://api.groq.com/openai/v1/chat/completions'
 const DEFAULT_MODEL = 'openai/gpt-oss-20b'
 const MAX_TOKENS = 1000 // the model thinks before it writes, and that may count too
 const TIMEOUT_MS = 8000
+const MAX_REPLY_BYTES = 256 * 1024 // three sentences and the model's own figures: a few kB
 
 const SYSTEM_PROMPT = [
   'You reword finished facts about a run for the runner who ran it.',
@@ -75,7 +77,7 @@ export const wordAnswer = async (kind, answer, { isDemo, aiConsent, brandAllows,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (!response.ok) return failed(`http_${response.status}`)
-    text = readReply(await response.json())
+    text = readReply(JSON.parse((await readLimited(response, MAX_REPLY_BYTES)).toString('utf8')))
   } catch (error) {
     return failed(error?.name === 'TimeoutError' ? 'timeout' : 'no_answer')
   }

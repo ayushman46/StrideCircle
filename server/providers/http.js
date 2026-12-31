@@ -1,5 +1,52 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { ProviderError } from './errors.js'
 import { createPublicFetch } from './public-fetch.js'
+
+/**
+ * How much file data from brands this process holds at once, counted as it arrives, over every sync that is
+ * running: the nightly job runs 40 side by side, and one COROS reply alone may be 40 MB. Files are read one at a
+ * time, which takes up to 360 MB, so 64 MB of files waiting stays inside a server with 1 GB (docs/ARCHITECTURE.md).
+ * A file that would go over is refused as `temporary`, which every brand module answers by asking again later.
+ */
+export const FILE_MEMORY_BYTES = 64 * 1024 * 1024
+const fileJob = new AsyncLocalStorage()
+let fileBytes = 0
+
+export const fileMemoryHeld = () => fileBytes
+
+/** Counts bytes that just arrived, when they arrived inside a file job. Throws when there is no room for them. */
+export const countFileBytes = (bytes) => {
+  const job = fileJob.getStore()
+  if (!job || job.done) return
+  if (fileBytes + bytes > FILE_MEMORY_BYTES) {
+    throw Object.assign(new ProviderError('temporary', 'Too much file data in memory at once'), { noRoom: true })
+  }
+  fileBytes += bytes
+  job.bytes += bytes
+}
+
+/** A file job: everything read inside `run` counts until `release`, which must always be called. */
+export const openFileJob = () => {
+  const job = { bytes: 0, done: false }
+  return {
+    run: (work) => fileJob.run(job, work),
+    release() {
+      if (job.done) return
+      job.done = true
+      fileBytes -= job.bytes
+    },
+  }
+}
+
+/** Fetches and reads one file inside `work`. Its bytes count from when they arrive until `work` is over. */
+export const withFileMemory = async (work) => {
+  const job = openFileJob()
+  try {
+    return await job.run(work)
+  } finally {
+    job.release()
+  }
+}
 
 const MAX_RETRY_WAIT_MS = 5_000
 
@@ -22,6 +69,12 @@ export async function readLimited(response, maxBytes) {
     if (size > maxBytes) {
       reader.cancel().catch(() => {})
       throw tooBig()
+    }
+    try {
+      countFileBytes(value.byteLength)
+    } catch (error) {
+      reader.cancel().catch(() => {})
+      throw error
     }
     chunks.push(Buffer.from(value))
   }
@@ -94,7 +147,8 @@ export function createHttp({
       failure = error
     }
     const busy = result && (result.status === 429 || result.status >= 500)
-    if (!retry || (!failure && !busy)) {
+    // No room for a file is our own state, and asking again at once would cost the brand a second file for nothing.
+    if (!retry || failure?.noRoom || (!failure && !busy)) {
       if (failure) throw failure
       return result
     }

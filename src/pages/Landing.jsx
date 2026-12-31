@@ -6,7 +6,8 @@ import { safeDistance } from '../../shared/engine/safe.js'
 import Answer from '../components/Answer.jsx'
 import DistanceLane from '../components/DistanceLane.jsx'
 import FormError from '../components/FormError.jsx'
-import PlanInput from '../components/PlanInput.jsx'
+import KmField from '../components/KmField.jsx'
+import { PLAN_ERROR, PLAN_LABEL, PlanVerdict } from '../components/PlanInput.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import SampleButton from '../components/SampleButton.jsx'
 import { HeatScene } from '../components/Scenes.jsx'
@@ -15,6 +16,7 @@ import { wantsInvite } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
 import { parseKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
+import { ownAnswer, ownProblem } from '../lib/own.js'
 import { readPlan } from '../lib/plan.js'
 import { useMe, useProviders } from '../lib/queries.js'
 import { sampleFor } from '../sample/sampleRunner.js'
@@ -118,8 +120,12 @@ const wasDeletedHere = () =>
 
 const Landing = () => {
   useTitle(null)
-  const [typed, setTyped] = useState(START_KM)
   const [{ sample, safe, why, race }] = useState(buildExample)
+  // Both boxes start with the made-up runner's numbers. A longest run the visitor types makes the answer theirs. It
+  // lives in this page only: it is not stored, and no request carries it. Emptying the box brings the example back.
+  const [typed, setTyped] = useState(START_KM)
+  const [longest, setLongest] = useState(() => String(safe.longestKm))
+  const [isTheirs, setIsTheirs] = useState(false)
   const [params] = useSearchParams()
   const [deleted] = useState(wasDeletedHere)
   const account = useMe()
@@ -128,8 +134,31 @@ const Landing = () => {
 
   const plannedKm = parseKm(typed)
   const { invalid } = readPlan({ typed, settled: typed, safe: null })
-  const checked = plannedKm ? safeDistance({ ...sample, plannedKm }) : null
+  const own = isTheirs ? ownAnswer({ typed: longest }) : null
+  const shown = own ?? safe
+  const checked = !plannedKm ? null : own ? ownAnswer({ typed: longest, plannedKm }) : safeDistance({ ...sample, plannedKm })
   const heat = why.reasons?.find((reason) => reason.kind === 'heat')
+
+  const fields = (
+    <div className="tool-top">
+      {/* Changes once, when the answer becomes the visitor's own or the example comes back: not at every key. */}
+      <p className="example-note" aria-live="polite">
+        {own ? 'Your own limit. Nothing is saved or sent.' : 'A made-up runner’s numbers. Type your own.'}
+      </p>
+      <div className="tool-fields">
+        <KmField
+          label="Your longest run in the past month"
+          value={longest}
+          onChange={(value) => {
+            setLongest(value)
+            setIsTheirs(true)
+          }}
+          error={isTheirs && ownProblem(longest) ? 'Enter a distance from 0.5 to 250 kilometres, such as 8 or 8.5.' : null}
+        />
+        <KmField label={PLAN_LABEL} value={typed} onChange={setTyped} error={invalid ? PLAN_ERROR : null} />
+      </div>
+    </div>
+  )
 
   return (
     <div className="page landing-page">
@@ -149,29 +178,36 @@ const Landing = () => {
             </span>{' '}
             Is that too far today?
           </h1>
-          <p className="lead">
-            Get three plain answers: how far is safe today, why a run went the way it did, and what time you can
-            honestly race. It works beside Runna, Garmin Coach or any other plan.
-          </p>
-          <Start account={account} />
-          {wantsInvite(me) && <p className="muted small">For now, a new account needs an invite code.</p>}
+          <p className="lead">See how big a jump it is, beside Runna, Garmin Coach or any other plan.</p>
         </div>
-        <div className="hero-side">
-          <p className="example-note">An example with a made-up runner. Your own answers come from the same code.</p>
-          <Answer question="How far is safe today?" answer={safe} highlight level={2} brief="all">
+        <div className="hero-tool">
+          <Answer question="How far is safe today?" answer={shown} highlight level={2} brief="all" scene={fields}>
             <DistanceLane
-              longestKm={safe.longestKm}
-              limitKm={safe.limitKm}
+              longestKm={shown.longestKm}
+              limitKm={shown.limitKm}
               plannedKm={plannedKm}
               over={Boolean(checked) && checked.planned.level !== 'within'}
             />
-            <PlanInput value={typed} onChange={setTyped} answer={checked} invalid={invalid} />
+            <PlanVerdict answer={checked} invalid={invalid} />
+            <p className="caution-note">For a day with no pain and no illness. This box cannot know how you feel.</p>
           </Answer>
+        </div>
+        <div className="hero-next">
+          {!me?.user && (
+            <p>
+              Want the other two answers?{' '}
+              {linkingOpen ? 'Link your watch, or see them for a sample runner.' : 'See them for a sample runner.'}
+            </p>
+          )}
+          <Start account={account} />
+          {wantsInvite(me) && <p className="muted small">For now, a new account needs an invite code.</p>}
         </div>
       </section>
 
       <div className="examples">
-        <p className="example-note">Two more answers for the same made-up runner.</p>
+        <p className="example-note">
+          {own ? 'Two more answers, for a made-up runner.' : 'Two more answers for the same made-up runner.'}
+        </p>
         <Answer question="Why did yesterday’s run go that way?" answer={why} level={2} brief>
           {heat && <HeatScene numbers={heat.numbers} />}
         </Answer>

@@ -27,6 +27,13 @@ const SPORTS = {
   VIRTUAL_RUN: 'treadmill',
 }
 
+const MAX_ID_LENGTH = 200
+/** An account id as text. Anything else a push can carry (an object, a list, a very long text) is no id: null. */
+const accountId = (value) => {
+  const text = typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)) ? String(value) : ''
+  return text && text.length <= MAX_ID_LENGTH ? text : null
+}
+
 const list = (value) => (Array.isArray(value) ? value.slice(0, MAX_ITEMS).filter((item) => item && typeof item === 'object') : [])
 
 /** Pauses are where the wall clock moved on and the timer did not. */
@@ -65,7 +72,7 @@ function trackFrom(samples, startSec) {
 
 function readActivity(item) {
   const summary = item.summary && typeof item.summary === 'object' ? item.summary : item
-  const providerUserId = item.userId ?? summary.userId
+  const providerUserId = accountId(item.userId ?? summary.userId)
   // activityId is shared by the summary push and the detail push, so the two become one run.
   const id = item.activityId ?? summary.activityId ?? String(item.summaryId ?? summary.summaryId ?? '').replace(/-detail$/, '')
   const sport = SPORTS[summary.activityType]
@@ -100,7 +107,7 @@ function readActivity(item) {
       },
     },
   })
-  return run && { providerUserId: String(providerUserId), run }
+  return run && { providerUserId, run }
 }
 
 function readSleep(item) {
@@ -110,8 +117,9 @@ function readSleep(item) {
   const stages = ['deepSleepDurationInSeconds', 'lightSleepDurationInSeconds']
     .reduce((sum, field) => sum + (toNumber(item[field]) ?? 0), rem)
   const sec = stages || (total === null ? 0 : total - (toNumber(item.awakeDurationInSeconds) ?? 0))
-  if (!item.userId || !/^\d{4}-\d\d-\d\d$/.test(item.calendarDate ?? '') || !(sec > 0)) return null
-  return { providerUserId: String(item.userId), date: item.calendarDate, minutes: Math.round(sec / 60) }
+  const providerUserId = accountId(item.userId)
+  if (!providerUserId || !/^\d{4}-\d\d-\d\d$/.test(String(item.calendarDate ?? '')) || !(sec > 0)) return null
+  return { providerUserId, date: String(item.calendarDate), minutes: Math.round(sec / 60) }
 }
 
 /**
@@ -185,7 +193,7 @@ export function parseGarminWebhook(body) {
   return {
     runs: [...runs.values()],
     sleep: readNights(pushed.sleeps),
-    disconnected: [...new Set(gone.filter(Boolean).map(String))],
+    disconnected: [...new Set(gone.map(accountId).filter(Boolean))],
   }
 }
 
@@ -271,6 +279,24 @@ export function createGarmin({ http, env, now }) {
     async revoke({ tokens }) {
       const result = await removeRegistration(tokens)
       if (!isOk(result) && result.status !== 401 && result.status !== 404) throw failFor(result, BRAND)
+    },
+
+    /**
+     * Whether Garmin itself, asked with the runner's own access, says they have left us or no longer let us read
+     * activities. A push carries no proof of where it came from and no time, so "this runner left" in a push is only
+     * a hint: an old one sent again, or one made up by somebody who knows the address, must not end a working link.
+     * Both addresses are in Garmin's public OAuth2 PKCE guide. Throws when Garmin gives no clear answer.
+     */
+    async confirmGone({ tokens }) {
+      // Refused outright: the access was taken away. Busy (429) and broken (5xx) are no answer at all.
+      const refused = (result) => result.status >= 400 && result.status < 500 && result.status !== 408 && result.status !== 429
+      const user = await http.request(`${API}/id`, { headers: auth(tokens), retry: true })
+      if (refused(user)) return true
+      if (!isOk(user)) throw failFor(user, BRAND)
+      const allowed = await http.request(`${API}/permissions`, { headers: auth(tokens), retry: true })
+      if (refused(allowed)) return true
+      if (!isOk(allowed)) throw failFor(allowed, BRAND)
+      return readPermissions(allowed.body.toString('utf8')) === false
     },
 
     parseWebhook: parseGarminWebhook,

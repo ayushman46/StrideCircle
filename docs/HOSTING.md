@@ -71,7 +71,7 @@ Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
 | `HOST` | Leave empty. `127.0.0.1` keeps it on this computer |
 | `VITE_CONTACT_EMAIL` | Needed while the image is built (`--build-arg`), because the page is built then |
 
-Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`, `GARMIN_AI_ALLOWED`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
+Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`, `GARMIN_AI_ALLOWED`, `FITBIT_AI_ALLOWED`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
 Anything else stops the server at the start and names the setting, so a typing mistake never quietly means off.
 
 `CRON_SECRET` is always needed with `STORE=supabase`, unless `NIGHTLY_SYNC` is on. Keep it secret: whoever has it can start a sync.

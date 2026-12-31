@@ -172,12 +172,16 @@ export const parseLimit = (query) => {
   return value === null ? 50 : wholeIn(value, 1, 500, 'Limit must be between 1 and 500.')
 }
 
+const LAST_MARK_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999)
+
 /** Where the page before ended, or null for the first page. Only a mark we could have handed out is taken. */
 export const parseCursor = (query) => {
   const raw = query.get('cursor') ?? ''
   if (raw === '') return null
   const mark = query.getAll('cursor').length === 1 ? readCursor(raw) : null
-  if (!mark || !isUuid(mark.id)) throw badRequest('We could not read where the list of runs should go on.')
+  // Reading starts a few minutes above the mark, which the last days a date can hold leave no room for.
+  const inRange = mark && Date.parse(mark.startAt) <= LAST_MARK_MS
+  if (!inRange || !isUuid(mark.id)) throw badRequest('We could not read where the list of runs should go on.')
   // In small letters, as every id is stored.
   return { ...mark, id: mark.id.toLowerCase() }
 }

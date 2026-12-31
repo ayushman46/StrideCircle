@@ -65,3 +65,9 @@
     grid-column: 2 / -1;
   }
 }
+
+/* Which run the effort question is about, and the way to say it is about none. */
+.check-in-page .about-run {
+  margin-bottom: var(--space-3);
+  color: var(--ink-soft);
+}

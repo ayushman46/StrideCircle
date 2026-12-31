@@ -51,18 +51,27 @@ const updateRun = async (request) => {
 }
 
 /**
- * Whether anything the explanation rests on may have come from Garmin. The engine does not name the runs it
- * compared, so every Garmin run from its period counts, and every Garmin night, linked or not: the text can also say
- * that sleep was not the reason. Where sleep is a reason, a Garmin link of any age counts too.
+ * Brands whose data may not go to the AI provider until the owner has that brand's yes in writing. Each has a setting
+ * of its own, GARMIN_AI_ALLOWED and FITBIT_AI_ALLOWED, and only a clear yes there lifts it.
  */
-const usesGarmin = async ({ ctx, user }, { run, stored, explanation }) => {
+const AI_NEEDS_YES = ['garmin', 'fitbit']
+const brandsNotAllowed = (env) => AI_NEEDS_YES.filter((brand) => !isOn(env[`${brand.toUpperCase()}_AI_ALLOWED`]))
+
+/**
+ * Whether anything the explanation rests on may have come from one of `brands`. The engine does not name the runs it
+ * compared, so every run of such a brand from its period counts, and every night it sent, linked or not: the text can
+ * also say that sleep was not the reason. Where sleep is a reason, a link of any age counts too. `stored` holds every
+ * copy of a run two watches recorded, so one copy from such a brand forbids the run that was kept.
+ */
+const usesBrand = async ({ ctx, user }, { run, stored, explanation }, brands) => {
+  if (!brands.length) return false
   const [from, to] = [-COMPARED_DAYS * DAY_MS, SAME_RUN_MS].map((ms) => Date.parse(run.startAt) + ms)
   const inPeriod = ({ startAt }) => Date.parse(startAt) >= from && Date.parse(startAt) <= to
-  if (stored.some((item) => item.provider === 'garmin' && inPeriod(item))) return true
-  const isGarmin = (item) => item.provider === 'garmin'
-  if ((await ctx.store.listSleep(user.id, { sinceIso: new Date(from - DAY_MS).toISOString() })).some(isGarmin)) return true
+  const isTheirs = (item) => brands.includes(item.provider)
+  if (stored.some((item) => isTheirs(item) && inPeriod(item))) return true
+  if ((await ctx.store.listSleep(user.id, { sinceIso: new Date(from - DAY_MS).toISOString() })).some(isTheirs)) return true
   if (!explanation.reasons?.some((reason) => reason.kind === 'sleep')) return false
-  return (await ctx.store.listConnections(user.id, { includeUnlinked: true })).some(isGarmin)
+  return (await ctx.store.listConnections(user.id, { includeUnlinked: true })).some(isTheirs)
 }
 
 const wording = async (request) => {
@@ -73,7 +82,7 @@ const wording = async (request) => {
     await wordAnswer('run', explained.explanation, {
       isDemo: user.isDemo,
       aiConsent: consents.ai,
-      brandAllows: isOn(ctx.env.GARMIN_AI_ALLOWED) || !(await usesGarmin(request, explained)),
+      brandAllows: !(await usesBrand(request, explained, brandsNotAllowed(ctx.env))),
       allowed: () => ctx.limiter.allow('wording', user.id),
       logError: ctx.logError,
       env: ctx.env,

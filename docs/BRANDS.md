@@ -85,11 +85,16 @@ The Activity and Health API documents are only for approved developers. The sign
 | `activities`, `manuallyUpdatedActivities`, `activityDetails` (`:170`) | Public descriptions only | **Fixed**: runs corrected at Garmin Connect were ignored |
 | One night per date: the last version, or the longest sleep (`:121`) | Public descriptions only | Hardened |
 | `userPermissionsChange` as a list or a map, last change wins (`:136`) | The guide names the webhook, not its fields | Unknown |
+| A push that says a runner left is checked with their own access: `/user/id`, then `/user/permissions` (`confirmGone`) | Both addresses are in the public guide. What they answer once access is gone is not: any 4xx but 408 and 429 counts as gone | Hardened: an old or made-up push no longer ends a working link |
 | Field names, units and sport names of runs and sleep (`:18` on) | Public descriptions only | Unknown |
 
 Rules: show "Garmin [device model]", or "Garmin", beside every view of its data and in exports. AI needs its own
 statement and a consent that can be taken back (15.10), and no company Garmin has not approved in writing may receive
 the data (5(o)). AI wording stays off for Garmin runs until then.
+
+Fitbit is held back in the same way. We have no written yes from Google that Fitbit runs, heart rate or sleep may go
+to an AI provider, and whether its Limited Use rules allow it is a question for a lawyer. Until there is a yes, nothing
+that may rest on Fitbit data is sent. `FITBIT_AI_ALLOWED=true` lifts this, as `GARMIN_AI_ALLOWED=true` does for Garmin.
 
 ## Files
 
@@ -132,6 +137,10 @@ Garmin, once approved
 - [ ] Compare every field in `providers/garmin.js` with the real documents.
 - [ ] The reply of `/user/permissions`, which Garmin's own guide prints as invalid JSON.
 - [ ] The token host, and the fields of `userPermissionsChange` and `deregistrations`.
+- [ ] What `/user/id` answers after a runner removed us at Garmin Connect. `confirmGone` takes any 4xx but 408 and 429 as "gone".
+- [ ] Whether pushes are signed or come from fixed addresses. If not, switch activities and sleep to "ping" notices and fetch each
+      one from the address it names, on `apis.garmin.com` only, with the runner's own access: then the secret in our address can
+      no longer be used to add runs. A ping must be answered within 30 seconds, so the fetch has to happen after the answer.
 - [ ] A paused run: do the clock and timer durations in the samples drift apart as expected?
 - [ ] The size of a push for a long run, against our 5 MB limit and the host's own.
 

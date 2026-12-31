@@ -492,6 +492,41 @@ describe('AI wording', () => {
     assert.equal((await compared(['coros', 'coros', 'coros', 'coros'])).json.source, 'ai')
   })
 
+  it('treats Fitbit like Garmin: nothing that rests on its data is sent until the owner has a written yes', async () => {
+    const ask = async (runs, env = {}, sleep = []) => {
+      const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key', ...env }, fetchImpl: reply('Fine.') })
+      const browser = await signedIn(app, { runs: [] })
+      const { user } = await browser.me()
+      await app.store.upsertRuns(user.id, runs)
+      if (sleep.length) await app.store.upsertSleep(user.id, 'fitbit', sleep)
+      await browser.put('/consents', { ai: true })
+      const [{ id }] = (await browser.get('/runs')).json.runs
+      const { json } = await browser.post(`/runs/${id}/wording`)
+      return [json.source, json.reason, app.requests.filter((item) => item.url.includes('groq')).length]
+    }
+    const from = (providers) => providers.map((provider, i) => daysAgo(1 + i * 2, { provider }))
+    const refused = ['code', 'brand_rules', 0]
+    for (const providers of [['fitbit', 'coros', 'coros', 'coros'], ['coros', 'coros', 'fitbit', 'coros']]) {
+      for (const env of [{}, { FITBIT_AI_ALLOWED: 'false' }, { FITBIT_AI_ALLOWED: 'NO' }, { GARMIN_AI_ALLOWED: 'true' }]) {
+        assert.deepEqual(await ask(from(providers), env), refused, JSON.stringify({ providers, env }))
+      }
+      assert.deepEqual(await ask(from(providers), { FITBIT_AI_ALLOWED: 'true' }), ['ai', null, 1])
+    }
+    // One run recorded by two watches is stored once. A copy from a brand that has not said yes forbids the whole run.
+    const second = (provider) => ({ ...daysAgo(1, { provider }), startAt: new Date(Date.parse(NOW) - 86_400_000 + 60_000).toISOString() })
+    for (const [copy, env] of [['fitbit', {}], ['fitbit', { GARMIN_AI_ALLOWED: 'true' }], ['garmin', { FITBIT_AI_ALLOWED: 'true' }]]) {
+      assert.deepEqual(await ask([...from(['coros', 'coros', 'coros', 'coros']), second(copy)], env), refused, copy)
+    }
+    assert.deepEqual(
+      await ask([...from(['garmin', 'coros', 'coros', 'coros']), second('fitbit')], { GARMIN_AI_ALLOWED: 'true', FITBIT_AI_ALLOWED: 'true' }),
+      ['ai', null, 1],
+    )
+    // A night Fitbit sent counts too, even when every run came from another brand.
+    const night = [{ date: new Date(Date.parse(NOW) - 86_400_000).toISOString().slice(0, 10), minutes: 420 }]
+    assert.deepEqual(await ask(from(['coros', 'coros', 'coros', 'coros']), {}, night), refused)
+    assert.deepEqual(await ask(from(['coros', 'coros', 'coros', 'coros']), { FITBIT_AI_ALLOWED: 'true' }, night), ['ai', null, 1])
+  })
+
   it('counts sleep as Garmin data once Garmin was linked', async () => {
     const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: reply('Fine.') })
     const slow = { timerSec: 3200, elapsedSec: 3260, sleepMin: 300 }

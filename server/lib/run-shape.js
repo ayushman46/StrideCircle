@@ -11,14 +11,22 @@ const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ?
 const MAX_INTEGER = 2_147_483_647 // One figure too large for its column would make Postgres refuse the whole batch.
 const whole = (value) => (finite(value) === null || Math.abs(value) > MAX_INTEGER ? null : Math.round(value))
 const coarse = (value) => (finite(value) === null ? null : Math.round(value * 10) / 10 + 0)
+// Longer than any brand's run id. Postgres cannot index a much longer text, and every later sync would fail on it.
+const MAX_ID_LENGTH = 200
+// A run cannot start after now. A day is left for a watch whose clock or time zone is wrong.
+const AHEAD_MS = 24 * 60 * 60 * 1000
 const list = (value, clean) => (Array.isArray(value) ? value.filter((item) => item && typeof item === 'object').map(clean) : [])
 
-/** Returns a storable run, or null when it is missing something we cannot do without. */
-export const cleanRun = (run, provider) => {
+/**
+ * Returns a storable run, or null when it is missing something we cannot do without, or starts more than a day
+ * after `nowMs`: such a run would be the runner's "latest" for years.
+ */
+export const cleanRun = (run, provider, nowMs = Date.now()) => {
   const start = Date.parse(run?.startAt)
+  if (start > nowMs + AHEAD_MS) return null
   const distanceM = finite(run?.distanceM)
   const providerRunId = cleanText(String(run?.providerRunId ?? ''))
-  if (Number.isNaN(start) || !providerRunId || distanceM === null || distanceM <= 0) return null
+  if (Number.isNaN(start) || !providerRunId || providerRunId.length > MAX_ID_LENGTH || distanceM === null || distanceM <= 0) return null
   const elapsedSec = whole(run.elapsedSec) ?? whole(run.timerSec)
   if (elapsedSec === null || elapsedSec <= 0) return null
   const placed = coarse(run.startLat) !== null && coarse(run.startLon) !== null

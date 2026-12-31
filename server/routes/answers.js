@@ -23,7 +23,9 @@ const today = async ({ ctx, user, query }) => {
     countVisit(ctx, user),
   ])
   const { runs, checkIns, profile } = loaded
-  const latest = runs.reduce((newest, item) => (!newest || item.startAt > newest.startAt ? item : newest), null)
+  // Not a run dated after now, which an older version may have stored: the engine leaves those out of everything too.
+  const begun = runs.filter((item) => item.startAt <= nowIso)
+  const latest = begun.reduce((newest, item) => (!newest || item.startAt > newest.startAt ? item : newest), null)
   // A last run from weeks ago is compared with months this page has not read, so those are read for it alone.
   const last = latest && ((isInWindow(latest, nowIso) ? null : await loadRun(ctx.store, user, latest.id)) ?? { ...loaded, run: latest })
   return json({
@@ -40,7 +42,8 @@ const today = async ({ ctx, user, query }) => {
 }
 
 // The one page that needs every run there ever was. It reads them in outline: about half their size.
-const records = async ({ ctx, user }) => json({ records: honestRecords({ runs: await loadOutline(ctx.store, user) }).records })
+const records = async ({ ctx, user }) =>
+  json(honestRecords({ runs: await loadOutline(ctx.store, user), nowIso: ctx.nowIso() }))
 
 const race = async ({ ctx, user, query }) => {
   const nowIso = ctx.nowIso()

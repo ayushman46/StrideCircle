@@ -220,7 +220,10 @@ async function* exportParts({ ctx, user }, nowIso) {
 }
 
 const exportAll = async (request) => {
-  const nowIso = request.ctx.nowIso()
+  const { ctx, user } = request
+  // The largest answer there is: every run the runner has, read from the database a page at a time.
+  if (!(await ctx.limiter.allow('export', user.id))) throw tooMany('That is a lot of downloads. Try again in an hour.')
+  const nowIso = ctx.nowIso()
   return jsonParts(exportParts(request, nowIso), {
     headers: {
       'Content-Disposition': `attachment; filename="stride-circle-${nowIso.slice(0, 10)}.json"`,

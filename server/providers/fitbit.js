@@ -1,6 +1,6 @@
 import { MAX_FILE_BYTES, cleanPoints, gunzipIfNeeded, parseTcx, toRun, usableTrack } from '../import/index.js'
 import { ProviderError } from './errors.js'
-import { FORM_HEADERS, failFor, formBody, isOk, parseJson } from './http.js'
+import { FORM_HEADERS, failFor, formBody, isOk, parseJson, withFileMemory } from './http.js'
 import {
   DAY_MS, buildUrl, createPkce, emptyWebhook, expiresWithin, readTokens, refreshFailure, timeBudget, toNumber,
 } from './util.js'
@@ -159,10 +159,13 @@ export function createFitbit({ http, env, now }) {
 
   async function readTcx(id, tokens) {
     try {
-      const result = await read(`/users/me/dataTypes/exercise/dataPoints/${encodeURIComponent(id)}:exportExerciseTcx?alt=media&partialData=true`,
-        tokens, { accept: '*/*', maxBytes: MAX_FILE_BYTES })
-      if (result.status === 401 || result.status === 429) throw failFor(result, BRAND)
-      return isOk(result) ? parseTcx(gunzipIfNeeded(result.body).toString('utf8')) : null
+      // Fetched and read in one go, so the file counts as in memory only for that long.
+      return await withFileMemory(async () => {
+        const result = await read(`/users/me/dataTypes/exercise/dataPoints/${encodeURIComponent(id)}:exportExerciseTcx?alt=media&partialData=true`,
+          tokens, { accept: '*/*', maxBytes: MAX_FILE_BYTES })
+        if (result.status === 401 || result.status === 429) throw failFor(result, BRAND)
+        return isOk(result) ? parseTcx(gunzipIfNeeded(result.body).toString('utf8')) : null
+      })
     } catch (error) {
       if (error.code === 'reconnect' || error.code === 'rate_limited') throw error
       return null // splits still give an answer

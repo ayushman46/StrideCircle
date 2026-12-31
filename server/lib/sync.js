@@ -49,7 +49,7 @@ const MESSAGES = {
   file_limit: 'Some runs are still to come. This brand lets us fetch only so many a day, so the rest arrive over the next few nights.',
   too_soon: 'Synced a short while ago. Try again later.',
   needs_consent: 'Our storage text has changed. Agree to it, and your runs come in again.',
-  push_only: 'New runs arrive on their own after each sync of your watch.',
+  push_only: 'New runs arrive on their own once your watch has sent them to its own app.',
   reconnect: 'This link has expired. Connect the watch again.',
   rate_limited: 'The watch brand asked us to wait. Try again later.',
   error: 'We could not reach the watch brand. Try again later.',
@@ -245,7 +245,7 @@ const fetchAndStore = async (ctx, provider, connection, { nowIso, deadlineAt, pr
     await noteWait(ctx, connection, error)
   }
 
-  const fresh = (runs ?? []).map((run) => cleanRun(run, connection.provider)).filter(Boolean)
+  const fresh = (runs ?? []).map((run) => cleanRun(run, connection.provider, ctx.nowMs())).filter(Boolean)
   const coarse = fresh.filter((run) => run.detail !== 'samples').map((run) => run.providerRunId)
   const saved = await storeFetched(ctx, connection, {
     runs: fresh,
@@ -448,6 +448,25 @@ export const syncDue = async (ctx, { budgetMs = ctx.limits.nightMs } = {}) => {
 }
 
 /** Stores what a brand pushed to us. Unknown runners are ignored. */
+/**
+ * Whether a runner a push calls gone really is. Where the brand can be asked (`confirmGone`), it is asked with the
+ * runner's own access, because a push proves nothing: an old one sent again after the runner linked again, or one made
+ * up by somebody who knows the address, would otherwise end a working link. A link whose access already stopped
+ * working cannot ask, and ends. Throws when the brand gives no answer, and the link stays.
+ */
+const hasLeft = async (ctx, providerId, connection) => {
+  const provider = ctx.getProvider(providerId)
+  if (!provider?.confirmGone || connection.status === 'reconnect') return true
+  let tokens
+  try {
+    tokens = await withTimeout(freshTokens(ctx, provider, connection), REFRESH_MS)
+  } catch (error) {
+    if (needsReconnect(error)) return true
+    throw error
+  }
+  return withTimeout(provider.confirmGone({ tokens }), ctx.limits.revokeMs)
+}
+
 export const storePushed = async (ctx, providerId, { runs = [], sleep = [], disconnected = [] }) => {
   const byRunner = new Map()
   const entry = (id) => {
@@ -470,7 +489,7 @@ export const storePushed = async (ctx, providerId, { runs = [], sleep = [], disc
       const connection = await linkOf(providerUserId)
       if (!connection || !(await mayStore(ctx.store, connection.userId))) continue
       const nowIso = ctx.nowIso()
-      const fresh = pushed.runs.map((run) => cleanRun(run, providerId)).filter(Boolean)
+      const fresh = pushed.runs.map((run) => cleanRun(run, providerId, ctx.nowMs())).filter(Boolean)
       const nights = cleanNights(pushed.nights)
       // The status stays: runs can keep coming while our tokens no longer work.
       const patch = { lastSyncAt: nowIso, syncedTo: nowIso }
@@ -482,10 +501,14 @@ export const storePushed = async (ctx, providerId, { runs = [], sleep = [], disc
       ctx.logError(`push ${providerId}`, error)
     }
   }
+  const askBy = Date.now() + ctx.limits.pushMs
   for (const providerUserId of disconnected) {
     try {
       const connection = await linkOf(providerUserId)
-      if (connection) await endLink(ctx.store, connection, { keepIdentity: true })
+      if (!connection) continue
+      // Out of time: answered as a failure, so the brand sends the push again.
+      if (Date.now() >= askBy) throw Object.assign(new Error('No time left to ask the brand'), { code: 'push_incomplete' })
+      if (await hasLeft(ctx, providerId, connection)) await endLink(ctx.store, connection, { keepIdentity: true })
     } catch (error) {
       failed = true
       ctx.logError(`push ${providerId}`, error)

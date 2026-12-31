@@ -155,7 +155,7 @@ function syncResults(state) {
   }
   return [
     { provider: 'coros', status: 'ok', added: 2, message: 'Up to date.' },
-    { provider: 'garmin', status: 'push_only', added: 0, message: 'New runs arrive on their own after each sync of your watch.' },
+    { provider: 'garmin', status: 'push_only', added: 0, message: 'New runs arrive on their own once your watch has sent them to its own app.' },
     { provider: 'polar', status: 'reconnect', added: 0, message: 'This link has expired. Connect the watch again.' },
     { provider: 'fitbit', status: 'error', added: 0, message: 'We could not reach the watch brand. Try again later.' },
   ]
@@ -230,7 +230,7 @@ const ROUTES = [
       reason: null,
     }),
   ],
-  ['GET', '/records', (state) => ({ records: honestRecords({ runs: state.runs }).records })],
+  ['GET', '/records', (state) => honestRecords({ runs: state.runs })],
   [
     'GET',
     '/race',

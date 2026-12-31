@@ -99,7 +99,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Pain >= 2 in the last 7 days, or a `see_physio` pattern, sets `rest: true`: the headline says rest and the UI hides the distance.
   - A past injury adds a line of caution. It never changes the number.
   - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
-- `honestRecords({ runs })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }] }`
+- `honestRecords({ runs, nowIso })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }] }`
 - `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, utcOffsetMin, runId } }`
   - Riegel `t2 = t1 * (d2/d1)^1.06` from `nonstopSec` efforts (official race times when set) and `declaredRace`, last 90 days, effort >= 1500 m
     and target no more than 4.5x the effort. Best (lowest) prediction is `midSec`.
@@ -244,6 +244,8 @@ account id. The nightly job deletes finished windows. An IPv6 address counts as 
 | `consent` | runner | 20 times AI on, a day | Refuses. Turning AI off is never limited. |
 | `write` | runner | 60 saves in 10 min | Allows. A runner's own words should not be lost because a count failed. Logging out and deleting are never limited. |
 | `sync` | runner | 10 in 10 min | Allows. `claimSync` already keeps syncs of one link apart. |
+| `read` | runner | 600 pages or answers in 10 min | Allows. One a second for ten minutes: every page opened once a minute with each read tried three times is 210. A read must not cost a database write, so the count goes to the database 20 at a time, and each server instance can let up to 19 more through before it knows what the others counted. |
+| `export` | runner | 10 downloads an hour | Allows. The largest answer there is: every run, read a page at a time. Each one also counts as a read. |
 
 A runner can hold 2,000 check-ins. After that `POST /api/checkins` answers 409 `check_ins_full`. The same answers sent again within a
 minute, by a double tap or a retry, are answered with the check-in already saved. Both rules are one function in the database
@@ -292,6 +294,17 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - Vercel may miss a night or start the job twice. A missed night costs nothing but the day: the line keeps its order. Two jobs at once
   cannot sync one link twice, because a sync starts with a claim only one of them gets, but together they run 80 syncs side by side.
   There is no limit on how many of the 40 go to one brand. No brand documents one, so this is a decision still to take.
+- File data from brands is held to 64 MB at once over every sync in a server instance (`FILE_MEMORY_BYTES` in `server/providers/http.js`),
+  counted as it arrives and until the file has been read. One file is at most 15 MB, one COROS reply with a file inside at most 40 MB, and
+  40 lanes of those would be 1.6 GB before anything is read. Sized for a function with 1 GB: the files that wait are at most 64 MB;
+  one reply at a time is turned into text and then into a file, about three times its size, so 120 MB at most; and one file at a time
+  is read, because reading does not wait for anything. Reading is the largest part. Measured: a 2 MB file with 100,000 points took
+  95 MB, so the most points we accept, 400,000, take about 360 MB. Together about 550 MB. An ordinary file is a few hundred kB, so 40
+  lanes hold about 12 MB and never meet the limit. A file that would go over is refused as `temporary`: the run is asked for again at
+  the next sync. Replies that are not files have their own limits: 5 MB from a
+  brand, 2 MB from the weather service, 256 kB from the AI provider.
+- A run that starts more than a day after now is not stored, from a sync or a push (`cleanRun`). One stored earlier is never the last
+  run, in no window and no record: the engine leaves out what starts after now.
 - After a sync that failed, the runner may try again after 5 minutes instead of the brand's full pause (`sync_free_at`). Not when the brand
   asked us to slow down: then its own pause stands. And not when the brand had answered and the failure was in our own saving: that poll
   was served, and COROS allows one an hour. Linking again clears every wait, so the runs missed meanwhile come in at once. Both the
@@ -402,14 +415,25 @@ Brands that send no history make the two sign-up questions essential.
 - Why past ranges go too: a range repeats the time, distance and date of the run it came from. The public accuracy figure stays honest without them.
   It only counts pairs of a range and a race that we still hold, a deletion takes hits and misses alike, and nobody can pick single ranges.
   A race that is left may then be scored against an older range, which was also made before the race.
-- Nothing that may rest on Garmin data goes to the AI provider until Garmin approves it: the run, any Garmin run from the period
-  it is compared with, any Garmin night from that period, or a sleep reason once Garmin was linked. `GARMIN_AI_ALLOWED=true` lifts this. Until then the runner gets the text written by code.
+- Nothing that may rest on Garmin or Fitbit data goes to the AI provider until that brand approves it in writing: the run, any run
+  of that brand from the period it is compared with, any night it sent in that period, or a sleep reason once it was linked. A run two
+  watches recorded is held back when either copy came from such a brand. `GARMIN_AI_ALLOWED=true` and `FITBIT_AI_ALLOWED=true` lift
+  this, each for its own brand (`server/routes/runs.js`). Until then the runner gets the text written by code.
 - A visit is counted once a day (`/api/me` or `/api/today`), as a date only.
 - Weather lookups send a position rounded to 0.1 degree and a date, nothing about the runner.
 - Garmin sends pushes to an address that contains `GARMIN_WEBHOOK_SECRET`, and Vercel's request log shows addresses. We found nothing better in the
   documents we have, and Garmin's own are for approved developers only. Ask them whether pushes are signed or name the sender. Until then our
   own log only shows `/webhooks/garmin/:secret`, a push only counts for accounts already linked, and
   [INCIDENTS.md](INCIDENTS.md) says how to change the secret without losing a push.
+  What somebody who has the secret can and cannot do: they need a runner's Garmin account id as well, which only Garmin and our
+  database hold. With both they can add runs and nights to that account or overwrite a run whose Garmin id they know, at most 2,000 a
+  push, none dated in the future, and never the race marks, check-ins or anything of another brand. They cannot read anything, and they
+  cannot end a link: a push that says a runner left or took activities away is believed only when Garmin, asked with the runner's own
+  access (`/user/id` and `/user/permissions`, both in Garmin's public OAuth2 PKCE guide), says the same (`confirmGone`). That also covers
+  an old push Garmin sends again after the runner has linked again. While Garmin cannot be asked the link stays and the push is answered
+  500, so Garmin sends it again. To close the rest, runs would have to be fetched with the runner's own access instead of taken from the
+  push: Garmin's "ping" kind of notice, which names an address to fetch from. Its fields are in the documents for approved developers
+  only, so this waits for approval ([BRANDS.md](BRANDS.md)).
 - The first name from a brand is stored only after the consent is.
 - Access that leads to no link is given back: a new account without an invite, or a watch that belongs to another account. One exception:
   when that other account has a working link at Polar, Fitbit or Garmin. Ending access there counts for the whole watch account, so it would

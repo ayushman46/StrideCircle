@@ -1,5 +1,5 @@
 import { ProviderError } from './errors.js'
-import { failFor, isOk, readLimited } from './http.js'
+import { countFileBytes, failFor, isOk, readLimited } from './http.js'
 import { resolveUrl } from './util.js'
 
 /** The only COROS tools this app may call. mcp.tools also covers writes, so this list is the guard. */
@@ -68,6 +68,12 @@ async function readEvents(response, id, maxBytes) {
     if (size > maxBytes) {
       reader.cancel().catch(() => {})
       throw new ProviderError('temporary', 'The reply was too large')
+    }
+    try {
+      countFileBytes(value?.byteLength ?? 0)
+    } catch (error) {
+      reader.cancel().catch(() => {})
+      throw error
     }
     const pieces = decoder.decode(value, { stream: !done }).split('\n')
     for (const [i, piece] of pieces.entries()) {

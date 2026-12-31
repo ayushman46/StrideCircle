@@ -16,9 +16,10 @@ const EFFORT = Array.from({ length: 10 }, (_, index) => ({ value: index + 1, lab
 
 /**
  * Two taps when nothing hurts: "None", then "Save check-in".
- * Effort is asked only for a run, because it is used only to explain that run.
+ * Effort is asked only for a run, because it is used only to explain that run. `about` says which run that is, on a
+ * page that does not already show it.
  */
-const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
+const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
   const id = useId()
   const [pain, setPain] = useState(null)
   const [area, setArea] = useState(null)
@@ -52,7 +53,7 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
         pain,
         area: hurts ? area : null,
         side: hurts ? side : null,
-        effort,
+        effort: runId ? effort : null,
         note: note.trim() || null,
       },
       { onSuccess: (result) => onSaved?.(result) },
@@ -70,6 +71,7 @@ const CheckInForm = ({ runId = null, onSaved, onCancel }) => {
       )}
       {runId && (
         <div>
+          {about}
           <Choices
             legend="How hard was the run? Optional"
             options={EFFORT}

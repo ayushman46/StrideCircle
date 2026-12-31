@@ -243,7 +243,7 @@ const Today = () => {
           <section className="card">
             <h2 className="title">No runs yet</h2>
             <p>
-              Go for a run with your watch as usual. When the watch has synced to its own app, come back here and check
+              Go for a run with your watch as usual. When the run shows in your watch brand’s own app, come back here and check
               for new runs.
             </p>
           </section>

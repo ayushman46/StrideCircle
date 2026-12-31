@@ -64,7 +64,7 @@ Page scripts cannot read any of them. There are no tracking cookies, and nothing
 | The watch brand | Proof of our access, and requests for runs and sleep. We also give Polar an id made from its own account id | While linked, and once more to end the link |
 | Everyone | Two totals across all runners: races, and how many finished inside our range | Only from 20 races by at least 10 runners. Nobody counts with more than their 3 latest races |
 
-Nothing that may rest on Garmin data goes to Groq unless `GARMIN_AI_ALLOWED=true`. The site has no adverts and no analytics service.
+Nothing that may rest on Garmin data goes to Groq unless `GARMIN_AI_ALLOWED=true`, and nothing that may rest on Fitbit data unless `FITBIT_AI_ALLOWED=true`. A run two watches recorded is held back if either copy came from a brand that is not allowed. The site has no adverts and no analytics service.
 
 ## How long it is kept
 

@@ -169,6 +169,8 @@ const Records = () => {
               ? `Your best ${lead.label.toLowerCase()} without stopping is ${best}`
               : 'No full distance without a stop yet',
             detail: compare(lead, flattered),
+            sure: query.data.sure,
+            confidence: query.data.confidence,
           }}
           highlight={best ?? false}
         >

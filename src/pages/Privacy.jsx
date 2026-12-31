@@ -18,9 +18,13 @@ const Privacy = () => {
       <Part id="what-we-store" title="What we store, and why">
         <ul>
           <li>
-            <strong>Each run</strong>, to work out your answers: start time, sport, name, distance, clock time, watch time,
+            <strong>Each run</strong>, to work out your answers: start time, sport, distance, clock time, watch time,
             stops, climbing, average and highest heart rate, your fastest standard distances, and the time, stops and
             average heart rate for each kilometre.
+          </li>
+          <li>
+            <strong>The name of each run</strong>, exactly as your watch brand sends it, and the brand’s own number for
+            the run. If you named a run after a place or a person, that name is stored here.
           </li>
           <li>
             <strong>Where each run started</strong>, rounded to 0.1 degree, which is about 11 km, and the weather there.
@@ -31,8 +35,9 @@ const Privacy = () => {
             run.
           </li>
           <li>
-            <strong>What you type in</strong>: pain, effort and notes in check-ins, past injuries, your longest run, race
-            times and race goal. Pain that comes back changes our advice. The rest fills gaps your watch leaves.
+            <strong>What you type in</strong>: pain, where it was and on which side, effort and notes in check-ins, when
+            you saved each one, past injuries, your longest run, race times, race goal and whether you want the simple
+            plan. Pain that comes back changes our advice. The rest fills gaps your watch leaves.
           </li>
           <li>
             <strong>The race ranges we gave you</strong>, to check them against your results. A range is saved whenever it
@@ -40,7 +45,11 @@ const Privacy = () => {
           </li>
           <li>
             <strong>Your account number at the watch brand</strong>, and your first name if the brand sends it, to know it
-            is you when you come back. There are no passwords.
+            is you when you come back. There are no passwords. We also keep the day you joined.
+          </li>
+          <li>
+            <strong>Notes about each linked watch</strong>, to fetch runs without asking for the same ones twice: when we
+            last checked, how far back we have fetched, whether the link needs renewing, and what the brand lets us read.
           </li>
           <li>
             <strong>The key your watch brand gives us</strong> to fetch runs, encrypted with AES-256-GCM.
@@ -58,10 +67,20 @@ const Privacy = () => {
             <strong>When you last logged out</strong>, so that logging out signs you out on every device.
           </li>
           <li>
+            <strong>A support code</strong> of eight random letters and digits, shown in Settings. It is not worked out from
+            anything about you and cannot be used to sign in. We hold no email address, so quote it if you write to us
+            about your data.
+          </li>
+          <li>
+            <strong>Which messages from us you marked as read</strong>, and when, so a message you have read does not
+            come back.
+          </li>
+          <li>
             <strong>Counters that keep use within limits</strong>: requests from your internet address, requests from your
-            account, and files fetched from COROS for your watch account. Each is stored in scrambled form, never under
-            the address or the account itself. A nightly job removes each one when its period is over, which is between
-            10 minutes and about a day.
+            account, files fetched from COROS for your watch account, each sign-in at a watch brand that has been used, so
+            it cannot be used twice, and a note that a brand asked us to wait before we call it again. Each is stored in
+            scrambled form, never under the address or the account itself. A nightly job removes each one when its
+            period is over, which is between 10 minutes and about a day.
           </li>
         </ul>
         <p>
@@ -100,7 +119,12 @@ const Privacy = () => {
         </p>
         <p>
           Groq says it does not keep this by default, but may hold it for up to 30 days while it looks into a fault or
-          misuse. AI wording is not available for Garmin runs yet, so an explanation that uses one is not sent.
+          misuse.
+        </p>
+        <p>
+          Nothing from Garmin or Fitbit is sent to Groq: not a run, not a heart rate, not a night of sleep. An explanation
+          that rests on any of these stays as our code wrote it. That covers a run we compared yours with, and a run that
+          two watches recorded when one of them is a Garmin or a Fitbit. This stays so until that brand agrees in writing.
         </p>
       </Part>
 
@@ -110,7 +134,9 @@ const Privacy = () => {
             <strong>Supabase</strong> stores the database.
           </li>
           <li>
-            <strong>Vercel</strong> runs the website, and keeps short request logs that include your internet address.
+            <strong>Vercel</strong> runs the website, and keeps short request logs that include your internet address and
+            the address of each page you ask for. While you link a watch, that page address carries a one-time code from
+            the brand for a moment. The code works once, we use it at once, and it is no use to anyone afterwards.
           </li>
           <li>
             <strong>Open-Meteo</strong> gives us past weather. It receives the rounded position and a range of dates, up to
@@ -135,13 +161,14 @@ const Privacy = () => {
           </a>
           , including the Limited Use requirements.
         </p>
+        <p>Fitbit runs, heart rate and sleep are never sent to the AI provider.</p>
       </Part>
 
       <Part id="how-long" title="How long we keep it">
         <ul>
           <li>We keep your data until you delete it. New runs keep arriving for as long as a watch is linked.</li>
           <li>
-            Unlinking a watch deletes its key. You choose whether its runs stay. If you delete them, the sleep that brand
+            Unlinking a watch deletes its key, and we ask the brand to end our access. You choose whether its runs stay. If you delete them, the sleep that brand
             sent and the race ranges worked out from its runs go too. Your check-ins and typed answers stay until you
             remove them.
           </li>
@@ -166,15 +193,23 @@ const Privacy = () => {
 
       <Part id="what-you-can-do" title="What you can do">
         <ul>
-          <li>Download everything we hold about you, in one file. Watch keys and the counters for limits are left out.</li>
+          <li>
+            Download everything we hold about you, in one file. Watch keys, the counters for limits and the technical
+            details of a link that work like keys are left out.
+          </li>
           <li>Change your answers and race details, and remove check-ins.</li>
           <li>Turn AI wording off.</li>
           <li>Unlink a watch, and keep or delete its runs.</li>
           <li>
-            Delete everything. This cuts the link to your watch brands, then deletes your runs, sleep, check-ins, answers and
-            past race ranges.
+            Delete everything. This asks each watch brand to end our access, deletes our keys, then deletes your runs,
+            sleep, check-ins, answers and past race ranges.
           </li>
         </ul>
+        <p>
+          Ending our access at a brand can fail: the brand may not answer, or may not offer a way to do it. We delete our
+          key either way, so we can no longer fetch your runs, and we tell you on the screen which brand did not confirm.
+          To be sure, open that brand’s own app or website and remove Stride Circle from its connected apps.
+        </p>
         <p>
           All of these are in <Link to="/settings">Settings</Link>, except check-ins, which are on the{' '}
           <Link to="/check-in">Check in page</Link>.
@@ -182,7 +217,11 @@ const Privacy = () => {
       </Part>
 
       <Part id="logs" title="Our own logs">
-        <p>Logs help us fix faults. They never contain names, health values, watch keys or login codes.</p>
+        <p>
+          Logs help us fix faults. The lines we write ourselves never contain names, health values, watch keys or login
+          codes. The request logs that Vercel keeps are not ours to shape: they hold the one-time code described under{' '}
+          <a href="#who-else">Who else handles your data</a>.
+        </p>
       </Part>
 
       <Part id="public-accuracy" title="Public accuracy">

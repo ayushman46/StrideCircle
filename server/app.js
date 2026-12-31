@@ -154,7 +154,7 @@ export const createApp = ({
     const startedMs = nowMs()
     const { cookies, user, session } = await loadUser(req, options, startedMs)
     // Leaving and deleting are never held up by a limit.
-    if (user && route.method !== 'GET' && !options.unlimited && !(await ctx.limiter.allow('write', user.id))) throw tooMany()
+    if (user && !options.unlimited && !(await ctx.limiter.allow(route.method === 'GET' ? 'read' : 'write', user.id))) throw tooMany()
     const readBody = () => readJsonBody(req, options.bodyLimit ?? BODY_LIMIT_BYTES)
     const result = await route.handler({ ctx, req, params, query, cookies, user, readBody })
     if (result.parts) {

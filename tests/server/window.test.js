@@ -111,7 +111,7 @@ const compare = async (app, browser, id, label) => {
   }
   const history = scorePredictions({ predictions: await app.store.listPredictions(id), races: runs.filter((run) => run.isRace) })
   same((await browser.get('/race')).json.history, history, 'the races so far')
-  same((await browser.get('/records')).json.records, honestRecords({ runs }).records, 'the records')
+  same((await browser.get('/records')).json, honestRecords({ runs }), 'the records, and how sure we are of them')
   same((await browser.get('/runs?limit=40')).json.runs, newest.slice(0, 40), 'the list of runs')
   const list = (await browser.get('/checkins')).json
   // Every check-in is listed. One made on the second copy of a run names the copy that is shown, for the last five

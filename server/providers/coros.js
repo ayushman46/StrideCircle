@@ -4,7 +4,7 @@ import {
   nameSaysRun, readActivities, readInlineFile, readLinks, readSleep, runKind,
 } from './coros-parse.js'
 import { ProviderError } from './errors.js'
-import { FORM_HEADERS, failFor, formBody, isOk, parseJson } from './http.js'
+import { FORM_HEADERS, failFor, formBody, isOk, openFileJob, parseJson } from './http.js'
 import { createMcpClient, isCorosUrl } from './mcp.js'
 import {
   DAY_MS, buildUrl, createPkce, emptyWebhook, expiresWithin, isPublicHttpsUrl, readTokens, refreshFailure,
@@ -305,6 +305,7 @@ export function createCoros({ http, now }) {
       let failures = 0
       let refused = 0
       let filesRead = 0
+      let fileJob = null // counts the file being read against what all syncs may hold in memory, see http.js
 
       try {
         for (const window of weekWindows(sinceIso, nowIso)) {
@@ -324,8 +325,10 @@ export function createCoros({ http, now }) {
             if (quota.used >= quota.max) return cutShort({ fileLimit: true })
             if (budget.spent()) return cutShort()
             let file
+            fileJob?.release()
+            fileJob = openFileJob()
             try {
-              file = await budget.guard(getFit(client, activity, quota))
+              file = await budget.guard(fileJob.run(() => getFit(client, activity, quota)))
               failures = 0
             } catch (error) {
               if (error.code !== 'temporary' || error.outOfTime) throw error
@@ -361,6 +364,8 @@ export function createCoros({ http, now }) {
         if (!runs.length || error.code === 'reconnect' || error.code === 'denied') throw Object.assign(error, { filesUsed: quota.used })
         // With the wait COROS asked for, so that nobody calls it again before then.
         return cutShort({ retryAfterSec: error.code === 'rate_limited' ? error.retryAfterSec : null })
+      } finally {
+        fileJob?.release()
       }
       // Nothing but refusals looks like a changed tool, so this period is asked for again next time.
       return { runs, partial: partial || (refused >= 3 && filesRead === 0), filesUsed: quota.used }

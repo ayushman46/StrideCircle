@@ -39,7 +39,7 @@ const AI_OFF = {
   no_consent: 'AI wording is off in Settings.',
   not_set_up: 'AI is not set up on this site yet.',
   busy: 'You have used AI wording many times this hour. Try again in an hour.',
-  brand_rules: 'AI wording is not available yet for Garmin runs, or for runs we compared with them.',
+  brand_rules: 'AI wording is not available yet for Garmin or Fitbit runs, or for runs we compared with them.',
   failed: 'The AI provider did not answer.',
   check_failed: 'The AI wording did not match our numbers, so we dropped it.',
 }

@@ -186,6 +186,8 @@ const callback = async (request) => {
     )
     if (!linked?.providerUserId) throw new Error('No account id from the brand')
     linked.providerUserId = String(linked.providerUserId)
+    // Longer than any brand's account id, and too long for the database to index.
+    if (linked.providerUserId.length > 200) throw new Error('The account id from the brand is too long')
   } catch (error) {
     ctx.logError(`connect finish ${params.provider}`, error)
     await noteWait(ctx, { provider: params.provider }, error)
@@ -203,6 +205,9 @@ const callback = async (request) => {
     await giveBack(ctx, params.provider, linked).catch((error) => ctx.logError(`revoke ${params.provider}`, error))
     return fail(result.refused)
   }
+
+  // The sample runner this browser was looking at is left behind for good, with anything typed into it.
+  if (user?.isDemo) await ctx.store.deleteUser(user.id).catch((error) => ctx.logError('demo clean-up', error))
 
   // The link is saved, so a slow or failed first sync must not undo it.
   await prepareSync(ctx, params.provider, result, pending.utcOffsetMin).catch((error) => ctx.logError('first sync', error))

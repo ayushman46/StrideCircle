@@ -91,7 +91,8 @@ const Runs = () => {
         <div className="card">
           <h1 className="title big">No runs here yet</h1>
           <p>
-            Run with your watch as usual and let it sync to its own app. Then open Today and press Check for new runs.
+            Run with your watch as usual and wait until the run shows in your watch brand’s own app. Then open Today and press
+            Check for new runs.
             Some brands only send runs recorded after you linked them.
           </p>
           <div className="actions">
