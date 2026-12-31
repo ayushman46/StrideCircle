@@ -1,4 +1,4 @@
-import { credibleRuns, DISTANCES, isPossibleTime, list, num, positive, runId } from './util.js'
+import { credibleRuns, DISTANCES, isPossibleTime, list, num, offsetOf, positive, runId } from './util.js'
 
 /**
  * Best times per distance, two ways: without stopping, and what the watch claims once pauses are hidden.
@@ -15,20 +15,17 @@ export function honestRecords({ runs } = {}) {
     let nonstop = null
     let watch = null
     for (const { run } of usable) {
+      // The start goes out with its offset, so the page can show the day the runner had.
+      const from = { runId: runId(run), startAt: run.startAt, utcOffsetMin: offsetOf(run.utcOffsetMin) }
       for (const effort of list(run.efforts)) {
         if (Math.abs((num(effort.distanceM) ?? 0) - distanceM) > 1) continue
         const nonstopSec = time(effort.nonstopSec, distanceM)
         const watchSec = time(effort.watchSec, distanceM)
         if (nonstopSec !== null && (!nonstop || nonstopSec < nonstop.sec)) {
-          nonstop = { sec: nonstopSec, runId: runId(run), startAt: run.startAt }
+          nonstop = { sec: nonstopSec, ...from }
         }
         if (watchSec !== null && (!watch || watchSec < watch.sec)) {
-          watch = {
-            sec: watchSec,
-            pausedSec: num(effort.watchPausedSec) ?? 0,
-            runId: runId(run),
-            startAt: run.startAt,
-          }
+          watch = { sec: watchSec, pausedSec: num(effort.watchPausedSec) ?? 0, ...from }
         }
       }
     }

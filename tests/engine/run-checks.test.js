@@ -34,7 +34,10 @@ describe('numbers and days', () => {
   })
   test('the day where the runner is', () => {
     const ms = Date.parse('2026-06-30T20:00:00Z')
-    assert.deepEqual([localDay(ms), localDay(ms, null), localDay(ms, 239), localDay(ms, 240), localDay(ms, -1201)], ['2026-06-30', '2026-06-30', '2026-06-30', '2026-07-01', '2026-06-29'])
+    assert.deepEqual([localDay(ms), localDay(ms, null), localDay(ms, 239), localDay(ms, 240), localDay(ms, -720)], ['2026-06-30', '2026-06-30', '2026-06-30', '2026-07-01', '2026-06-30'])
+    assert.deepEqual([localDay(ms - 10 * 3600_000, -660), localDay(ms - 10 * 3600_000, 840)], ['2026-06-29', '2026-07-01'])
+    // No clock is more than 12 hours behind UTC or 14 ahead. Such an offset is a fault in a file, and counts as none.
+    assert.deepEqual([localDay(ms, -1201), localDay(ms, 841)], ['2026-06-30', '2026-06-30'])
   })
   test('less than nothing is unknown, and nothing is nothing', () => {
     assert.deepEqual([formatClock, formatPace, formatKm, formatDuration].map((format) => [format(-1), format(0)]), [['unknown', '0:00'], ['unknown', 'unknown'], ['unknown', '0.0 km'], ['unknown', '0 s']])

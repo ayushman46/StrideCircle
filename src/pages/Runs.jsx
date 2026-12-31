@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import Button from '../components/Button.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
@@ -7,11 +7,10 @@ import { raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDayShort, formatRunMonth } from '../lib/format.js'
 import { useNow, useTitle } from '../lib/hooks.js'
 import { useRuns } from '../lib/queries.js'
+import { listOf, pastMonth } from '../lib/runs.js'
 import { sourcesOf } from '../lib/sources.js'
 import '../styles/pages/runs.css'
 
-const PAGE = 50
-const MOST = 500
 const QUESTION = 'What have you run lately?'
 
 const times = (count) => (count === 1 ? 'once' : `${count} times`)
@@ -61,11 +60,8 @@ const Row = ({ run }) => {
 
 const Runs = () => {
   useTitle('Runs')
-  // Kept with the address, so Back from a run finds the list as long as it was.
-  const limit = useLocation().state?.limit ?? PAGE
-  const navigate = useNavigate()
   const now = useNow()
-  const runs = useRuns(limit)
+  const runs = useRuns()
 
   // The page as it will be, with the sentence still to come: the question is already in its place, so nothing moves.
   if (runs.isPending) {
@@ -88,7 +84,7 @@ const Runs = () => {
   }
   if (!runs.data) return <ErrorState error={runs.error} onRetry={runs.refetch} />
 
-  const list = runs.data.runs
+  const list = listOf(runs.data.pages)
   if (!list.length) {
     return (
       <div className="page runs-page">
@@ -108,10 +104,8 @@ const Runs = () => {
     )
   }
 
-  const recent = list.filter((run) => now - Date.parse(run.startAt) <= 30 * 86_400_000).length
-
-  // There are older runs than these. While they are on their way the shorter list is still the one on screen.
-  const isCut = list.length === limit || runs.isPlaceholderData
+  // With older runs still to read, a count that takes in every run read so far is not yet the whole count.
+  const { count: recent, orMore } = pastMonth(list, runs.hasNextPage, now)
 
   return (
     <div className="page runs-page list">
@@ -121,7 +115,7 @@ const Runs = () => {
         <h1>
           {recent ? (
             <>
-              You ran <mark role="none">{times(recent)}{isCut && recent === list.length && ' or more'}</mark> in the past 30 days
+              You ran <mark role="none">{times(recent)}{orMore && ' or more'}</mark> in the past 30 days
             </>
           ) : (
             'We have no runs from the past 30 days'
@@ -139,13 +133,10 @@ const Runs = () => {
           </ul>
         </section>
       ))}
-      {isCut && (limit < MOST || runs.isPlaceholderData) && (
+      {/* The next page is added under the list. However long the history, the button is there until its first run. */}
+      {runs.hasNextPage && (
         <div className="more">
-          <Button
-            className="link-button"
-            busy={runs.isFetching}
-            onClick={() => navigate('.', { replace: true, state: { limit: Math.min(MOST, limit + PAGE) } })}
-          >
+          <Button className="link-button" busy={runs.isFetching} onClick={() => runs.fetchNextPage()}>
             Show more runs
           </Button>
         </div>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createSupabaseStore } from '../../server/store/supabase.js'
+import { runDay } from '../../shared/engine/format.js'
 import { createBrowser, createTestApp, NOW, providerError, send, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
@@ -867,7 +868,8 @@ describe('export and delete', () => {
     assert.equal(response.headers['cache-control'], 'no-store')
     const { runs, ...rest } = response.json
     assert.deepEqual(runs.map((run) => run.id).sort(), all.map((run) => run.id).sort())
-    assert.deepEqual(runs.find((run) => run.id === edge.id), JSON.parse(JSON.stringify(edge)))
+    // Each run as it is stored, with the day it had on the runner's clock written out beside the start in UTC.
+    assert.deepEqual(runs.find((run) => run.id === edge.id), JSON.parse(JSON.stringify({ ...edge, localDay: runDay(edge.startAt, edge.utcOffsetMin) })))
     assert.deepEqual(Object.keys(rest), ['exportedAt', 'user', 'connections', 'consents', 'checkIns', 'sleep', 'predictions', 'visits', 'notices', 'receivers'])
     assert.equal(rest.checkIns.length, (await app.store.listCheckIns(id)).length)
 

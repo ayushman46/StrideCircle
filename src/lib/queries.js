@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { afterDelete } from './account.js'
 import { query, request } from './api.js'
 import { localDay, offsetToSend, utcOffsetMin } from './dates.js'
 import { useNow } from './hooks.js'
 import { keys } from './keys.js'
+import { RUNS_PAGE } from './runs.js'
 import {
   applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, refreshRunner,
 } from './session.js'
@@ -24,11 +25,17 @@ export const useToday = (plannedKm) =>
     placeholderData: keepPreviousData,
   })
 
-export const useRuns = (limit) =>
-  useQuery({
-    queryKey: keys.runs(limit),
-    queryFn: get(`/runs${query({ limit })}`),
-    placeholderData: keepPreviousData,
+/**
+ * The list of runs, a page at a time: each answer says where the next page starts, and `next` is null at the end.
+ * The pages stay for half an hour after the list was left, so Back from a run finds it as long as it was.
+ */
+export const useRuns = () =>
+  useInfiniteQuery({
+    queryKey: keys.runs,
+    queryFn: ({ pageParam, signal }) => request(`/runs${query({ limit: RUNS_PAGE, cursor: pageParam })}`, { signal }),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.next,
+    gcTime: 30 * 60_000,
   })
 
 export const useRun = (id) =>

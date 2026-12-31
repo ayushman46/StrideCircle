@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 import { explainRun } from '../../shared/engine/explain.js'
+import { formatDay, runDay } from '../../shared/engine/format.js'
 import { raceRange } from '../../shared/engine/race.js'
 import { safeDistance } from '../../shared/engine/safe.js'
 import { SAMPLE_NOW, sampleFor, sampleRuns } from '../../src/sample/sampleRunner.js'
@@ -101,6 +102,22 @@ describe('the made-up runner on the front page', () => {
             assert.deepEqual(answer[key], fixed[index][key], key)
           }
         })
+      }
+    }
+  })
+
+  it('says where each run\'s clock stood, as the server\'s answers do, and names the day by it', () => {
+    for (const zone of zones) {
+      process.env.TZ = zone
+      for (const moment of moments) {
+        const today = new Date(...moment)
+        const [safe, , race] = example(sampleFor(today))
+        assert.deepEqual([safe.longestUtcOffsetMin, race.basis.utcOffsetMin], [60, 60])
+        // Four days before the visitor's own today, whatever the hour and wherever they are.
+        const longestDay = runDay(safe.longestAt, safe.longestUtcOffsetMin)
+        assert.equal(longestDay, new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() - 4)).toISOString().slice(0, 10))
+        assert.ok(safe.detail.includes(`on ${formatDay(longestDay)}`), `${safe.detail} in ${zone}`)
+        assert.ok(wordsOf(race).some((text) => text === formatDay(race.basis.date, race.basis.utcOffsetMin)), zone)
       }
     }
   })

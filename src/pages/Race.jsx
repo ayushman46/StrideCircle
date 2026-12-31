@@ -11,7 +11,7 @@ import ResultLane from '../components/ResultLane.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import Stale from '../components/Stale.jsx'
 import { RACES, raceName } from '../lib/constants.js'
-import { formatClock, formatDay, formatDuration } from '../lib/format.js'
+import { formatClock, formatDuration, formatRunDate } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useRace } from '../lib/queries.js'
 import '../styles/pages/race.css'
@@ -42,7 +42,7 @@ const History = ({ history }) => {
                 <Link className="run-row plain" to={`/runs/${item.raceRunId}`}>
                   <span className="when">
                     <b>
-                      {raceName(item.distanceM)}, {formatDay(item.date)}
+                      {raceName(item.distanceM)}, {formatRunDate({ startAt: item.date, utcOffsetMin: item.utcOffsetMin })}
                     </b>
                   </span>
                   <span className="dist">

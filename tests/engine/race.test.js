@@ -16,8 +16,8 @@ describe('honestRecords', () => {
     assert.deepEqual(records.map((r) => r.label), ['1 km', '5 km'])
     assert.equal(records[0].nonstop.runId, 'b')
     assert.equal(records[0].differs, false)
-    assert.deepEqual(records[1].nonstop, { sec: 1700, runId: 'a', startAt: runs[0].startAt })
-    assert.deepEqual(records[1].watch, { sec: 1500, pausedSec: 400, runId: 'b', startAt: runs[1].startAt })
+    assert.deepEqual(records[1].nonstop, { sec: 1700, runId: 'a', startAt: runs[0].startAt, utcOffsetMin: 0 })
+    assert.deepEqual(records[1].watch, { sec: 1500, pausedSec: 400, runId: 'b', startAt: runs[1].startAt, utcOffsetMin: 0 })
     assert.equal(records[1].differs, true)
   })
   test('a watch record with no unbroken run behind it still differs', () => {
@@ -49,6 +49,7 @@ describe('raceRange', () => {
       distanceM: 5000,
       sec: 1500,
       date: recent5k.startAt,
+      utcOffsetMin: 0,
       runId: 'five',
     })
   })

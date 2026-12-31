@@ -54,9 +54,22 @@ export function floor1(value) {
   return Math.floor(value * 10 + 1e-6) / 10
 }
 
+const FURTHEST_WEST_MIN = -720
+const FURTHEST_EAST_MIN = 840
+
+/**
+ * How far a clock was ahead of UTC, in whole minutes. Anything else than a number from -12:00 to +14:00 counts as
+ * missing, and missing is 0: the same UTC the server stores for a run when neither the brand, the watch file nor the
+ * runner's own time zone says where it was. Every day and time of a run goes through here.
+ */
+export function offsetOf(value) {
+  const minutes = Math.round(num(value) ?? 0)
+  return minutes >= FURTHEST_WEST_MIN && minutes <= FURTHEST_EAST_MIN ? minutes + 0 : 0
+}
+
 /** The runner's calendar day, 'YYYY-MM-DD'. */
 export function localDay(ms, offsetMin = 0) {
-  return new Date(ms + (num(offsetMin) ?? 0) * 60000).toISOString().slice(0, 10)
+  return new Date(ms + offsetOf(offsetMin) * 60000).toISOString().slice(0, 10)
 }
 
 export function runId(run) {
@@ -162,7 +175,7 @@ export function longestBetween(usable, fromMs, untilMs, inclusive = true) {
 
 /** Time zone offset of the most recent run, so days match the runner's own calendar. */
 export function latestOffset(usable) {
-  return num(usable[usable.length - 1]?.run.utcOffsetMin) ?? 0
+  return offsetOf(usable[usable.length - 1]?.run.utcOffsetMin)
 }
 
 /** Seconds on the watch, pauses left out. */

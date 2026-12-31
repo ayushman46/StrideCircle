@@ -70,7 +70,7 @@ describe('painPattern', () => {
     ]
     const answer = pattern([check(9, 1), check(2, 1)], runs)
     assert.deepEqual(answer.runsBefore, [
-      { runId: 'jump', startAt: runs[1].startAt, distanceM: 8000, longestBeforeM: 5000, jumpPct: 60 },
+      { runId: 'jump', startAt: runs[1].startAt, utcOffsetMin: 0, distanceM: 8000, longestBeforeM: 5000, jumpPct: 60 },
     ])
     assert.match(answer.detail, /does not prove/)
   })

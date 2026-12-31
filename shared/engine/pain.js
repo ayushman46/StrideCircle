@@ -1,5 +1,5 @@
 import { jumpBefore } from './jumps.js'
-import { credibleRuns, DAY_MS, latestOffset, list, localDay, num, runId, toMs } from './util.js'
+import { credibleRuns, DAY_MS, latestOffset, list, localDay, num, offsetOf, runId, toMs } from './util.js'
 
 const AREA_NAMES = {
   foot: 'foot',
@@ -137,5 +137,11 @@ function findRunsBefore(sameArea, usable) {
   const startMs = sameArea[first].ms
   return usable
     .filter((r) => r.startMs <= startMs && r.startMs >= startMs - 7 * DAY_MS)
-    .map((r) => ({ runId: runId(r.run), startAt: r.run.startAt, distanceM: r.distanceM, ...jumpBefore(usable, r) }))
+    .map((r) => ({
+      runId: runId(r.run),
+      startAt: r.run.startAt,
+      utcOffsetMin: offsetOf(r.run.utcOffsetMin),
+      distanceM: r.distanceM,
+      ...jumpBefore(usable, r),
+    }))
 }

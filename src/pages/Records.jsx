@@ -7,7 +7,7 @@ import Loading from '../components/Loading.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import Stale from '../components/Stale.jsx'
 import StopLane from '../components/StopLane.jsx'
-import { formatClock, formatDay, formatDuration } from '../lib/format.js'
+import { formatClock, formatDuration, formatRunDate } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { useRecords } from '../lib/queries.js'
 import '../styles/pages/records.css'
@@ -108,7 +108,7 @@ const Best = ({ title, best, empty, quiet = false }) => (
         <>
           <span className="record-time">{formatClock(best.sec)}</span>
           <Link className="text-link small" to={`/runs/${best.runId}`}>
-            {formatDay(best.startAt, { day: 'numeric', month: 'short', year: 'numeric' })}
+            {formatRunDate(best, { day: 'numeric', month: 'short', year: 'numeric' })}
             <Arrow />
           </Link>
         </>

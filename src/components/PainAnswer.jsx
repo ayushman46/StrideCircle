@@ -1,4 +1,4 @@
-import { formatDay, formatKm } from '../lib/format.js'
+import { formatKm, formatRunDayShort } from '../lib/format.js'
 import Drawer from './Drawer.jsx'
 import { GlyphHeart } from './icons.jsx'
 
@@ -9,7 +9,7 @@ const PainRuns = ({ runs }) => {
       <ul className="plain-list">
         {runs.map((run, index) => (
           <li key={run.runId ?? index}>
-            {formatDay(run.startAt, { weekday: 'short', day: 'numeric', month: 'short' })}, {formatKm(run.distanceM)}
+            {formatRunDayShort(run)}, {formatKm(run.distanceM)}
             {run.jumpPct > 0 && `, ${run.jumpPct}% longer than your longest in the 30 days before it`}
           </li>
         ))}

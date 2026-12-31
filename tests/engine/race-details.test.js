@@ -248,7 +248,7 @@ describe('best times and scores', () => {
     assert.deepEqual([hits, total], [1, 2])
     assert.deepEqual(items.map((item) => item.raceRunId), ['new', 'old'])
     assert.deepEqual(items[0], {
-      raceRunId: 'new', distanceM: 5000, date: ago(5), lowSec: 1490, highSec: 1510, actualSec: 1530, inside: false, missSec: 20, missPct: 1.3, reconstructed: false,
+      raceRunId: 'new', distanceM: 5000, date: ago(5), utcOffsetMin: 0, lowSec: 1490, highSec: 1510, actualSec: 1530, inside: false, missSec: 20, missPct: 1.3, reconstructed: false,
     })
   })
   test('a race is not scored without a time, and the watch stands in for a missing official one', () => {

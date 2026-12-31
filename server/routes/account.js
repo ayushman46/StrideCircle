@@ -1,3 +1,4 @@
+import { runDay } from '../../shared/engine/format.js'
 import { clientIp, tooMany } from '../lib/guards.js'
 import { badRequest, HttpError, json, jsonParts, notFound } from '../lib/http.js'
 import { CONSENT_VERSION, currentConsents, isNewAnswer, needsConsent } from '../lib/consents.js'
@@ -141,6 +142,9 @@ const withoutSecrets = (value) => {
   )
 }
 
+// `startAt` is in UTC. Somebody reading the file gets the day the runner had beside it, as every page shows it.
+const withLocalDay = (run) => ({ ...run, localDay: runDay(run.startAt, run.utcOffsetMin) })
+
 // Runs are most of a download: ten years of them came to over 10 MB. They are read and sent this many at a time.
 const EXPORT_RUNS = 400
 
@@ -203,7 +207,7 @@ async function* exportParts({ ctx, user }, nowIso) {
   let isFirst = true
   for (let page = firstPage; !page.done; page = await pages.next()) {
     if (!page.value.length) continue
-    yield `${isFirst ? '' : ','}${page.value.map((run) => JSON.stringify(run)).join(',')}`
+    yield `${isFirst ? '' : ','}${page.value.map((run) => JSON.stringify(withLocalDay(run))).join(',')}`
     isFirst = false
   }
   yield ']}'

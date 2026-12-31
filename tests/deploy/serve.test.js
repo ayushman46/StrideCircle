@@ -240,7 +240,7 @@ describe('API', () => {
     assert.ok(runs.length > 5)
     const packed = await site.request('/api/runs', { headers: { cookie, 'accept-encoding': 'br' } })
     assert.equal(packed.headers['content-encoding'], 'br')
-    assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(packed.raw)), { runs })
+    assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(packed.raw)), JSON.parse(plain.text))
   })
 
   it('keeps the cache rule of the public totals', async () => {

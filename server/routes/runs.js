@@ -5,13 +5,13 @@ import { currentConsents } from '../lib/consents.js'
 import { loadLatestRuns, loadRun } from '../lib/runner.js'
 import { savePredictions } from '../lib/sync.js'
 import { DAY_MS } from '../lib/time.js'
-import { isUuid, parseLimit, parseRaceFields } from '../lib/validate.js'
+import { isUuid, parseCursor, parseLimit, parseRaceFields } from '../lib/validate.js'
 import { wordAnswer } from '../lib/wording.js'
 
 const COMPARED_DAYS = 121 // the engine looks back 120 days
 const SAME_RUN_MS = 180_000 // a second copy of this run can start a little later
 
-const listRuns = async ({ ctx, user, query }) => json({ runs: await loadLatestRuns(ctx.store, user, parseLimit(query)) })
+const listRuns = async ({ ctx, user, query }) => json(await loadLatestRuns(ctx.store, user, parseLimit(query), parseCursor(query)))
 
 /**
  * The runner's run with this id, and the four months before it that it is compared with. The id of a merged

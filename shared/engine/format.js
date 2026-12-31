@@ -1,4 +1,4 @@
-import { num, toMs } from './util.js'
+import { num, offsetOf, toMs } from './util.js'
 
 const UNKNOWN = 'unknown'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -60,10 +60,23 @@ export function formatDuration(sec) {
   return total ? `${m} min ${total} s` : `${m} min`
 }
 
+/**
+ * What the runner's own clock showed when a run began: ('2026-03-11T19:00:00Z', 330) -> '2026-03-12T00:30'.
+ * The one place where a start and its offset are put together, for the engine's sentences, the pages and the
+ * download alike. Null without a start. A plain day, which has no clock, comes back as that day.
+ */
+export function runClock(startAt, utcOffsetMin) {
+  const date = new Date((toMs(startAt) ?? NaN) + offsetOf(utcOffsetMin) * 60000)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 16)
+}
+
+/** The day of a run on the runner's own clock: ('2026-03-11T19:00:00Z', 330) -> '2026-03-12'. */
+export function runDay(startAt, utcOffsetMin) {
+  return runClock(startAt, utcOffsetMin)?.slice(0, 10) ?? null
+}
+
 /** '2026-03-12T06:30:00Z' -> '12 Mar', in the runner's own time zone. */
 export function formatDay(iso, offsetMin = 0) {
-  const ms = toMs(iso)
-  if (ms === null) return UNKNOWN
-  const date = new Date(ms + (num(offsetMin) ?? 0) * 60000)
-  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
+  const day = runDay(iso, offsetMin)
+  return day === null ? UNKNOWN : `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`
 }

@@ -1,8 +1,8 @@
 import { formatClock, formatDay, formatKm } from './format.js'
 import { recentBreak, WINDOW_MS } from './jumps.js'
 import {
-  credibleRuns, DAY_MS, DISTANCES, distanceLabel, isPossibleTime, list, median, num, paceOf, positive, round1, runId, toMs,
-  usableRuns,
+  credibleRuns, DAY_MS, DISTANCES, distanceLabel, isPossibleTime, list, median, num, offsetOf, paceOf, positive, round1, runId,
+  toMs, usableRuns,
 } from './util.js'
 
 const WINDOW_DAYS = 90
@@ -156,7 +156,7 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
     low: `We are not very sure, because ${told.join(' and ')}.`,
   }[confidence]
 
-  const basisDay = best.runId === null ? formatDay(best.date) : formatDay(best.date, best.offset)
+  const basisDay = formatDay(best.date, best.utcOffsetMin)
   const basisName = distanceLabel(best.distanceM)
   const basisWords = inSentence(basisName)
   const source = {
@@ -201,7 +201,10 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
     lowSec,
     midSec,
     highSec,
-    basis: { kind: best.kind, distanceM: best.distanceM, sec: best.sec, date: best.date, runId: best.runId },
+    // `date` is the start of a run with its offset, or the plain day of a race the runner typed in, which has none.
+    basis: {
+      kind: best.kind, distanceM: best.distanceM, sec: best.sec, date: best.date, utcOffsetMin: best.utcOffsetMin, runId: best.runId,
+    },
   }
 }
 
@@ -245,7 +248,7 @@ function findEfforts({ usable, profile, nowMs }) {
 
   for (const { run, startMs, distanceM } of usable) {
     if (startMs < sinceMs) continue
-    const base = { date: run.startAt, ms: startMs, runId: runId(run), offset: num(run.utcOffsetMin) ?? 0, run }
+    const base = { date: run.startAt, utcOffsetMin: offsetOf(run.utcOffsetMin), ms: startMs, runId: runId(run), run }
     const raceM = run.isRace ? (positive(run.raceDistanceM) ?? distanceM) : null
     const officialSec = run.isRace ? officialTime(run, raceM) : null
     if (officialSec !== null) add({ ...base, kind: 'race', distanceM: raceM, sec: officialSec })
@@ -267,7 +270,7 @@ function findEfforts({ usable, profile, nowMs }) {
   const declaredMs = toMs(declared?.date)
   if (declaredM !== null && declaredSec !== null && declaredMs !== null) {
     if (declaredMs >= sinceMs && declaredMs <= nowMs + DAY_MS) {
-      add({ kind: 'declared', distanceM: declaredM, sec: declaredSec, date: declared.date, ms: declaredMs, runId: null })
+      add({ kind: 'declared', distanceM: declaredM, sec: declaredSec, date: declared.date, utcOffsetMin: null, ms: declaredMs, runId: null })
     }
   }
   return efforts
@@ -336,6 +339,7 @@ export function scorePredictions({ predictions, races } = {}) {
       raceRunId: runId(run),
       distanceM: raceM,
       date: run.startAt,
+      utcOffsetMin: offsetOf(run.utcOffsetMin),
       lowSec: before.low,
       highSec: before.high,
       actualSec,

@@ -5,7 +5,7 @@ export const keys = {
   accuracy: ['accuracy'],
   runner: ['runner'],
   today: (plannedKm) => ['runner', 'today', plannedKm ?? null],
-  runs: (limit) => ['runner', 'runs', limit],
+  runs: ['runner', 'runs'],
   run: (id) => ['runner', 'run', id],
   records: ['runner', 'records'],
   race: (distanceM) => ['runner', 'race', distanceM],

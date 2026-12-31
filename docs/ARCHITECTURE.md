@@ -56,6 +56,27 @@ Profile = { declaredLongestKm, declaredLongestAt, declaredRace: { distanceM, tim
 
 Raw GPS and per-second samples are discarded after import. We keep the calculated efforts and splits only.
 
+### The day of a run
+
+A run belongs to the day on its runner's own clock when it began, never to the day where the person reading is. `startAt` is UTC and
+`utcOffsetMin` is how far the watch was ahead of UTC at that moment (whole minutes, -720 to 840), so a journey or a change of the clocks
+afterwards moves nothing. Three rules keep every page, every sentence and the download on the same day:
+
+- **One function.** `runClock(startAt, utcOffsetMin)` in `shared/engine/format.js` gives '2026-03-12T00:30', and `runDay` its first ten
+  characters. The engine's `formatDay`, the server's `localDay` and the website's `formatRunDay`, `formatRunDayShort`, `formatRunDate`,
+  `formatRunMonth` and `formatRunTime` (`src/lib/format.js`) all go through it. The website's plain `formatDay` is for a day the runner typed
+  in (a race, a longest run: shown as it is, for everybody) and for a moment that is not a run (today, a check-in, a notice: the reader's own
+  day). `tests/web/run-days.test.js` fails when a page gives it the start of a run.
+- **The offset travels with the start.** Wherever the API sends the start of a run it sends that run's `utcOffsetMin` beside it: a run, a
+  record (`nonstop`, `watch`), a run before a pain (`runsBefore`), a race in the history (`date`), the run a range rests on (`basis.date`)
+  and the longest run behind today's distance (`longestAt` with `longestUtcOffsetMin`). Where that field holds a day the runner typed in,
+  the offset is null. The download adds `localDay` to every run.
+  A range saved before `basis` had the offset differs from today's by that field, so each runner's ranges are saved once more: a row for
+  each distance, once.
+- **A missing offset is UTC.** `offsetOf` in `shared/engine/util.js` reads anything that is not a whole number from -720 to 840 as 0. That
+  is what the server stores when nothing better is known: an import takes the offset from the brand, else from the watch file, else guesses
+  it from the longitude and the runner's own offset (`guessOffsetMin`), and `cleanRun` stores 0 for whatever is still missing or impossible.
+
 ## Engine (`shared/engine/index.js` re-exports everything)
 
 Every answer returns `{ status, headline, detail, confidence, numbers, caveat }` plus its own fields.
@@ -69,7 +90,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - `nonstopSec`: fastest window for the distance containing no pause of 10 s or longer. `watchSec`: fastest window on the timer clock
     (pauses hidden), with `watchPausedSec` = pause time inside that window. Interpolate at window edges. Linear-time two-pointer.
   - Smooth altitude before summing gain (ignore changes under 2 m).
-- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, basis, planned, rest }`
+- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
   - Longest single run in the last 30 days, plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
@@ -78,13 +99,13 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Pain >= 2 in the last 7 days, or a `see_physio` pattern, sets `rest: true`: the headline says rest and the UI hides the distance.
   - A past injury adds a line of caution. It never changes the number.
   - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
-- `honestRecords({ runs })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt }|null, watch: { sec, pausedSec, runId, startAt }|null, differs }] }`
-- `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, runId } }`
+- `honestRecords({ runs })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }] }`
+- `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, utcOffsetMin, runId } }`
   - Riegel `t2 = t1 * (d2/d1)^1.06` from `nonstopSec` efforts (official race times when set) and `declaredRace`, last 90 days, effort >= 1500 m
     and target no more than 4.5x the effort. Best (lowest) prediction is `midSec`.
   - Range: fast side 2%, slow side 3%, both widened by 1.5% per doubling between effort and target, 1% per 30 days of age, and slow side
     +2% when the basis is not a race. `status`: 'ok'|'needs_input'. Longest run under half the target distance (10 km and up) lowers confidence and adds a caveat.
-- `scorePredictions({ predictions, races })` -> `{ items: [{ raceRunId, distanceM, date, lowSec, highSec, actualSec, inside, missSec, missPct, reconstructed }], hits, total }`
+- `scorePredictions({ predictions, races })` -> `{ items: [{ raceRunId, distanceM, date, utcOffsetMin, lowSec, highSec, actualSec, inside, missSec, missPct, reconstructed }], hits, total }`
   - Uses the latest prediction made BEFORE the race started. Never one made after.
 - `explainRun({ run, runs, checkIns })` -> adds `{ verdict: 'slower'|'faster'|'usual'|'not_enough', deltaSecPerKm, deltaPct, comparedWith, reasons }`
   - Similar runs: same sport, distance within 25%, previous 120 days, excluding this run; need 3. Compare timer pace with the median.
@@ -96,6 +117,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     `easier_effort`: average HR 6+ bpm below the median, or effort <= 3. An easy run is not a bad run: say so. Never call a hard effort "recovery".
   - No matching reason: say plainly that the data does not explain it.
 - `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio', area, side, count, headline, detail, runsBefore }`
+  - `runsBefore: [{ runId, startAt, utcOffsetMin, distanceM, longestBeforeM, jumpPct }]`
   - `see_physio`: same area with pain >= 1 on 3+ separate days in 21 days, or pain 3 on any day in 14, or 2+ days rising to >= 2.
   - `runsBefore`: runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
 - `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
@@ -103,7 +125,8 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 - `mergeRuns(runs)` -> runs with duplicates from two brands removed (same start within 3 min and distance within 5%); keeps the richest `detail`.
 - `factsForAi(kind, answer)` -> small plain object of finished numbers only: no ids, names, coordinates, notes or dates finer than a day.
 - `checkAiText(text, facts)` -> `{ ok, reason }`. Rejects text with any number not present in `facts` (allow rounding shown in facts and words such as "one"), over 600 characters, or medical/diagnostic or guarantee wording.
-- `format.js`: `formatClock(sec)` -> '23:48' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '6 min 52 s'.
+- `format.js`: `formatClock(sec)` -> '23:48' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '6 min 52 s',
+  `runClock(startAt, utcOffsetMin)` -> '2026-03-12T00:30', `runDay` -> '2026-03-12', `formatDay(iso, utcOffsetMin)` -> '12 Mar'. See "The day of a run".
 
 ## Store (`server/store/index.js` -> `getStore()`)
 
@@ -177,11 +200,27 @@ No page reads a runner's whole history except the records and the download. `ser
 | the same, with pain that goes on | Also check-ins further back while a spell of pain reaches the oldest one read, and the runs of the 38 days before it began | `painPattern` names the runs from the week before the pain first appeared, however long ago |
 | One run | That run, the 123 days before it, the check-ins made on it (`loadRun`) | `explainRun` compares it with the 120 days before |
 | Last run on Today, when it is more than 27 days old | As for one run | The 150 days would not hold all it is compared with |
-| Runs | The newest runs up to the limit, and the copies of the last one (`loadLatestRuns`) | |
+| Runs | One page: the newest runs up to the limit, or as many behind the mark the page before ended at, and the copies of the last one (`loadLatestRuns`) | See "Pages of the Runs list" |
 | Records | Every run in outline: no name, weather, heart rate or position, and of the kilometre times only those under 2:05 (`loadOutline`) | A record can be from any year. The kilometre times only decide whether a recording was a bike ride |
 | Race history | The marked races with their copies (`sc_race_runs`), and the last range before each (`sc_ranges_before`) | |
 | Check in, the list | Every check-in, 2,000 at most | It is the one place to delete them from |
 | Download | Everything, 400 runs at a time, sent in pieces | Any size works: one answer may not be over 4.5 MB on Vercel |
+
+### Pages of the Runs list
+
+`GET /api/runs` answers `{ runs, next }`. `next` is a cursor, `<start in milliseconds>_<run id>`: the mark of the last run sent. Sent back
+as `?cursor=`, it gives the runs that stand behind that mark now, in the order of the list: latest start first, lower id first where two
+runs began in the same millisecond. So a run that arrives between two pages moves nothing, two runs with one start are neither repeated
+nor lost, and a mark still works after its run was deleted. `next` is null at the end of the list. Rarely it is a cursor although nothing
+follows (a page that used up exactly what was read): the next page is then empty, with `next` null.
+
+The stores have no rule of their own for this, so memory, sample and Supabase cannot differ: `loadLatestRuns` asks them what it always
+asked, newest first from a time on (`beforeIso`, `limit`), on the index `(user_id, start_at desc)`. A copy of a run on the page before can
+have started up to six minutes either side of the mark, so a later page reads from six minutes above it, merges, and leaves out what
+stands at or before the mark. The first page costs what it did before: two reads, one for a short history.
+`shared/runs-page.js` holds the order and the cursor for the server and the dev mock alike. The website reads 50 at a time
+(`useRuns`, an infinite query) and counts "N or more" runs in the past 30 days only while older pages are unread and every run read so
+far is inside the 30 days (`pastMonth` in `src/lib/runs.js`).
 
 `tests/server/window.test.js` asks every page for 15 invented runners on 4 days each and compares the answers with what the whole history
 gives. One thing differs on purpose: which recordings count as a walk, a ride or a watch left on is judged by the runner's usual pace
@@ -304,7 +343,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `PUT /api/consents` | body `{ ai: boolean }`, `{ storage: true }` or both -> `{ consents, needsConsent }`. `storage: false` is a 400: stopping means unlinking or deleting. |
 | `POST /api/sync` | `{ results: [{ provider, status, added, message, moreToCome }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent`. `moreToCome` is true on an `ok` that was cut short, by time or by the brand's files of the day |
 | `GET /api/today?plannedKm=` | `{ safe, weekly, pain, lastRun: { run, explanation, checkedIn } or null, sync: { lastSyncAt } }` |
-| `GET /api/runs?limit=` | `{ runs }` |
+| `GET /api/runs?limit=&cursor=` | `{ runs, next }`, newest first. `limit` is 1 to 500, 50 when left out. `next` is the cursor of the following page, null at the end. 400 for a cursor we did not hand out |
 | `GET /api/runs/:id` | `{ run, explanation, checkIn }` |
 | `PUT /api/runs/:id` | body `{ isRace, raceDistanceM, officialTimeSec }` -> `{ run }` |
 | `POST /api/runs/:id/wording` | `{ text, source: 'ai'\|'code', reason }`. `reason` is null, `demo`, `no_consent`, `brand_rules`, `not_set_up`, `busy`, `failed` or `check_failed` |
@@ -312,7 +351,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `GET /api/race?distanceM=` | `{ race, history: scorePredictions result }` |
 | `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }` |
 | `GET /api/plan` | `{ plan }` |
-| `GET /api/export` | JSON download of everything held on the runner, without tokens. Sent in pieces, `runs` last. If it breaks off half way the connection is cut, so the browser reports a failed download |
+| `GET /api/export` | JSON download of everything held on the runner, without tokens. Sent in pieces, `runs` last, each with `localDay`, its day on the runner's clock. If it breaks off half way the connection is cut, so the browser reports a failed download |
 | `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |
 | `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is sent on to the plain address (302, not cached, not counted, nothing added up), so a decorated link still ends at the figure and nobody can fill the shared cache or get past it |
 | `POST /api/webhooks/garmin/:secret` | 200 |

@@ -2,7 +2,7 @@ import { formatDay, formatKm, formatKmExact, tensOfMetres } from './format.js'
 import { recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
 import { patternFrom, recentPain } from './pain.js'
 import {
-  credibleRuns, DAY_MS, latestOffset, localDay, longestBetween, median, num, paceOf, positive, runId, toMs,
+  credibleRuns, DAY_MS, latestOffset, localDay, longestBetween, median, offsetOf, paceOf, positive, runId, toMs,
   wholePct,
 } from './util.js'
 
@@ -70,6 +70,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
       longestKm: null,
       longestRunId: null,
       longestAt: null,
+      longestUtcOffsetMin: null,
       basis: 'none',
       planned: null,
       rest: restText !== null,
@@ -79,13 +80,15 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   const useDeclared = declared !== null && (!longestRun || declared.distanceM > longestRun.distanceM)
   const longestM = useDeclared ? declared.distanceM : longestRun.distanceM
   const longestAt = useDeclared ? declared.at : longestRun.run.startAt
+  // A longest run the runner typed in is a plain day, with no clock to be on.
+  const longestUtcOffsetMin = useDeclared ? null : offsetOf(longestRun.run.utcOffsetMin)
   // Everything a runner can check is worked out from the longest run as shown: the limit, and how a plan compares.
   const shownTens = tensOfMetres(longestM)
   const shownM = shownTens * 10
   const limitKm = limitFrom(shownTens)
   const limitText = formatKm(limitKm * 1000)
   const longestText = formatKmExact(shownM)
-  const dayText = formatDay(longestAt, useDeclared ? 0 : num(longestRun.run.utcOffsetMin) ?? 0)
+  const dayText = formatDay(longestAt, longestUtcOffsetMin)
   const recent = usable.filter((r) => r.startMs >= nowMs - WINDOW_MS)
   const recentCount = recent.length
   const confidence = useDeclared ? 'low' : recentCount >= 4 ? 'high' : 'medium'
@@ -131,6 +134,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     longestKm: shownTens / 100,
     longestRunId: useDeclared ? null : runId(longestRun.run),
     longestAt,
+    longestUtcOffsetMin,
     basis: useDeclared ? 'declared' : 'runs',
     planned,
     rest: restText !== null,

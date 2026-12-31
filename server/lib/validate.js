@@ -1,3 +1,4 @@
+import { readCursor } from '../../shared/runs-page.js'
 import { badRequest } from './http.js'
 import { DAY_MS } from './time.js'
 
@@ -168,6 +169,16 @@ export const parsePlannedKm = (query) => {
 export const parseLimit = (query) => {
   const value = queryNumber(query, 'limit')
   return value === null ? 50 : wholeIn(value, 1, 500, 'Limit must be between 1 and 500.')
+}
+
+/** Where the page before ended, or null for the first page. Only a mark we could have handed out is taken. */
+export const parseCursor = (query) => {
+  const raw = query.get('cursor') ?? ''
+  if (raw === '') return null
+  const mark = query.getAll('cursor').length === 1 ? readCursor(raw) : null
+  if (!mark || !isUuid(mark.id)) throw badRequest('We could not read where the list of runs should go on.')
+  // In small letters, as every id is stored.
+  return { ...mark, id: mark.id.toLowerCase() }
 }
 
 /** The device's UTC offset from the connect link. It only helps, so anything invalid is ignored. */

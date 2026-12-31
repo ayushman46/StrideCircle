@@ -19,7 +19,7 @@ const meFor = (id) => ({
   onboarded: Boolean(id),
   demoAvailable: true,
 })
-const PRIVATE = [keys.today(null), keys.today(12), keys.runs(50), keys.run('r1'), keys.records, keys.race(5000), keys.checkIns, keys.plan]
+const PRIVATE = [keys.today(null), keys.today(12), keys.runs, keys.run('r1'), keys.records, keys.race(5000), keys.checkIns, keys.plan]
 
 const signIn = (id) => {
   client.setQueryData(keys.me, meFor(id))
@@ -41,7 +41,7 @@ describe('after something is saved', () => {
     for (const key of [keys.today(null), keys.today(12), keys.run('r1'), keys.records, keys.race(5000), keys.checkIns, keys.plan]) {
       assert.equal(client.getQueryData(key), undefined, JSON.stringify(key))
     }
-    assert.ok(client.getQueryState(keys.runs(50)).isInvalidated, 'the list stays, but is asked for again')
+    assert.ok(client.getQueryState(keys.runs).isInvalidated, 'the list stays, but is asked for again')
     assert.ok(client.getQueryData(keys.me))
   })
 

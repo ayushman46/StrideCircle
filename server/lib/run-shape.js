@@ -1,6 +1,7 @@
 // A last check on what a brand module hands over, right before it is stored.
 // Unknown fields are dropped here, so raw GPS or samples can never reach the database by accident.
 
+import { offsetOf } from '../../shared/engine/util.js'
 import { cleanText } from './validate.js'
 
 const SPORTS = ['run', 'trail', 'treadmill']
@@ -25,7 +26,7 @@ export const cleanRun = (run, provider) => {
     provider,
     providerRunId,
     startAt: new Date(start).toISOString(),
-    utcOffsetMin: whole(run.utcOffsetMin) ?? 0,
+    utcOffsetMin: offsetOf(run.utcOffsetMin),
     name: cleanText(String(run.name ?? '').slice(0, 120)) ?? 'Run',
     sport: SPORTS.includes(run.sport) ? run.sport : 'run',
     distanceM,
