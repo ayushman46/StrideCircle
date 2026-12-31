@@ -18,7 +18,7 @@ const NAV = [
   ['/more', 'More', IconMore],
 ]
 
-const UNDER_MORE = ['/settings', '/check-in', '/plan', '/accuracy', '/privacy', '/terms']
+const UNDER_MORE = ['/settings', '/check-in', '/plan', '/plan-check', '/accuracy', '/privacy', '/terms']
 
 /**
  * The header of a visitor. Nothing is shown until the account is known: a button that arrived late would push the
@@ -134,6 +134,9 @@ const Shell = () => {
         <div className="foot-inner">
           <p>A guide for ordinary running, not medical advice. If something hurts, see a professional.</p>
           <ul>
+            <li>
+              <Link to="/plan-check">Plan check</Link>
+            </li>
             <li>
               <Link to="/accuracy">Our accuracy</Link>
             </li>

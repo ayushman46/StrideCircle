@@ -12,7 +12,7 @@ const GUIDE_CAVEAT =
 // The study behind the guide was of ordinary training runs. Past a marathon the longest run plus 10% is still a sum
 // anybody can check, but nothing stands behind it: it is shown as a sum, and never called sensible or a limit.
 export const MARATHON_KM = 42.2
-const BEYOND = 'The study behind this guide was of ordinary training runs. It says nothing about distances past a marathon.'
+export const BEYOND = 'The study behind this guide was of ordinary training runs. It says nothing about distances past a marathon.'
 export const CANNOT_JUDGE = 'This guide cannot judge a run this long.'
 
 /** How many runs an answer rests on, and out of how many when some recordings were left out, so no page counts twice. */
@@ -26,11 +26,11 @@ export function countWords(used, leftOut) {
  * (whole tens of metres, rounded down), so the runner's own sum gives this limit, and it is never more than the run
  * itself would allow. Whole-number maths, so 8 km gives exactly 8.8.
  */
-function limitFrom(shownTens) {
+export function limitFrom(shownTens) {
   return Math.floor((shownTens * 11) / 100) / 10
 }
 
-function planLevel(plannedM, longestM) {
+export function planLevel(plannedM, longestM) {
   const ratio = plannedM / longestM
   if (ratio <= 1.1 + 1e-9) return 'within'
   if (ratio <= 1.3 + 1e-9) return 'over'

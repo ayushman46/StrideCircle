@@ -1,0 +1,249 @@
+/* Plan check. Everything here starts with .plan-check-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+/* On a desk the plan is typed on the left and read on the right. The answer gets the wide column. */
+@media (min-width: 65rem) {
+  .plan-check-page.page.wide {
+    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+  }
+}
+
+.plan-check-page .card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.plan-check-page textarea.input {
+  min-height: 11rem;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  resize: vertical;
+}
+
+.plan-check-page .entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.plan-check-page .example-note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.plan-check-page .field-box input:disabled {
+  opacity: 0.55;
+}
+
+/* ------------------------------------------------------------------ the drawing: one bar for each week */
+
+.plan-check-page .plan-bars {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.plan-check-page .plan-bars-defs {
+  position: absolute;
+}
+
+.plan-check-page .week-bars {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-check-page .week-bar {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-height: 1.375rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-check-page .week-dist {
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+  text-align: right;
+}
+
+.plan-check-page .week-bar.past .week-dist,
+.plan-check-page .week-bar.past .week-name {
+  color: var(--caution);
+  font-weight: var(--weight-strong);
+}
+
+.plan-check-page .week-track {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--sunken);
+}
+
+.plan-check-page .week-track svg {
+  display: block;
+  width: 100%;
+}
+
+.plan-check-page .bar-fill {
+  fill: var(--accent);
+}
+
+.plan-check-page .bar-fill.unjudged {
+  fill: var(--control);
+}
+
+.plan-check-page .bar-guide {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.plan-check-page .key {
+  justify-content: flex-start;
+  gap: var(--space-1) var(--space-5);
+}
+
+.plan-check-page .swatch.bar {
+  border-radius: 3px;
+}
+
+.plan-check-page .swatch.guide {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.plan-check-page .swatch.over {
+  border-radius: 3px;
+  background: var(--caution-solid);
+}
+
+@media (max-width: 26rem) {
+  .plan-check-page .week-word {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ what was found */
+
+.plan-check-page .found {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.plan-check-page .found.clay {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--caution-soft);
+}
+
+.plan-check-page .found .title {
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+}
+
+.plan-check-page .chip.clay {
+  background: var(--caution-soft);
+  color: var(--caution);
+}
+
+/* ------------------------------------------------------------------ how each line was read */
+
+.plan-check-page .read-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-check-page .read-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  align-items: start;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.plan-check-page .read-row:first-child {
+  border-top: 0;
+}
+
+.plan-check-page .read-as {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.plan-check-page .read-row.unread .read-as b {
+  color: var(--caution);
+}
+
+.plan-check-page .read-row.off .read-as b {
+  color: var(--muted);
+  font-weight: var(--weight-body);
+  text-decoration: line-through;
+}
+
+.plan-check-page .read-from {
+  overflow-wrap: anywhere;
+}
+
+.plan-check-page .read-edit {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+  margin: var(--space-2) 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+
+.plan-check-page .read-edit .input,
+.plan-check-page .read-edit .field-box {
+  background: var(--surface);
+}
+
+/* ------------------------------------------------------------------ on paper: the answer, not the boxes */
+
+@media print {
+  .plan-check-page .plan-entry,
+  .plan-check-page .read-edit,
+  .plan-check-page .entry-actions {
+    display: none;
+  }
+
+  .plan-check-page .card,
+  .plan-check-page .week-bar,
+  .plan-check-page .read-row {
+    break-inside: avoid;
+  }
+
+  .plan-check-page .bar-fill,
+  .plan-check-page .week-track,
+  .plan-check-page .found.clay {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
+/* The two ticks of a row stand under its three boxes, each on a line of its own. */
+.plan-check-page .read-edit .check {
+  grid-column: 1 / -1;
+}

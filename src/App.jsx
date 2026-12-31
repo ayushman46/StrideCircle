@@ -16,6 +16,7 @@ const Plan = lazy(() => import('./pages/Plan.jsx'))
 const More = lazy(() => import('./pages/More.jsx'))
 const Settings = lazy(() => import('./pages/Settings.jsx'))
 const Accuracy = lazy(() => import('./pages/Accuracy.jsx'))
+const PlanCheck = lazy(() => import('./pages/PlanCheck.jsx'))
 const Privacy = lazy(() => import('./pages/Privacy.jsx'))
 const Terms = lazy(() => import('./pages/Terms.jsx'))
 const NotFound = lazy(() => import('./pages/NotFound.jsx'))
@@ -26,6 +27,7 @@ const App = () => (
       <Route index element={<Landing />} />
       <Route path="connect" element={<Connect />} />
       <Route path="accuracy" element={<Accuracy />} />
+      <Route path="plan-check" element={<PlanCheck />} />
       <Route path="privacy" element={<Privacy />} />
       <Route path="terms" element={<Terms />} />
       <Route element={<RequireRunner />}>

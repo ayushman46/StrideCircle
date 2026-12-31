@@ -1,0 +1,134 @@
+// Checks a whole plan before it is run, by the one rule the rest of the site has: no run more than 10% longer than
+// the longest single run of the 30 days before it. The sums are safe.js's own (`limitFrom`, `planLevel`), so a day of
+// a plan gets the answer Today would give for the same history.
+//
+// Distances are plain numbers in the runner's own unit, kilometres or miles: 10 miles plus 10% is 11 miles, and no
+// conversion may move a run across the line. Reading a pasted plan is plan-read.js's work, not this file's.
+import { tensOfMetres } from './format.js'
+import { WINDOW_MS } from './jumps.js'
+import { KM_PER_MILE } from './plan-read.js'
+import { limitFrom, MARATHON_KM, planLevel } from './safe.js'
+import { DAY_MS, wholePct } from './util.js'
+
+const WINDOW_DAYS = WINDOW_MS / DAY_MS
+
+/** A marathon in the unit of the plan. Past it the guide cannot judge. */
+export const marathonIn = (unit) => (unit === 'mi' ? MARATHON_KM / KM_PER_MILE : MARATHON_KM)
+
+/**
+ * The day each run falls on, counted from the first day of the plan's first week. A week that names no days gets its
+ * longest run on the last day and the others spread before it, in the order they were written (`placed: true`).
+ */
+export function placeRuns(runs) {
+  if (!runs.length) return []
+  const first = Math.min(...runs.map((run) => run.week))
+  const weeks = new Map()
+  for (const run of runs) weeks.set(run.week, [...(weeks.get(run.week) ?? []), run])
+  const out = []
+  for (const [week, list] of weeks) {
+    const start = (week - first) * 7
+    if (list.every((run) => run.pos === null || run.pos === undefined)) {
+      const longest = list.reduce((best, run) => (run.dist > best.dist ? run : best), list[0])
+      const others = list.filter((run) => run !== longest)
+      for (const run of list) {
+        const at = run === longest ? 6 : Math.floor((others.indexOf(run) * 6) / others.length)
+        out.push({ ...run, pos: null, day: start + at, placed: true })
+      }
+    } else {
+      let before = -1
+      for (const run of list) {
+        const at = run.pos ?? Math.min(6, before + 1)
+        before = at
+        out.push({ ...run, pos: run.pos ?? null, day: start + at, placed: run.pos === null || run.pos === undefined })
+      }
+    }
+  }
+  // Stable: two runs on one day stay in the order they were written.
+  return out.map((run, i) => ({ run, i })).sort((a, b) => a.run.day - b.run.day || a.i - b.i).map(({ run }) => run)
+}
+
+/**
+ * One run against the longest run of the 30 days before it.
+ * `state`: 'within', 'past', 'beyond' (past a marathon, where the guide cannot judge) or 'none' (nothing to compare with).
+ */
+export function judge(dist, before, marathon) {
+  if (before === null) return { state: 'none', before: null, guide: null, pct: null }
+  const shownTens = tensOfMetres(before * 1000)
+  const guide = limitFrom(shownTens)
+  const pct = wholePct((dist * 1000) / (shownTens * 10))
+  const shown = shownTens / 100
+  if (guide > marathon && dist > marathon) return { state: 'beyond', before: shown, guide, pct }
+  return { state: planLevel(dist * 1000, shownTens * 10) === 'within' ? 'within' : 'past', before: shown, guide, pct }
+}
+
+function longestBefore(done, day) {
+  let best = null
+  for (const run of done) if (run.day >= day - WINDOW_DAYS && run.day < day && (best === null || run.dist > best)) best = run.dist
+  return best
+}
+
+/**
+ * checkPlan({ runs: [{ id, week, pos, dist, race }], longest, unit })
+ *   -> { unit, runs, flags, races, beyond, unguided, weeks, fit }
+ *
+ * `longest` is the longest run of the 30 days before the plan. It counts as done the day before the plan starts, so
+ * it drops out after 30 days like any other run. The runs of the plan count as done as written.
+ *
+ * Every run comes back with `day`, `state`, `before`, `guide`, `pct`, and `kind`: 'run', 'race' (marked as one) or
+ * 'last' (the last run of the plan, which may well be the race). A race or last run past the guide is not called a
+ * mistake: it is in `races`, never in `flags`.
+ *
+ * `fit` is the same plan with each flagged run brought down to the guide, worked out in order, because a smaller run
+ * lowers the guide for the runs after it. Each run carries `fit` (its distance there) and `fitGuide`. No run is made
+ * longer, none is added, and a race keeps its distance. `fit.longest` says what became of the longest run that is
+ * not a race, and `fit.race` how far the race then is past the guide of its day (null when it is not).
+ */
+export function checkPlan({ runs = [], longest = null, unit = 'km' } = {}) {
+  const marathon = marathonIn(unit)
+  const placed = placeRuns(runs.filter((run) => run.dist > 0))
+  const final = placed.at(-1)
+  const start = longest > 0 ? [{ day: -1, dist: longest }] : []
+  const done = [...start]
+  const fitted = [...start]
+  const out = placed.map((run) => {
+    const kind = run.race ? 'race' : run === final ? 'last' : 'run'
+    const verdict = judge(run.dist, longestBefore(done, run.day), marathon)
+    const inFit = judge(run.dist, longestBefore(fitted, run.day), marathon)
+    const fit = inFit.state === 'past' && kind === 'run' ? inFit.guide : run.dist
+    done.push({ day: run.day, dist: run.dist })
+    fitted.push({ day: run.day, dist: fit })
+    return { ...run, kind, ...verdict, fit, fitGuide: inFit.guide, fitState: inFit.state }
+  })
+
+  const weeks = []
+  if (out.length) {
+    const firstWeek = Math.min(...out.map((run) => run.week))
+    const lastWeek = Math.max(...out.map((run) => run.week))
+    for (let week = firstWeek; week <= lastWeek; week++) {
+      const list = out.filter((run) => run.week === week)
+      const past = list.filter((run) => run.state === 'past')
+      // The bar is the run past the guide when the week has one, so a clay bar always shows the run it is clay for.
+      const run = (past.length ? past : list).reduce((best, next) => (!best || next.dist > best.dist ? next : best), null)
+      weeks.push({ week, run })
+    }
+  }
+
+  const training = out.filter((run) => run.kind === 'run')
+  const top = training.reduce((best, run) => (!best || run.dist > best.dist ? run : best), null)
+  const fitTop = training.reduce((best, run) => (!best || run.fit > best.fit ? run : best), null)
+  const race = out.findLast((run) => run.kind !== 'run' && run.fitState === 'past') ?? null
+  return {
+    unit,
+    runs: out,
+    flags: out.filter((run) => run.state === 'past' && run.kind === 'run'),
+    races: out.filter((run) => run.state === 'past' && run.kind !== 'run'),
+    beyond: out.filter((run) => run.state === 'beyond'),
+    unguided: out.filter((run) => run.state === 'none'),
+    weeks,
+    fit: {
+      changes: out.filter((run) => run.fit < run.dist),
+      longest: top && fitTop.fit < top.dist ? { from: top.dist, to: fitTop.fit } : null,
+      race: race ? { run: race, guide: race.fitGuide, over: Math.round((race.dist - race.fitGuide) * 100) / 100 } : null,
+    },
+  }
+}

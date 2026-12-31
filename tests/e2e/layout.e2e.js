@@ -29,7 +29,7 @@ for (const width of [375, 1280]) {
     test.use({ viewport: { width, height: 800 } })
 
     test('signed out, nothing scrolls sideways', async ({ page }) => {
-      for (const path of ['/', '/connect', '/connect?error=already_linked', '/privacy', '/terms', '/accuracy', '/no-such-page']) {
+      for (const path of ['/', '/connect', '/connect?error=already_linked', '/privacy', '/terms', '/accuracy', '/plan-check', '/no-such-page']) {
         await page.goto(path)
         await expect(heading(page)).toBeVisible()
         await openAll(page)

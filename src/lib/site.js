@@ -1,5 +1,5 @@
 // The pages a search engine may list. Everything else is a runner's own, or an address that leads nowhere.
-const PUBLIC = new Set(['/', '/connect', '/accuracy', '/privacy', '/terms'])
+const PUBLIC = new Set(['/', '/connect', '/accuracy', '/plan-check', '/privacy', '/terms'])
 
 /** "https://example.com" from APP_BASE_URL, or null when it is not set or not the address of a site. */
 export function siteOrigin(address) {

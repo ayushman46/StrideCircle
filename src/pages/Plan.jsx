@@ -57,7 +57,8 @@ const Plan = () => {
     <div className="page-intro span">
       <h1>A simple plan for the next 7 days</h1>
       <p className="lead">
-        For weeks with no other plan. If you follow one, check its distances on <Link to="/today">Today</Link>.
+        For weeks with no other plan. If you follow one, check its distances on <Link to="/today">Today</Link>, or{' '}
+        <Link to="/plan-check">check the whole plan</Link>.
       </p>
     </div>
   )

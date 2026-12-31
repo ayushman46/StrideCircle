@@ -266,6 +266,32 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 - `format.js`: `formatClock(sec)` -> '23:48' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '6 min 52 s',
   `runClock(startAt, utcOffsetMin)` -> '2026-03-12T00:30', `runDay` -> '2026-03-12', `formatDay(iso, utcOffsetMin)` -> '12 Mar'. See "The day of a run".
 
+### Plan check (`/plan-check`, public, no account)
+
+A plan written somewhere else is pasted in and checked before it is run. Two pure files, kept apart, and one file of words:
+
+- `shared/engine/plan-read.js`, `readPlan(text, { unit, dateOrder })` -> `{ rows, unit, needsUnit, needsDateOrder, cut, rests }`. It only
+  reads. A row with `dist` is a run (`week`, `pos` 0 to 6 or null, `when` for a dated plan, `unit`, `race`, `notes`); a row with
+  `dist: null` was not checked and `why` says why (a time, repeats with no total, several parts, not a run, no distance). Nothing is
+  guessed: a bare number has `unit: null` and `needsUnit` until the runner answers, and `12/03` is placed by the order of the lines
+  or asked about. The input is cut to 20,000 characters, 400 lines and 400 characters a line; spaces are folded first and no regular
+  expression has a repeat inside a repeat. `tests/engine/plan-read.test.js` holds 40 invented plans with their exact reading, and text
+  built to be slow.
+- `shared/engine/plan-check.js`, `checkPlan({ runs, longest, unit })`. The site's one rule, with safe.js's own sums (`limitFrom`,
+  `planLevel`, `MARATHON_KM`): each run against the longest single run of the 30 days before it, plus 10%. The typed longest run
+  counts as done the day before the plan's first week; runs of the plan count as done as written. Distances stay in the runner's
+  unit, so 10 miles plus 10% is 11 miles. `flags` are runs past the guide; a run marked as a race, or the plan's last run, goes to
+  `races` instead and is never called a mistake; past a marathon a run is `beyond` and not judged; with nothing in the 30 days
+  before it a run is `unguided`. `fit` is the plan with each flagged run brought down to its guide, in order (a smaller run lowers
+  the guide after it); no run is made longer, none is added, a race keeps its distance. A week with no days gets its longest run
+  last. `tests/engine/plan-check.test.js` compares every day of 300 invented plans with `safeDistance` for the same history.
+- `src/lib/plancheck.js` makes every sentence from that one result: headline, lists, the words of each bar and the copied text
+  (`tests/web/plan-check.test.js` reads the drawn page and fails when two of them differ, or when a word such as "safe" appears).
+- `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is stored, sent or put in the address
+  (`tests/e2e/plan-check.e2e.js` watches the network and every store). The only request is for a signed-in runner: the answer Today
+  already asks for, to put their own longest run in the box. A runner who is stopped gets the notice and no distances. Weekly totals
+  are not judged, and the page says why.
+
 ## Store (`server/store/index.js` -> `getStore()`)
 
 `STORE=memory` (dev and test default) or `STORE=supabase` (required in production). The dev server must never pick Supabase just because

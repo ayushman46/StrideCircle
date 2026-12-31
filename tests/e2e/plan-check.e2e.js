@@ -1,0 +1,224 @@
+import { expect, test } from './support/fixtures.js'
+import { heading } from './support/steps.js'
+
+// The plan check, as a visitor with no account uses it. Every plan here is invented.
+test.use({ siteEnv: { STORE: 'sample' } })
+
+const PLAN = [
+  'Week 1: Tue 5 km, Thu 6 km, Sun 12 km',
+  'Week 2: Tue 5 km, Thu 45 min easy, Sun 13 km',
+  'Week 3: Tue 6 km, Thu 7 km, Sun 18 km',
+  'Week 4: Tue 6 km, Thu 7 km, Sun 19 km',
+  'Week 5: Tue 5 km',
+].join('\n')
+
+const answer = (page) => page.locator('.plan-result h2.voice')
+const box = (page) => page.getByLabel('Your plan')
+const longest = (page) => page.getByLabel('Your longest run in the past 30 days')
+
+async function open(page) {
+  await page.goto('/plan-check')
+  await expect(heading(page)).toHaveText('Check a plan before you run it')
+}
+
+test('plan check: paste a plan, see the first run that jumps too far, and put a line right', async ({ page }) => {
+  await open(page)
+  await expect(page).toHaveTitle('Plan check | Stride Circle')
+  // A real paste: the text arrives through the clipboard event, as it does from an app or a spreadsheet.
+  await box(page).focus()
+  await page.evaluate((text) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', text)
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, PLAN)
+  if ((await box(page).inputValue()) === '') await box(page).fill(PLAN)
+  await expect(answer(page)).toHaveText('One more number: your longest run in the past 30 days.')
+  await longest(page).fill('11')
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 3.')
+  const result = page.locator('.plan-result')
+  await expect(result.getByText('Week 3, Sunday: 18.0 km. Your longest in the 30 days before it would be 13.0 km, so this is 38% longer.')).toBeVisible()
+  await expect(result.getByText('Week 3, Sunday: 14.3 km in place of 18.0 km.')).toBeVisible()
+  await expect(result.locator('.week-bar')).toHaveCount(5)
+  await expect(result.locator('.week-bar.past')).toHaveCount(1)
+  await expect(result.getByText('Not checked. A time, not a distance.')).toBeVisible()
+  await expect(result.getByRole('heading', { name: '12 runs read, 1 line not checked' })).toBeVisible()
+
+  // The runner knows better: week 3 was 14 km. The answer follows at once.
+  await result.getByRole('button', { name: 'Change Week 3, Sunday, 18.0 km' }).click()
+  await result.getByLabel('Distance').fill('14')
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 4.')
+  await expect(result.getByText('Changed by you')).toBeVisible()
+  // And the line that had only a time gets its distance.
+  await result.getByRole('button', { name: /^Add a distance/ }).click()
+  await result.locator('.read-row.unread').getByLabel('Distance').fill('8')
+  await expect(result.getByRole('heading', { name: '13 runs read' })).toBeVisible()
+  // Leaving the last long run out leaves nothing past the guide.
+  await result.getByRole('button', { name: 'Change Week 4, Sunday, 19.0 km' }).click()
+  await result.getByLabel('Leave this line out').last().check()
+  await expect(answer(page)).toHaveText('No run in this plan jumps past the guide.')
+})
+
+test('plan check: a plan in miles is answered in miles, and bare numbers ask for the unit once', async ({ page }) => {
+  await open(page)
+  await box(page).fill('Week 1: 3 mi, 5 mi, 8 mi\nWeek 2: 3 mi, 5 mi, 10 miles\nWeek 3: 4 mi')
+  await longest(page).fill('8')
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  const result = page.locator('.plan-result')
+  await expect(result.getByText('Week 2: 10.0 mi. Your longest in the 30 days before it would be 8.0 mi, so this is 25% longer.')).toBeVisible()
+  await expect(result.getByText('Week 2: 8.8 mi in place of 10.0 mi.')).toBeVisible()
+  await expect(result.getByText(/\d km/)).toHaveCount(0)
+
+  await box(page).fill('Week 1: 3, 5, 8\nWeek 2: 3, 5, 10\nWeek 3: 4')
+  await expect(answer(page)).toHaveText('Are the distances in kilometres or miles?')
+  await page.getByLabel('Miles').check()
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  await expect(result.getByText('Week 2: 8.8 mi in place of 10.0 mi.')).toBeVisible()
+  await page.getByLabel('Kilometres').check()
+  await expect(result.getByText('Week 2: 8.8 km in place of 10.0 km.')).toBeVisible()
+})
+
+test('plan check: the example plan is labelled as invented, and the check can be copied', async ({ page, context, browserName }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Try an example plan' }).click()
+  await expect(page.getByText('An invented plan and an invented runner. Paste your own plan over it.')).toBeVisible()
+  await expect(answer(page)).toHaveText('2 runs in this plan jump too far. The first is in week 6.')
+  await expect(page.locator('.week-bar')).toHaveCount(10)
+
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: 'Copy this check' }).click()
+  if (browserName === 'chromium') {
+    await expect(page.getByText('Copied. Paste it into a message to your coach.')).toBeVisible()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied.split('\n').slice(0, 3)).toEqual(['Plan check, from Stride Circle', '', '2 runs in this plan jump too far. The first is in week 6.'])
+    // Every line under "Past the guide" on the page is in the copied text, word for word.
+    for (const line of await page.locator('.found.clay li').allInnerTexts()) expect(copied).toContain(line.replace(/\u00a0/g, ' '))
+    expect(copied).toContain('Week 6, Sunday: 15.4 km in place of 16.0 km.')
+    expect(copied).toContain('It found a link, not a cause')
+  }
+
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await expect(box(page)).toHaveValue('')
+  await expect(longest(page)).toHaveValue('')
+  await expect(page.getByText('An invented plan and an invented runner.')).toHaveCount(0)
+})
+
+test('plan check: with the keyboard only', async ({ page }) => {
+  await open(page)
+  await box(page).focus()
+  await page.keyboard.type('Mon 5 km')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Sun 9 km')
+  // On from the plan: the example button, Clear, then the longest run.
+  for (const name of ['Try an example plan', 'Clear']) {
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name })).toBeFocused()
+  }
+  await page.keyboard.press('Tab')
+  await expect(longest(page)).toBeFocused()
+  await page.keyboard.type('6')
+  await expect(answer(page)).toHaveText('No run before the last one jumps past the guide. The last run does.')
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('I have not run in the past 30 days')).toBeFocused()
+
+  // The button of the second row. Its name changes to Close while the row is open.
+  const change = page.locator('.read-row > .link-button').nth(1)
+  await expect(change).toHaveAccessibleName('Change Week 1, Sunday, 9.0 km')
+  await change.focus()
+  await page.keyboard.press('Enter')
+  await expect(change).toHaveAttribute('aria-expanded', 'true')
+  for (const label of ['Week', 'Day', 'Distance']) {
+    await page.keyboard.press('Tab')
+    await expect(page.locator('.read-edit').getByLabel(label)).toBeFocused()
+  }
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('6.5')
+  await expect(answer(page)).toHaveText('No run in this plan jumps past the guide.')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Space')
+  await expect(page.locator('.read-edit').getByLabel('This is a race')).toBeChecked()
+  // Whatever holds the focus shows it.
+  for (const target of [box(page), longest(page), change, page.getByRole('button', { name: 'Copy this check' }), page.locator('.read-edit select')]) {
+    await target.focus()
+    const shown = await target.evaluate((node) => {
+      const style = getComputedStyle(node)
+      const around = getComputedStyle(node.closest('.field-box') ?? node)
+      return style.outlineStyle !== 'none' || style.boxShadow !== 'none' || around.outlineStyle !== 'none' || around.boxShadow !== 'none'
+    })
+    expect(shown, await target.evaluate((node) => node.outerHTML.slice(0, 80))).toBe(true)
+  }
+})
+
+test.describe('320 px wide', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+
+  test('plan check: nothing scrolls sideways, and everything to press is big enough', async ({ page }) => {
+    await open(page)
+    const fits = async (where) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), where).toBe(0)
+    await fits('empty')
+    await page.getByRole('button', { name: 'Try an example plan' }).click()
+    await expect(answer(page)).toContainText('2 runs')
+    await fits('the example')
+    await box(page).fill(`Week 1: 5 km, 8 km, 12 km\nWeek 2: ${'averyveryverylongwordwithnospaces'.repeat(6)} 5 km\nWeek 3: 3 km, 42.2 km, 100 km`)
+    await longest(page).fill('11')
+    await page.getByRole('button', { name: /^Change/ }).first().click()
+    await fits('a long word, an ultra and an open row')
+    const small = await page.locator('main').locator('button, select, textarea, input:not([type=checkbox]):not([type=radio]), a').evaluateAll((nodes) =>
+      nodes.map((node) => ({ node, box: node.getBoundingClientRect() }))
+        .filter(({ node, box }) => box.width > 0 && (box.height < 43.5 || box.width < 43.5) && !node.closest('p, li > .read-main'))
+        .map(({ node }) => node.outerHTML.slice(0, 90)))
+    expect(small).toEqual([])
+  })
+})
+
+test('plan check: nothing typed is sent, stored or put in the address', async ({ page, context }) => {
+  await open(page)
+  await page.waitForLoadState('networkidle')
+  const secret = 'Zanzibar'
+  const requests = []
+  page.on('request', (request) => requests.push(`${request.method()} ${request.url()} ${request.postData() ?? ''}`))
+  const stored = () => page.evaluate(async () => ({
+    local: JSON.stringify(Object.entries(localStorage)),
+    session: JSON.stringify(Object.entries(sessionStorage)),
+    cookies: document.cookie,
+    databases: indexedDB.databases ? (await indexedDB.databases()).map((db) => db.name) : [],
+    caches: 'caches' in window ? await caches.keys() : [],
+    address: location.href,
+    history: history.length,
+  }))
+  const before = await stored()
+  const cookiesBefore = JSON.stringify(await context.cookies())
+
+  await box(page).fill(`${secret} plan\nWeek 1: 5 km, 8 km, 12 km\nWeek 2: 5 km, 8 km, 17.77 km\nWeek 3: 6 km`)
+  await longest(page).fill('11.11')
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  await page.getByRole('button', { name: /^Change Week 2, 17.77 km/ }).click()
+  await page.locator('.read-edit').getByLabel('Distance').fill('13.33')
+  await page.getByRole('button', { name: 'Copy this check' }).click()
+  await page.getByRole('button', { name: 'Try an example plan' }).click()
+  await page.getByLabel('I have not run in the past 30 days').check()
+  // Long enough for anything that waits before it sends.
+  await page.clock.fastForward(60_000)
+  await page.waitForTimeout(300)
+
+  expect(requests, 'no request at all while the plan was typed and checked').toEqual([])
+  expect(await stored()).toEqual(before)
+  expect(JSON.stringify(await context.cookies())).toBe(cookiesBefore)
+  expect(`${before.local}${before.session}${before.cookies}${before.address}`).not.toMatch(/Zanzibar|17\.77|11\.11/)
+})
+
+test('plan check: the ways in, and a print of the answer', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText('paste it, and see the first run that jumps too far.')).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Check a whole plan' }).click()
+  await page.waitForURL(/\/plan-check$/)
+  await expect(heading(page)).toHaveText('Check a plan before you run it')
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Plan check' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Try an example plan' }).click()
+  await page.emulateMedia({ media: 'print' })
+  await expect(answer(page)).toBeVisible()
+  await expect(page.locator('.week-bar').first()).toBeVisible()
+  await expect(page.getByText('Week 6, Sunday: 15.4 km in place of 16.0 km.')).toBeVisible()
+  await expect(box(page)).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Copy this check' })).toBeHidden()
+})
