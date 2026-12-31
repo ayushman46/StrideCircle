@@ -26,7 +26,8 @@ export const emptyProfile = () => ({
 })
 
 /** The sign-up questions count as done once they were saved, even if every answer was skipped. */
-export const isOnboarded = (profile) => Object.keys(profile ?? {}).some((field) => field !== 'utcOffsetMin')
+// The time zone and the support code are put there by us, not answered by the runner.
+export const isOnboarded = (profile) => Object.keys(profile ?? {}).some((field) => field !== 'utcOffsetMin' && field !== 'supportCode')
 
 export const isUtcOffset = (value) => Number.isInteger(value) && value >= -720 && value <= 840
 

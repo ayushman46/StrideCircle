@@ -55,7 +55,7 @@ Change `STORE` to `supabase` for Production only, and add:
 | --- | --- |
 | `SUPABASE_URL` | the project address |
 | `SUPABASE_SERVICE_ROLE_KEY` | the secret key |
-| `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`. If it is lost, every runner has to link again |
+| `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`. If it is lost, every runner has to link again. Keep a copy somewhere other than the host |
 | `CRON_SECRET` | `openssl rand -hex 32`. The nightly sync needs it |
 | `DEMO_MODE` | `true` to keep offering the sample runner |
 
@@ -95,6 +95,8 @@ Read each brand's terms before linking anyone. Keep a note of the date you read 
 - [ ] The contact address works. Somebody reads it every day.
 - [ ] Two people have read [INCIDENTS.md](INCIDENTS.md) and know where it is.
 - [ ] Nobody under 18 is invited.
+- [ ] `/api/status` answers `"ok": true` the morning after the first nightly sync, and something checks it for you: [HOSTING.md](HOSTING.md#watching-it).
+- [ ] You have gone back one version once, on purpose: [HOSTING.md](HOSTING.md#going-back).
 
 ## 7. Dates and changes to plan for
 

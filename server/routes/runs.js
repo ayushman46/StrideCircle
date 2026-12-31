@@ -1,6 +1,7 @@
 import { explainRun } from '../../shared/engine/index.js'
 import { json, notFound } from '../lib/http.js'
 import { forgetAccuracy } from './answers.js'
+import { isOn } from '../lib/config.js'
 import { currentConsents } from '../lib/consents.js'
 import { loadLatestRuns, loadRun } from '../lib/runner.js'
 import { savePredictions } from '../lib/sync.js'
@@ -72,7 +73,7 @@ const wording = async (request) => {
     await wordAnswer('run', explained.explanation, {
       isDemo: user.isDemo,
       aiConsent: consents.ai,
-      brandAllows: ctx.env.GARMIN_AI_ALLOWED === 'true' || !(await usesGarmin(request, explained)),
+      brandAllows: isOn(ctx.env.GARMIN_AI_ALLOWED) || !(await usesGarmin(request, explained)),
       allowed: () => ctx.limiter.allow('wording', user.id),
       logError: ctx.logError,
       env: ctx.env,

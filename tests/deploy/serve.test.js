@@ -55,7 +55,7 @@ const start = async ({ env = {}, store = createMemoryStore(), appOptions = {}, t
   const site = await createSite({
     env: { ...secrets(), DEMO_MODE: 'true', ...env },
     distDir,
-    appOptions: { store, logger: { error: (entry) => logs.push(entry) }, ...appOptions },
+    appOptions: { store, logger: { info: (text) => logs.push(text), error: (entry) => logs.push(entry) }, ...appOptions },
     times: { shutdownMs: 3000, ...times },
     logger: { info: (text) => logs.push(text), error: (entry) => logs.push(entry) },
   })
@@ -419,10 +419,10 @@ describe('nightly sync', () => {
   const NIGHT = Date.parse('2026-12-31T01:30:00.000Z')
 
   it('is off unless it is asked for', () => {
-    for (const setting of [undefined, '', 'false']) assert.equal(readNightly(setting), null)
-    assert.deepEqual(readNightly('true'), { hour: 1, minute: 30 })
+    for (const setting of [undefined, '', 'false', 'FALSE', '0', 'off']) assert.equal(readNightly(setting), null)
+    for (const setting of ['true', 'TRUE', '1', 'on']) assert.deepEqual(readNightly(setting), { hour: 1, minute: 30 })
     assert.deepEqual(readNightly('22:05'), { hour: 22, minute: 5 })
-    for (const setting of ['on', '24:00', '1:30', '0 1 * * *']) assert.throws(() => readNightly(setting), /NIGHTLY_SYNC/)
+    for (const setting of ['nightly', '24:00', '1:30', '0 1 * * *']) assert.throws(() => readNightly(setting), /NIGHTLY_SYNC/)
   })
 
   it('uses the same hour as the Vercel cron', () => {

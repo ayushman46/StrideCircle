@@ -3,6 +3,7 @@ import { tooMany } from '../lib/guards.js'
 import { HttpError, json, notFound } from '../lib/http.js'
 import { storePushed, syncDue, syncUser } from '../lib/sync.js'
 import { isoMinusDays } from '../lib/time.js'
+import { noteNight } from './status.js'
 
 export const WEBHOOK_LIMIT_BYTES = 4 * 1024 * 1024 // Vercel itself refuses anything over 4.5 MB
 
@@ -35,7 +36,12 @@ const cron = async ({ ctx, req }) => {
     return 0
   })
   await ctx.store.deleteLimitsBefore(ctx.nowIso()).catch((error) => ctx.logError('limit clean-up', error))
-  return json({ ...(await syncDue(ctx)), demosDeleted })
+  const totals = { ...(await syncDue(ctx)), demosDeleted }
+  // One line per job, with counts only, and a note in the database that /api/status reads: a night that never
+  // ran is the fault nobody sees otherwise.
+  await noteNight(ctx)
+  ctx.logInfo(`Nightly sync: ${totals.synced} synced, ${totals.failed} failed, ${totals.skipped} skipped, ${demosDeleted} sample runners removed.`)
+  return json(totals)
 }
 
 export const systemRoutes = [

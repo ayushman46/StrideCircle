@@ -1,5 +1,5 @@
 import { raceRange } from '../../shared/engine/index.js'
-import { hmac, sealTokens, unsealTokens, providerClientStore } from './crypto.js'
+import { hmac, sealTokens, tokensNeedNewKey, unsealTokens, providerClientStore } from './crypto.js'
 import { mayStore } from './consents.js'
 import { endLink, longestNights } from './links.js'
 import { cleanNights, cleanRun } from './run-shape.js'
@@ -158,7 +158,11 @@ const freshTokens = async (ctx, provider, connection) => {
   if (!tokens) throw Object.assign(new Error('Tokens cannot be opened'), { code: 'reconnect' })
   const client = providerClientStore(ctx.store, ctx.config.encryptionKey)
   const renewed = await provider.refresh({ tokens, meta: connection.meta, store: client })
-  if (!renewed) return tokens
+  if (!renewed) {
+    // After TOKEN_ENCRYPTION_KEY changed: what only the older key opens is sealed again with the new one.
+    if (tokensNeedNewKey(connection, ctx.config.encryptionKey)) await saveTokens(ctx, connection, tokens)
+    return tokens
+  }
   await saveTokens(ctx, connection, renewed)
   return renewed
 }

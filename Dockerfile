@@ -23,6 +23,10 @@ FROM node:24-alpine
 WORKDIR /app
 ARG VITE_CONTACT_EMAIL=
 ENV NODE_ENV=production PORT=8080 VITE_CONTACT_EMAIL=$VITE_CONTACT_EMAIL
+# For a container with 1 GB (docs/HOSTING.md): 640 MB for what the site holds, the rest for compressing and for Node itself.
+# Without a limit Node sizes itself by the machine underneath, and the host ends the container instead of Node tidying up.
+# A host with another size can set NODE_OPTIONS itself.
+ENV NODE_OPTIONS=--max-old-space-size=640
 COPY package.json ./
 COPY shared ./shared
 COPY server ./server

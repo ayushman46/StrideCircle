@@ -478,13 +478,16 @@ describe('AI wording', () => {
     }
     // The run itself, then only one of the runs it is compared with.
     for (const providers of [['garmin', 'coros', 'coros', 'coros'], ['coros', 'coros', 'garmin', 'coros']]) {
-      for (const GARMIN_AI_ALLOWED of [undefined, 'false', 'TRUE', '1']) {
+      for (const GARMIN_AI_ALLOWED of [undefined, '', 'false', 'FALSE', '0', 'no']) {
         const { json, asked } = await compared(providers, { GARMIN_AI_ALLOWED })
         assert.deepEqual([json.source, json.reason, asked], ['code', 'brand_rules', 0])
         assert.ok(json.text)
       }
-      const allowed = await compared(providers, { GARMIN_AI_ALLOWED: 'true' })
-      assert.deepEqual([allowed.json.source, allowed.asked], ['ai', 1])
+      // However the owner writes yes. Anything that is neither yes nor no stops the server at the start (support.test.js).
+      for (const GARMIN_AI_ALLOWED of ['true', 'TRUE', '1']) {
+        const allowed = await compared(providers, { GARMIN_AI_ALLOWED })
+        assert.deepEqual([allowed.json.source, allowed.asked], ['ai', 1])
+      }
     }
     assert.equal((await compared(['coros', 'coros', 'coros', 'coros'])).json.source, 'ai')
   })

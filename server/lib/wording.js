@@ -38,6 +38,12 @@ export const codeText = (answer) => [answer.headline, answer.detail].filter(Bool
  */
 export const wordAnswer = async (kind, answer, { isDemo, aiConsent, brandAllows, allowed, logError, env, fetchImpl }) => {
   const byCode = (reason) => ({ text: codeText(answer), source: 'code', reason })
+  // The runner only ever sees the text written by code, so without this line nobody would learn that the AI is down,
+  // its key is wrong or its model was switched off. A label and a code: never the reply or the facts.
+  const failed = (code) => {
+    logError('ai', { name: 'AiError', code })
+    return byCode('failed')
+  }
   if (isDemo) return byCode('demo')
   if (!aiConsent) return byCode('no_consent')
   if (!brandAllows) return byCode('brand_rules')
@@ -68,11 +74,13 @@ export const wordAnswer = async (kind, answer, { isDemo, aiConsent, brandAllows,
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
-    if (!response.ok) return byCode('failed')
+    if (!response.ok) return failed(`http_${response.status}`)
     text = readReply(await response.json())
-  } catch {
-    return byCode('failed')
+  } catch (error) {
+    return failed(error?.name === 'TimeoutError' ? 'timeout' : 'no_answer')
   }
-  if (!text) return byCode('failed')
-  return checkAiText(text, facts).ok ? { text, source: 'ai', reason: null } : byCode('check_failed')
+  if (!text) return failed('empty')
+  if (checkAiText(text, facts).ok) return { text, source: 'ai', reason: null }
+  logError('ai check', { name: 'AiError', code: 'check_failed' })
+  return byCode('check_failed')
 }

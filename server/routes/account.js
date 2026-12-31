@@ -6,15 +6,20 @@ import { INVITE_MS } from '../lib/invites.js'
 import { clearOauthCookie, clearSessionCookie, inviteCookie } from '../lib/session.js'
 import { listReceivers } from '../lib/receivers.js'
 import { endLink, forgetBrand } from '../lib/links.js'
+import { giveSupportCode, isSupportCode } from '../lib/support.js'
 import { revokeAtBrand, savePredictions } from '../lib/sync.js'
 import { emptyProfile, isOnboarded, isUuid, parseProfilePatch } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
+
+const withoutCode = (profile) => Object.fromEntries(Object.entries(profile ?? {}).filter(([name]) => name !== 'supportCode'))
 
 const publicUser = (user) => ({
   id: user.id,
   displayName: user.displayName,
   isDemo: user.isDemo,
-  profile: { ...emptyProfile(), ...user.profile },
+  // To quote when writing to us. It opens nothing (server/lib/support.js).
+  supportCode: isSupportCode(user.profile?.supportCode) ? user.profile.supportCode : null,
+  profile: { ...emptyProfile(), ...withoutCode(user.profile) },
 })
 
 /** Notices for one runner: their own, and those for everybody who had an account when it was written. */
@@ -33,6 +38,7 @@ const me = async ({ ctx, user, cookies }) => {
       user: null, connections: [], consents: currentConsents([]), needsConsent: [], notices: [], onboarded: false, ...site,
     })
   }
+  await giveSupportCode(ctx, user)
   const [connections, consents, notices] = await Promise.all([
     ctx.store.listConnections(user.id),
     ctx.store.listConsents(user.id),
@@ -79,7 +85,7 @@ const updateProfile = async ({ ctx, user, readBody }) => {
   // A race time or a birth year changes the ranges the runner is shown from now on, and a race is checked against
   // the range shown before it. The answers themselves are saved whether or not this works.
   if (!onlyOffset) await savePredictions(ctx, updated, ctx.nowIso()).catch((error) => ctx.logError('predictions', error))
-  return json({ profile: { ...emptyProfile(), ...updated.profile } })
+  return json({ profile: { ...emptyProfile(), ...withoutCode(updated.profile) } })
 }
 
 const updateConsents = async ({ ctx, user, readBody }) => {

@@ -330,7 +330,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/me` | `{ user: { id, displayName, isDemo, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
+| `GET /api/me` | `{ user: { id, displayName, isDemo, supportCode, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
 | `GET /api/providers` | `{ providers: [{ id, name, status, note, sendsHistory }] }`, status `ready`, `needs_setup`, `awaiting_approval`, `later` |
 | `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Must be opened from one of our pages (`Sec-Fetch-Site`, or `Referer` in older browsers), otherwise it goes to `/connect`. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`; the callback adds `denied`, `already_linked` and `invite`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
 | `GET /api/connect/:provider/callback` | 302 to `/welcome` (new) or `/today`; errors go to `/connect?error=<code>` |
@@ -356,6 +356,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is sent on to the plain address (302, not cached, not counted, nothing added up), so a decorated link still ends at the figure and nobody can fill the shared cache or get past it |
 | `POST /api/webhooks/garmin/:secret` | 200 |
 | `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET` |
+| `GET /api/status` | needs `Authorization: Bearer $CRON_SECRET`. For the owner: 200 `{ ok: true, problems: [] }`, or 503 with `problems` in plain words when the database does not answer, the nightly sync has not finished for 36 hours, or most links of a brand fail. Also `database`, `nightly.lastFinished`, `links` per brand, `brandsReady`, `ai`, and `errors`: counts by fixed label since this instance started. Counts and brand names only |
 
 ### Invites, consent, notices and unlinking, for the website
 

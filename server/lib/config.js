@@ -1,14 +1,35 @@
 export const isProduction = (env) => env.NODE_ENV === 'production' || env.VERCEL_ENV === 'production'
 
-/** Decodes TOKEN_ENCRYPTION_KEY. Throws unless it is exactly 32 bytes of base64. */
+/**
+ * Decodes TOKEN_ENCRYPTION_KEY. Throws unless it is exactly 32 bytes of base64. While one key replaces another it
+ * is `<new>,<old>` (docs/INCIDENTS.md), and this returns both: the first seals, either opens.
+ */
 export const readEncryptionKey = (env) => {
-  const raw = (env.TOKEN_ENCRYPTION_KEY || '').trim()
-  const key = /^[A-Za-z0-9+/_-]+=*$/.test(raw) ? Buffer.from(raw, 'base64') : Buffer.alloc(0)
-  if (key.length !== 32) {
-    throw new Error('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64. Create one with: openssl rand -base64 32')
+  const keys = (env.TOKEN_ENCRYPTION_KEY || '').split(',').map((part) => {
+    const raw = part.trim()
+    return /^[A-Za-z0-9+/_-]+=*$/.test(raw) ? Buffer.from(raw, 'base64') : Buffer.alloc(0)
+  })
+  if (keys.length > 2 || keys.some((key) => key.length !== 32)) {
+    throw new Error(
+      'TOKEN_ENCRYPTION_KEY must be 32 bytes in base64, or a new and an old one with a comma between them. Create one with: openssl rand -base64 32',
+    )
   }
-  return key
+  return keys.length === 1 ? keys[0] : keys
 }
+
+const ON = ['true', '1', 'yes', 'on']
+const OFF = ['', 'false', '0', 'no', 'off']
+/** Settings that are on or off. Written any way people write them: TRUE, True, 1, yes. */
+export const SWITCHES = ['DEMO_MODE', 'GARMIN_AI_ALLOWED']
+/** true, false, or null when the value is neither: a typing mistake must not quietly mean "off". */
+export const readSwitch = (value) => {
+  const text = String(value ?? '').trim().toLowerCase()
+  return ON.includes(text) ? true : OFF.includes(text) ? false : null
+}
+export const isOn = (value) => readSwitch(value) === true
+/** One sentence for each switch that holds something else. Names the setting, never its value. */
+export const switchProblems = (env) =>
+  SWITCHES.filter((name) => readSwitch(env[name]) === null).map((name) => `${name} must be true or false.`)
 
 const parseAddress = (value) => {
   try {
@@ -71,7 +92,7 @@ export const readConfig = (env, { ownStore = false } = {}) => {
   const baseUrl = env.APP_BASE_URL ? parseAddress(env.APP_BASE_URL) : null
   if (env.APP_BASE_URL && !baseUrl) problems.push('APP_BASE_URL is not a valid address.')
   const invites = readInviteCodes(env)
-  problems.push(invites.problem)
+  problems.push(invites.problem, ...switchProblems(env))
   const found = problems.filter(Boolean)
   if (found.length) throw new Error(found.join(' '))
   return {
@@ -81,6 +102,7 @@ export const readConfig = (env, { ownStore = false } = {}) => {
     baseUrl,
     sampleOnly,
     inviteCodes: sampleOnly ? [] : invites.inviteCodes, // nobody can start an account there anyway
-    demoMode: sampleOnly || env.DEMO_MODE === 'true',
+    demoMode: sampleOnly || isOn(env.DEMO_MODE),
+    replacingKey: Array.isArray(encryptionKey),
   }
 }

@@ -79,7 +79,7 @@ const findRoute = (method, segments) => {
 const notYet = (brand) =>
   brand.status === 'ready' ? { ...brand, status: 'needs_setup', note: 'Linking is not open yet.' } : brand
 
-const defaultLogger = { error: (entry) => console.error(JSON.stringify(entry)) }
+const defaultLogger = { info: (text) => console.log(text), error: (entry) => console.error(JSON.stringify(entry)) }
 
 /**
  * Builds the request handler. Everything it reaches is passed in, so tests need no network
@@ -100,6 +100,7 @@ export const createApp = ({
   const store = ownStore ?? getStore(env)
   const nowMs = () => new Date(now()).getTime()
   const { sampleOnly } = config
+  const seen = { since: new Date(nowMs()).toISOString(), errors: new Map() }
   const ctx = {
     env,
     config,
@@ -114,8 +115,14 @@ export const createApp = ({
     nowMs,
     nowIso: () => new Date(nowMs()).toISOString(),
     // Only a fixed label and an error code. Messages can quote addresses, tokens or health values.
-    logError: (where, error) =>
-      logger.error({ where, name: error?.name ?? 'Error', code: error?.code ?? null }),
+    logError: (where, error) => {
+      // Counted for /api/status, so the owner sees what is failing without reading the log. Labels only.
+      if (seen.errors.size < 200 || seen.errors.has(where)) seen.errors.set(where, (seen.errors.get(where) ?? 0) + 1)
+      logger.error({ where, name: error?.name ?? 'Error', code: error?.code ?? null })
+    },
+    // For one line when a job ends: counts, never names or values.
+    logInfo: (text) => logger.info?.(text),
+    seen,
   }
   ctx.invites = createInvites(config, nowMs)
   ctx.limiter = createLimiter({ store, secret: config.sessionSecret, nowMs, logError: ctx.logError })

@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { switchProblems } from '../server/lib/config.js'
 
 const TIMEOUT_MS = 15_000
 
@@ -20,9 +21,11 @@ export const settingProblems = (env) => {
   if ((env.SESSION_SECRET ?? '').length < 32) problems.push('SESSION_SECRET is missing or shorter than 32 characters.')
   const address = URL.canParse(env.APP_BASE_URL ?? '') ? new URL(env.APP_BASE_URL) : null
   if (address?.protocol !== 'https:') problems.push('APP_BASE_URL must be the https address of the site.')
+  problems.push(...switchProblems(env))
   if (env.STORE === 'supabase') {
     for (const name of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) if (!env[name]) problems.push(`${name} is missing.`)
-    if (!isBase64Of32Bytes((env.TOKEN_ENCRYPTION_KEY ?? '').trim())) problems.push('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64.')
+    const keys = (env.TOKEN_ENCRYPTION_KEY ?? '').split(',') // "<new>,<old>" while one replaces the other
+    if (keys.length > 2 || !keys.every((key) => isBase64Of32Bytes(key.trim()))) problems.push('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64.')
     if ((env.CRON_SECRET ?? '').length < 16) problems.push('CRON_SECRET is missing or shorter than 16 characters.')
     if (!/^[^\s@]+@[^\s@]+$/.test(env.VITE_CONTACT_EMAIL ?? '')) problems.push('VITE_CONTACT_EMAIL is missing. Real runners need someone to write to.')
   }

@@ -371,6 +371,12 @@ const Settings = () => {
             </a>
           </div>
           <DeleteEverything />
+          {me.user?.supportCode && (
+            <p className="small">
+              Your support code is <strong>{me.user.supportCode}</strong>. Quote it if you write to us about your
+              data, so we can find your account. It cannot be used to sign in.
+            </p>
+          )}
         </section>
         <section className="card" id="leave">
           <h2 className="title" tabIndex={-1}>{me.user?.isDemo ? 'Leave the sample' : 'Log out'}</h2>

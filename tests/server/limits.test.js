@@ -73,7 +73,7 @@ describe('limits across server instances', () => {
 
     app.clock.now = '2026-12-31T01:30:00.000Z'
     await send(app.handler, 'GET', '/api/cron/sync', { headers: { authorization: 'Bearer cron' } })
-    assert.equal(await app.store.deleteLimitsBefore('2030-01-01T00:00:00.000Z'), 0)
+    assert.equal(await app.store.deleteLimitsBefore('2030-01-01T00:00:00.000Z'), 1) // only the note that the night finished, for /api/status
   })
 
   it('refuses when the database cannot count, except for a sync', async () => {

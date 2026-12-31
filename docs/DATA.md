@@ -27,6 +27,7 @@ Everything is in one Supabase (Postgres) project, in the region chosen when it w
 | Race ranges with the time each was worked out, and the run or race behind it. One is saved whenever it changes: after a sync, after the runner changes an answer or a race time, and when they open the Race page and it shows a range that differs from the last one saved. Only for 5 km, 10 km, half marathon, marathon and the runner's goal distance | `sc_predictions` | To check them against real results. A race is compared with the last range from before it started |
 | Each yes or no: over 18, storage, AI, with the time and wording version | `sc_consents` | Proof of what was agreed |
 | One line for each day the runner opened the site. A date, no time | `sc_visits` | To count how many come back |
+| A support code of eight random letters and digits, made the first time the runner opens the site after linking. It is worked out from nothing, and it cannot be used to sign in | `sc_users.profile` | So a runner who writes to us can say which account is theirs, since we hold no email address. It is shown in Settings and is in the download |
 | Our own registration at COROS, encrypted. Nothing about a runner | `sc_provider_clients` | To connect to COROS |
 | Messages we have to give runners, such as about a data leak: title, text, time, and for whom | `sc_notices` | To tell them inside the site, since we hold no email address |
 | Which runner has read which message, and when | `sc_notice_reads` | To stop showing it |
