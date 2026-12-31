@@ -7,13 +7,29 @@ import { useNow } from './hooks.js'
 import { keys } from './keys.js'
 import { RUNS_PAGE } from './runs.js'
 import {
-  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, refreshRunner,
+  applyCheckIn, applyClearedCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, refreshRunner,
 } from './session.js'
 import { nextCheckIn } from './sync.js'
 
 const get = (path) => ({ signal }) => request(path, { signal })
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: fetchMe })
+
+/**
+ * The stop for the runner who is signed in, or null. Every page can ask. It comes with the account, and is asked for
+ * again by itself every few minutes, like every answer: a yes in another tab or on a phone reaches an open page.
+ * The account itself is not asked again on a timer, because the links to the watches in it say when to check for runs.
+ */
+export function useStop() {
+  const { data: me } = useMe()
+  const { data } = useQuery({
+    queryKey: keys.stop,
+    queryFn: ({ signal }) => request('/me', { signal }).then(({ stop }) => ({ stop: stop ?? null })),
+    enabled: Boolean(me?.user),
+  })
+  if (!me?.user) return null
+  return data ? data.stop : (me.stop ?? null)
+}
 
 export const useProviders = () => useQuery({ queryKey: keys.providers, queryFn: get('/providers') })
 
@@ -140,12 +156,21 @@ export function useNewDay() {
   }, [client, day])
 }
 
+// With `me`: a check-in can start or end the stop that the account carries to every page.
 export const useSaveCheckIn = () =>
-  useWrite((checkIn) => request('/checkins', { method: 'POST', body: checkIn }), { apply: applyCheckIn })
+  useWrite((checkIn) => request('/checkins', { method: 'POST', body: checkIn }), { me: true, apply: applyCheckIn })
 
 export const useRemoveCheckIn = () =>
   useWrite((id) => request(`/checkins/${encodeURIComponent(id)}`, { method: 'DELETE' }), {
+    me: true,
     apply: (client, _result, id) => applyRemovedCheckIn(client, id),
+  })
+
+/** The runner says that a doctor has said they can run again. The check-in stays, marked as cleared. */
+export const useClearCheckIn = () =>
+  useWrite((id) => request(`/checkins/${encodeURIComponent(id)}/clear`, { method: 'POST', body: { doctor: true } }), {
+    me: true,
+    apply: applyClearedCheckIn,
   })
 
 export const useMarkRace = (id) =>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { ownAnswer, ownProblem } from '../../src/lib/own.js'
+import { planWords } from '../../src/lib/words.js'
 
 const A_DAY = /\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|\b\d{4}-\d{2}-\d{2}\b|yesterday/i
 // Every sentence and figure a visitor can read in the answer.
@@ -20,6 +21,22 @@ describe("a visitor's own limit on the front page", () => {
     assert.equal(ownAnswer({ typed: '8,5 km', now }).limitKm, 9.3)
     assert.equal(ownAnswer({ typed: ' 0.5', now }).limitKm, 0.5)
     assert.equal(ownAnswer({ typed: '250', now }).limitKm, 275)
+  })
+
+  it('past a marathon gives the sum and does not call it sensible or safe', () => {
+    const far = ownAnswer({ typed: '250', now })
+    assert.equal(far.headline, 'Your longest run plus 10% is 275.0 km. This guide cannot say if that is safe.')
+    assert.match(far.caveat, /^The study behind this guide was of ordinary training runs\. It says nothing about distances past a marathon\. This is a guide, not a guarantee\./)
+    assert.doesNotMatch(wordsOf(far), /sensible/)
+    // A typed plan is not called inside the limit there, however it compares.
+    for (const plannedKm of [100, 270, 400]) {
+      const answer = ownAnswer({ typed: '250', plannedKm, now })
+      assert.equal(planWords(answer).strong, 'This guide cannot judge a run this long.', String(plannedKm))
+      assert.doesNotMatch(`${answer.headline} ${planWords(answer).strong} ${planWords(answer).rest}`, /sensible|Inside the limit|fits/)
+    }
+    // The line is the marathon itself: a limit of 42.2 km is still the ordinary answer, one step more is not.
+    assert.equal(ownAnswer({ typed: '38.4', now }).headline, 'Up to 42.2 km is a sensible limit today.')
+    assert.equal(ownAnswer({ typed: '38.5', now }).headline, 'Your longest run plus 10% is 42.3 km. This guide cannot say if that is safe.')
   })
 
   it('never shows or invents the day of a run nobody was asked about', () => {

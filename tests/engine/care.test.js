@@ -11,8 +11,8 @@ const everyAnswer = (runner) => [safeDistance(runner), weeklyAction(runner), sim
 
 // ---- 1. chest ----
 
-test('Chest in a check-in stops every piece of running advice, at any level', () => {
-  for (const pain of [1, 2, 3]) {
+test('Chest in a check-in stops every piece of running advice, at any level and with no pain at all', () => {
+  for (const pain of [0, 1, 2, 3]) {
     const runner = ask({ runs: steady(), checkIns: [{ id: 'c1', at: ago(2), pain, area: 'chest', side: null }] })
     const [safe, weekly, plan, pattern] = everyAnswer(runner)
     assert.equal(safe.status, 'stop')
@@ -26,8 +26,9 @@ test('Chest in a check-in stops every piece of running advice, at any level', ()
     assert.deepEqual(pattern.checkInIds, ['c1'])
     for (const answer of [safe, weekly, pattern]) {
       assert.equal(answer.headline, 'Stop running and get medical help now.')
-      assert.match(answer.detail, /call your local emergency number/)
-      assert.match(answer.detail, /chest pain, trouble breathing or feeling faint/)
+      // What to do stands first, on a line of its own.
+      assert.equal(answer.detail.split('\n')[0], 'Call your local emergency number if you have chest pain, trouble breathing or feel faint.')
+      assert.equal(answer.detail.split('\n').length, 2)
     }
     assert.match(plan.note, /^Stop running and get medical help now\./)
     const text = everyAnswer(runner).map(all).join(' ')
@@ -35,16 +36,28 @@ test('Chest in a check-in stops every piece of running advice, at any level', ()
   }
 })
 
-test('Chest is not cleared by time, by a later pain-free check-in or by a typed plan, only by removing it', () => {
+test('Chest is not cleared by time, by a later pain-free check-in, by a typed plan or by a clock that is behind, only by a doctor', () => {
   const chest = { id: 'c1', at: ago(140), pain: 1, area: 'chest' }
   const runner = ask({ runs: steady(), checkIns: [chest, { id: 'c2', at: ago(1), pain: 0, area: null }], plannedKm: 4 })
   assert.equal(safeDistance(runner).status, 'stop')
   assert.equal(safeDistance(runner).planned, null)
   assert.equal(weeklyAction(runner).kind, 'medical_stop')
-  assert.match(painPattern(runner).detail, /remove that check-in/)
-  const cleared = { ...runner, checkIns: runner.checkIns.slice(1) }
+  assert.match(painPattern(runner).detail, /until a doctor has said you can run again\. Then tell us, and your answers come back\.$/)
+  // A check-in dated after "now", as a server with a slow clock sees one saved by another: it counts all the same.
+  const ahead = { ...runner, checkIns: [{ ...chest, at: ago(-0.01) }] }
+  assert.equal(safeDistance(ahead).status, 'stop')
+  assert.equal(simplePlan(ahead).status, 'stop')
+  assert.equal(raceRange({ ...ahead, distanceM: 5000 }).status, 'stop')
+  // The runner says a doctor has cleared them: the check-in stays, marked, and the answers come back.
+  const cleared = { ...runner, checkIns: [{ ...chest, clearedAt: ago(0.5) }, runner.checkIns[1]] }
   assert.equal(safeDistance(cleared).status, 'ok')
   assert.equal(painPattern(cleared).status, 'none')
+  assert.equal(simplePlan(cleared).status, undefined)
+  // Two of them, one cleared: still stopped, and the words count only the open one.
+  const two = { ...runner, checkIns: [{ ...chest, clearedAt: ago(0.5) }, { id: 'c3', at: ago(3), pain: 0, area: 'chest' }] }
+  assert.equal(safeDistance(two).status, 'stop')
+  assert.deepEqual(painPattern(two).checkInIds, ['c3'])
+  assert.match(painPattern(two).detail, /\nYou reported this in a check-in\. /)
 })
 
 test('Chest stops the race estimate too, and without a watch it still stops Today', () => {
@@ -201,12 +214,14 @@ test('A quicker first part is described, never given as a cause', () => {
 test('With a niggle, Today opens with the niggle and not with the full limit', () => {
   const runner = ask({ runs: steady(), checkIns: [{ at: ago(1), pain: 1, area: 'calf', side: 'left' }] })
   const safe = safeDistance(runner)
-  assert.equal(safe.headline, 'You reported a calf niggle. Keep today short and easy, well under 5.5 km.')
+  assert.equal(safe.headline, 'You reported a little left calf pain. Keep today short and easy, well under 5.5 km.')
   assert.equal(safe.limitKm, 5.5)
-  assert.match(safeDistance({ ...runner, plannedKm: 5 }).headline, /^You reported a calf niggle\. 5\.0 km is within the usual limit, but keep it easy and stop if it hurts\./)
-  assert.match(safeDistance({ ...runner, plannedKm: 8 }).headline, /^You reported a calf niggle, and 8\.0 km is past the limit of 5\.5 km\./)
+  // "Short" is 6 tenths of the longest recent run, whatever the limit allows.
+  assert.equal(safeDistance({ ...runner, plannedKm: 3 }).headline, 'You reported a little left calf pain. 3.0 km is short for you, but stop if it hurts.')
+  assert.equal(safeDistance({ ...runner, plannedKm: 5 }).headline, 'You reported a little left calf pain. 5.0 km is too far today: keep it short and easy.')
+  assert.equal(safeDistance({ ...runner, plannedKm: 8 }).headline, 'You reported a little left calf pain. 8.0 km is too far today: keep it short and easy.')
   const unnamed = safeDistance({ ...runner, checkIns: [{ at: ago(1), pain: 1, area: 'other' }] })
-  assert.match(unnamed.headline, /^You reported a niggle\. /)
+  assert.match(unnamed.headline, /^You reported a little pain\. /)
 })
 
 test('The past-injury note stays when the sore place is the old injury, and gives the size of the study', () => {

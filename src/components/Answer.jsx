@@ -1,5 +1,6 @@
 import { glue, layOut } from '../lib/words.js'
 import Numbers from './Numbers.jsx'
+import { StopWords } from './StopNotice.jsx'
 import Sure from './Sure.jsx'
 
 // The first figure in a sentence, with its unit: "11.4 km", "49:10", "1 min 5 s per km".
@@ -55,7 +56,7 @@ const Answer = ({ question, answer, highlight = false, level = 1, brief = false,
       {children}
       {(lead || minor || (sure && !sureTucked)) && (
         <div className="answer-body">
-          {lead && <p>{glue(lead)}</p>}
+          {lead && (answer.status === 'stop' ? <StopWords detail={lead} /> : <p>{glue(lead)}</p>)}
           {!sureTucked && howSure}
           {minor && <p className="caution-note">{glue(minor)}</p>}
         </div>

@@ -5,6 +5,9 @@ import { markSignedOut } from './session.js'
 // button still looks free, and would send the same thing twice.
 notifyManager.setScheduler(queueMicrotask)
 
+const AGAIN_MS = 4 * 60_000
+const LISTS = ['runs', 'records']
+
 function onError(error) {
   // The session ended somewhere else. Forget the runner so private pages send them to /connect.
   if (error?.status === 401) markSignedOut(queryClient)
@@ -16,6 +19,10 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 60_000,
+      // An answer left open is asked for again every few minutes: a check-in made in another tab or on a phone can
+      // have turned it into "do not run". Not the long lists, which hold no advice. Only while the page is in view;
+      // one that comes back into view asks at once.
+      refetchInterval: ({ queryKey }) => (queryKey[0] === 'runner' && !LISTS.includes(queryKey[1]) ? AGAIN_MS : false),
       // Not after a wait that was already long: three in a row would be a minute of nothing.
       retry: (count, error) => count < 2 && error?.code !== 'slow' && (error?.status === 0 || error?.status >= 500),
       // By default a request made offline waits without a word. Let it fail, so the page can say so.

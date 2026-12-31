@@ -62,6 +62,8 @@ export function planWords({ planned, headline, limitKm }, painful = false) {
       : `${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'} than your longest recent run.`
   // With recent pain the advice is to rest or run less, so "inside the limit" would be the wrong thing to say.
   if (painful) return { strong: headline, rest: `That is ${gap}` }
+  // On the front page only: a longest run so long that the guide has nothing to say about it.
+  if (planned.beyond) return { strong: 'This guide cannot judge a run this long.', rest: `That is ${gap}` }
   if (level === 'within') return { strong: `${isPastFlag(planned.km, limitKm) ? 'At' : 'Inside'} the limit: ${gap}`, rest: null }
   // The limit itself is already on the screen, so only the first sentence is new.
   // `note` is what the engine adds when the distance is a standard race far past the limit.

@@ -35,7 +35,7 @@ for (const [zone, offsetMin, today, run1, run2] of [
       await page.getByLabel('None', { exact: true }).check()
       await page.getByRole('button', { name: 'Save check-in' }).click()
       await expect(page.getByRole('heading', { name: 'Past check-ins' })).toBeVisible()
-      await expect(page.getByText(run1.day)).toBeVisible()
+      await expect(page.getByText(run1.day, { exact: true })).toBeVisible()
 
       await page.goto('/plan')
       await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(7)
@@ -45,7 +45,9 @@ for (const [zone, offsetMin, today, run1, run2] of [
   })
 }
 
-test('two tabs: logging out in one leaves nothing of the runner in the other', async ({ page, brands, context, skip }) => {
+test('two tabs: logging out in one leaves nothing of the runner in the other', async ({ page, brands, context, skip, expected }) => {
+  // The tab left open asks for its answer again after a few minutes, and is told that nobody is signed in.
+  expected.console.push(/status of 401 \(Unauthorized\) \S+\/api\/(?:today|me)$/)
   await arrive(page, brands)
   const second = await context.newPage()
   await second.goto('/settings')
@@ -53,6 +55,9 @@ test('two tabs: logging out in one leaves nothing of the runner in the other', a
   await second.waitForURL(/\/$/)
   await second.close()
   await skip(HOUR / 4)
+  // By itself, with no reload: the answer is gone from the open tab.
+  await page.waitForURL(/\/connect$/)
+  await expect(page.getByText('13.2 km')).toHaveCount(0)
   await page.reload()
   await page.waitForURL(/\/connect$/)
   await expect(page.getByText('13.2 km')).toHaveCount(0)

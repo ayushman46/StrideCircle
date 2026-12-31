@@ -51,6 +51,7 @@ const LISTS = {
 const ADDED = {
   sc_connections: ['sync_free_at', 'sync_failures', 'sync_retry_at', 'caught_up_at'],
   sc_runs: ['fast_splits'],
+  sc_check_ins: ['cleared_at'],
 }
 
 describe('the setup script', () => {

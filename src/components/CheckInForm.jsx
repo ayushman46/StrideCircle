@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { CHECK_IN_AREAS, CHEST, PAIN } from '../lib/constants.js'
+import { AREAS, PAIN, UNWELL, UNWELL_QUESTION } from '../lib/constants.js'
 import { useSaveCheckIn } from '../lib/queries.js'
 import Button from './Button.jsx'
 import Choices from './Choices.jsx'
@@ -15,12 +15,16 @@ const SIDES = [
 const EFFORT = Array.from({ length: 10 }, (_, index) => ({ value: index + 1, label: String(index + 1) }))
 
 /**
+ * The first question stands alone, before anything about pain: chest pain, trouble breathing or feeling faint. "No"
+ * is already chosen, so it costs a glance and no tap. "Yes" is the stop, whatever else is true: the rest of the form
+ * goes away, and what to do is said at once, before anything is saved.
  * Two taps when nothing hurts: "None", then "Save check-in".
  * Effort is asked only for a run, because it is used only to explain that run. `about` says which run that is, on a
  * page that does not already show it.
  */
 const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
   const id = useId()
+  const [unwell, setUnwell] = useState(false)
   const [pain, setPain] = useState(null)
   const [area, setArea] = useState(null)
   const [side, setSide] = useState(null)
@@ -29,7 +33,6 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
   const [error, setError] = useState(null)
   const save = useSaveCheckIn()
   const hurts = pain > 0
-  const chest = hurts && area === CHEST
 
   // What was missing is being filled in, so it no longer says that it is missing.
   const answer = (set) => (value) => {
@@ -39,6 +42,11 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
 
   const submit = (event) => {
     event.preventDefault()
+    if (unwell) {
+      setError(null)
+      save.mutate({ runId, unwell: true, pain: 0, note: note.trim() || null }, { onSuccess: (result) => onSaved?.(result) })
+      return
+    }
     if (pain === null) {
       setError('Pick how it feels first. None is fine.')
       return
@@ -53,7 +61,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
         runId,
         pain,
         area: hurts ? area : null,
-        side: hurts && !chest ? side : null,
+        side: hurts ? side : null,
         effort: runId ? effort : null,
         note: note.trim() || null,
       },
@@ -63,37 +71,24 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
 
   return (
     <form className="checkin" onSubmit={submit} noValidate>
-      <Choices
-        legend="Any pain?"
-        hint="For chest pain, trouble breathing or feeling faint, stop and get medical help now."
-        options={PAIN}
-        value={pain}
-        onChange={answer(setPain)}
-      />
-      {hurts && (
-        <Choices
-          legend="Where?"
-          hint="Pick Chest for chest pain, trouble breathing or feeling faint, however mild."
-          options={CHECK_IN_AREAS}
-          value={area}
-          onChange={answer(setArea)}
-        />
-      )}
-      {hurts && !chest && <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />}
+      <Choices legend={UNWELL_QUESTION} options={UNWELL} value={unwell} onChange={answer(setUnwell)} columns="two" />
       <div role="status">
-        {chest && (
-          <div className="notice care">
+        {unwell && (
+          <div className="notice care stop-notice">
             <p className="notice-title">
               <strong>Stop running and get medical help now.</strong>
             </p>
-            <p>
-              For chest pain, trouble breathing or feeling faint, call your local emergency number. If you save this, we
-              give no running advice until a doctor has said you can run again.
+            <p className="urgent">
+              <strong>Call your local emergency number if you have chest pain, trouble breathing or feel faint.</strong>
             </p>
+            <p>If you save this, we give no running advice until a doctor has said you can run again.</p>
           </div>
         )}
       </div>
-      {runId && (
+      {!unwell && <Choices legend="Any pain?" options={PAIN} value={pain} onChange={answer(setPain)} />}
+      {!unwell && hurts && <Choices legend="Where?" options={AREAS} value={area} onChange={answer(setArea)} />}
+      {!unwell && hurts && <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />}
+      {!unwell && runId && (
         <div>
           {about}
           <Choices

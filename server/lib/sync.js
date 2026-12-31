@@ -97,9 +97,10 @@ export const saveRange = async (ctx, user, race, nowIso, { seen = false } = {}) 
  * everything that can change a range: new runs, a race time, and the answers a runner types in.
  */
 export const savePredictions = async (ctx, user, nowIso) => {
-  const { runs, profile } = await loadRunner(ctx.store, user, nowIso)
+  const { runs, profile, checkIns } = await loadRunner(ctx.store, user, nowIso)
   for (const distanceM of savedDistances(profile)) {
-    await saveRange(ctx, user, raceRange({ runs, profile, distanceM, nowIso }), nowIso)
+    // With the check-ins: while a runner is stopped, no range is worked out, shown or saved.
+    await saveRange(ctx, user, raceRange({ runs, profile, checkIns, distanceM, nowIso }), nowIso)
   }
 }
 

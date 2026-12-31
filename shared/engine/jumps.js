@@ -38,9 +38,10 @@ const BREAK_MS = 14 * DAY_MS
 /**
  * A break of two weeks or more: one that is still going on (`back` is null), or one that ended lately. After a month off the
  * return counts as recent for 3 weeks, after a shorter one for 10 days. The first run back has nothing recent to be compared
- * with, so it never shows up as a jump. For someone who always runs this seldom it is not a break. Null when there is none.
+ * with, so it never shows up as a jump. `shortDays` is how long the return from a shorter break counts: 10 days for the
+ * distances, and 21 for hard efforts. For someone who always runs this seldom it is not a break. Null when there is none.
  */
-export function recentBreak(usable, nowMs) {
+export function recentBreak(usable, nowMs, shortDays = 10) {
   const starts = usable.map((r) => r.startMs)
   const usualGapMs = median(starts.slice(-12).map((ms, i, all) => (i ? ms - all[i - 1] : null)).filter((ms) => ms !== null)) ?? 0
   const isBreak = (gapMs) => gapMs > WINDOW_MS || (gapMs >= BREAK_MS && gapMs >= usualGapMs * 2.5)
@@ -54,7 +55,7 @@ export function recentBreak(usable, nowMs) {
   for (let i = last; i > 0; i--) {
     if (starts[i] < nowMs - 21 * DAY_MS) return null
     const gapMs = starts[i] - starts[i - 1]
-    if (isBreak(gapMs) && (gapMs > WINDOW_MS || starts[i] >= nowMs - 10 * DAY_MS)) return describe(i, gapMs, usable[i])
+    if (isBreak(gapMs) && (gapMs > WINDOW_MS || starts[i] >= nowMs - shortDays * DAY_MS)) return describe(i, gapMs, usable[i])
   }
   return null
 }

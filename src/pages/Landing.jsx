@@ -10,6 +10,7 @@ import KmField from '../components/KmField.jsx'
 import { PLAN_ERROR, PLAN_LABEL, PlanVerdict } from '../components/PlanInput.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import SampleButton from '../components/SampleButton.jsx'
+import StopNotice from '../components/StopNotice.jsx'
 import { HeatScene } from '../components/Scenes.jsx'
 import Unconfirmed from '../components/Unconfirmed.jsx'
 import { wantsInvite } from '../lib/account.js'
@@ -18,11 +19,13 @@ import { parseKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { ownAnswer, ownProblem } from '../lib/own.js'
 import { readPlan } from '../lib/plan.js'
-import { useMe, useProviders } from '../lib/queries.js'
+import { useMe, useProviders, useStop } from '../lib/queries.js'
 import { sampleFor } from '../sample/sampleRunner.js'
 import '../styles/pages/landing.css'
 
 const START_KM = '14'
+// The engine's own caution about the guide. On this page it stands in view, not in the drawer with the numbers.
+const GUIDE = 'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
 
 // Worked out here by the same engine that answers real runners, from fixed made-up runs that end yesterday.
 function buildExample() {
@@ -130,12 +133,14 @@ const Landing = () => {
   const [deleted] = useState(wasDeletedHere)
   const account = useMe()
   const me = account.data
+  const stop = useStop()
   const { linkingOpen } = waysIn(me)
 
   const plannedKm = parseKm(typed)
   const { invalid } = readPlan({ typed, settled: typed, safe: null })
   const own = isTheirs ? ownAnswer({ typed: longest }) : null
   const shown = own ?? safe
+  const tooFar = Boolean(own?.beyond)
   const checked = !plannedKm ? null : own ? ownAnswer({ typed: longest, plannedKm }) : safeDistance({ ...sample, plannedKm })
   const heat = why.reasons?.find((reason) => reason.kind === 'heat')
 
@@ -181,16 +186,23 @@ const Landing = () => {
           <p className="lead">See how big a jump it is, beside Runna, Garmin Coach or any other plan.</p>
         </div>
         <div className="hero-tool">
-          <Answer question="How far is safe today?" answer={shown} highlight level={2} brief="all" scene={fields}>
-            <DistanceLane
-              longestKm={shown.longestKm}
-              limitKm={shown.limitKm}
-              plannedKm={plannedKm}
-              over={Boolean(checked) && checked.planned.level !== 'within'}
-            />
-            <PlanVerdict answer={checked} invalid={invalid} />
-            <p className="caution-note">For a day with no pain and no illness. This box cannot know how you feel.</p>
-          </Answer>
+          {stop ? (
+            // A runner who is signed in and stopped gets no distance here either, not even a made-up runner's.
+            <StopNotice stop={stop} />
+          ) : (
+            <Answer question="How far is safe today?" answer={shown} highlight={!tooFar} level={2} brief="all" scene={fields}>
+              {/* Straight under the answer, before the drawing: what this box cannot know. */}
+              <p className="caution-note first">For a day with no pain and no illness. This box cannot know how you feel.</p>
+              <DistanceLane
+                longestKm={shown.longestKm}
+                limitKm={shown.limitKm}
+                plannedKm={plannedKm}
+                over={Boolean(checked) && checked.planned.level !== 'within'}
+              />
+              <PlanVerdict answer={checked} invalid={invalid} />
+              <p className="caution-note">{GUIDE}</p>
+            </Answer>
+          )}
         </div>
         <div className="hero-next">
           {!me?.user && (

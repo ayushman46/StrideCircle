@@ -93,7 +93,7 @@ const MAX_SAMPLE_GONE = 12
  * The same sample session, with the chest check-ins the visitor has now. A sample runner lives in one server
  * instance and the next request may reach another, which builds the runner from the cookie alone. A chest check-in
  * stops every answer about running, so it has to be there too.
- *   stop: [[at, runId or 0, pain, effort or 0], ...]  the chest check-ins, times in milliseconds
+ *   stop: [[at, runId or 0, pain, effort or 0, clearedAt or 0], ...]  the chest check-ins, times in milliseconds
  *   gone: [[at, runId], [at], ...]                    those the visitor removed, so every instance drops its copy
  * Same times as the session it replaces: it ends when that one would have.
  */

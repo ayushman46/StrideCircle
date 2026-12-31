@@ -5,7 +5,7 @@ import { request } from '../../src/lib/api.js'
 import { keys } from '../../src/lib/keys.js'
 import { queryClient as client } from '../../src/lib/queryClient.js'
 import {
-  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, markSignedOut, refreshRunner,
+  applyCheckIn, applyClearedCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, markSignedOut, refreshRunner,
   returnToPage,
 } from '../../src/lib/session.js'
 
@@ -177,6 +177,38 @@ describe('showing a save at once', () => {
     assert.equal(client.getQueryData(keys.run('r1')).checkIn.id, 'new')
     applyRemovedCheckIn(client, 'new')
     assert.deepEqual(client.getQueryData(keys.checkIns).checkIns.map((item) => item.id), ['old'])
+  })
+
+  it('a yes to chest pain stops every page at once, and the word that a doctor cleared it brings them back at once', () => {
+    signIn('a')
+    const stop = { status: 'stop', headline: 'Stop running and get medical help now.', detail: 'Call.\nMore.', count: 1, checkInIds: ['c1'] }
+    client.setQueryData(keys.checkIns, { checkIns: [{ id: 'old' }], pain: { status: 'none' } })
+    applyCheckIn(client, { checkIn: { id: 'c1', area: 'chest', clearedAt: null }, pain: stop })
+    // The account and the stop that every page asks for say the same, before either is fetched again.
+    const carried = { headline: stop.headline, detail: stop.detail, count: 1, checkInIds: ['c1'] }
+    assert.deepEqual(client.getQueryData(keys.me).stop, carried)
+    assert.deepEqual(client.getQueryData(keys.stop), { stop: carried })
+    // The same check-in answered twice, by a retry, is in the list once.
+    applyCheckIn(client, { checkIn: { id: 'c1', area: 'chest', clearedAt: null }, pain: stop })
+    assert.deepEqual(client.getQueryData(keys.checkIns).checkIns.map((item) => item.id), ['c1', 'old'])
+
+    applyClearedCheckIn(client, { checkIn: { id: 'c1', area: 'chest', clearedAt: '2026-06-30T12:00:00.000Z' }, pain: { status: 'none' } })
+    assert.equal(client.getQueryData(keys.me).stop, null)
+    assert.deepEqual(client.getQueryData(keys.stop), { stop: null })
+    // It stays in the list, marked.
+    assert.deepEqual(client.getQueryData(keys.checkIns).checkIns.map((item) => [item.id, item.clearedAt ?? null]), [['c1', '2026-06-30T12:00:00.000Z'], ['old', null]])
+    // Any other pain is no stop.
+    applyCheckIn(client, { checkIn: { id: 'c2' }, pain: { status: 'see_physio' } })
+    assert.equal(client.getQueryData(keys.me).stop, null)
+  })
+
+  it('answers left open are asked for again every few minutes, the long lists and the account are not', () => {
+    const every = client.getDefaultOptions().queries.refetchInterval
+    for (const key of [keys.today(null), keys.today(12), keys.race(5000), keys.plan, keys.run('r1'), keys.checkIns, keys.stop]) {
+      assert.equal(every({ queryKey: key }), 4 * 60_000, key.join(' '))
+    }
+    // The account says when each watch may be asked for runs, and the page counts on that staying put until it has asked.
+    for (const key of [keys.me, keys.runs, keys.records, keys.providers, keys.accuracy]) assert.equal(every({ queryKey: key }), false, key.join(' '))
   })
 
   it('updates the profile and a race mark in place', () => {

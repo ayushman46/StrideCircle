@@ -1656,3 +1656,18 @@ fieldset:has(> .choices.segments) {
     background: Canvas;
   }
 }
+
+/* The stop: what to do stands alone, first, in the largest words of the notice. */
+.urgent {
+  font-size: var(--text-lg, 1.125rem);
+  line-height: var(--lh-md);
+}
+
+.stop-notice > p {
+  max-width: var(--measure);
+}
+
+/* What a box cannot know, straight under its answer. */
+.caution-note.first {
+  margin-top: 0;
+}

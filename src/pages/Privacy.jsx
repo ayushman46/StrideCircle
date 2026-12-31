@@ -37,7 +37,10 @@ const Privacy = () => {
           <li>
             <strong>What you type in</strong>: pain, where it was and on which side, effort and notes in check-ins, when
             you saved each one, past injuries, your longest run, race times, race goal and whether you want the simple
-            plan. Pain that comes back changes our advice. The rest fills gaps your watch leaves.
+            plan. Pain that comes back changes our advice. The rest fills gaps your watch leaves. A check-in also asks
+            about chest pain, trouble breathing or feeling faint. If you say yes, we keep that answer and give no running
+            advice until you tell us a doctor has said you can run again. We keep the day you told us. You can see both
+            in your list of check-ins.
           </li>
           <li>
             <strong>The race ranges we gave you</strong>, to check them against your results. A range is saved whenever it
@@ -185,7 +188,7 @@ const Privacy = () => {
         <p>
           One cookie keeps you logged in for 30 days after your last visit, and never more than 180 days after you signed
           in. While linking a watch is not open, the sample runner’s cookie lasts one day instead, and can also hold how
-          far your clock is from UTC and any chest check-in you try there. While you link a watch, a second one lasts 10 minutes and checks that the brand’s
+          far your clock is from UTC, and a yes to chest pain, trouble breathing or feeling faint if you save one there. While you link a watch, a second one lasts 10 minutes and checks that the brand’s
           reply is meant for you. If the site asks for an invite code, a third one remembers for an hour that you gave a
           valid one. There are no tracking cookies.
         </p>
@@ -197,7 +200,10 @@ const Privacy = () => {
             Download everything we hold about you, in one file. Watch keys, the counters for limits and the technical
             details of a link that work like keys are left out.
           </li>
-          <li>Change your answers and race details, and remove check-ins.</li>
+          <li>
+            Change your answers and race details, and remove check-ins. A yes to chest pain, trouble breathing or feeling
+            faint can be removed after you tell us a doctor has said you can run again.
+          </li>
           <li>Turn AI wording off.</li>
           <li>Unlink a watch, and keep or delete its runs.</li>
           <li>

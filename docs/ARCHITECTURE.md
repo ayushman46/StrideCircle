@@ -45,10 +45,13 @@ Track = {                                     // lives only in memory during imp
   points: [{ t, d, alt, hr }],                // t: wall-clock seconds from start, d: cumulative metres
   pauses: [{ startSec, endSec }] | null,      // explicit pause events when the source has them
 }
-CheckIn = { id, userId, runId, at, pain, area, side, effort, note }
-  // pain: 0 none, 1 niggle, 2 sore, 3 made me stop. effort: 1..10 or null. runId may be null.
+CheckIn = { id, userId, runId, at, pain, area, side, effort, note, clearedAt }
+  // pain: 0 none, 1 a little, 2 sore, 3 made me stop. effort: 1..10 or null. runId may be null.
   // area: 'foot'|'ankle'|'achilles'|'calf'|'shin'|'knee'|'it_band'|'hamstring'|'quad'|'hip'|'glute'|'groin'|'back'|'other'|null
-  // A check-in may also say 'chest' (chest pain, trouble breathing, feeling faint). A past injury may not.
+  // area 'chest' is the yes to the form's first question, "Chest pain, trouble breathing or feeling faint?". It is not among
+  // the places of pain: the form sends `{ unwell: true }` and the server stores area 'chest' with pain 0. An older check-in
+  // that chose "Chest" with a pain level counts the same. A past injury may not be 'chest'.
+  // clearedAt: when the runner said a doctor has cleared them, or null. Only a 'chest' check-in has one.
   // side: 'left'|'right'|'both'|null
 Profile = { declaredLongestKm, declaredLongestAt, declaredRace: { distanceM, timeSec, date }|null,
             pastInjuries: [area], goalDistanceM, planWanted,
@@ -126,7 +129,11 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
   - `planned`: `{ km, jumpPct, level }`, level 'within' (<=10%), 'over' (10-30%), 'far_over' (>30-100%), 'double' (>100%).
   - Claims allowed: "A bigger jump was linked with more injuries in one large study." Caveat always says it is a guide, not a guarantee.
-  - Pain >= 2 in the last 7 days, or a `see_physio` pattern, sets `rest: true`: the headline says rest and the UI hides the distance.
+  - Pain sets the answer by its stage, see "After pain" under `painPattern`. Stage `rest` sets `rest: true`: the headline says
+    not to run and the UI hides the distance. `wait: true` is pain at stage `short` with no run in 30 days: there is nothing to
+    start on until it has gone, so nothing asks for a first run.
+  - On the day after the longest run of the 30 days the headline gives the sum and not a distance for today: "The 10% guide gives
+    33.0 km for one run. It does not tell you how soon." The study behind the guide is about how far, not how soon.
   - A past injury adds a line of caution. It never changes the number.
   - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
 - `honestRecords({ runs, nowIso })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }], confidence, sure, heldBack }`
@@ -172,17 +179,45 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     Not named when 3+ of their own short nights were no slower. Strength is always 'possible', with no number for the effect.
     `easier_effort`: average HR 6+ bpm below the median, or effort <= 3. An easy run is not a bad run: say so. Never call a hard effort "recovery".
   - No matching reason: say plainly that the data does not explain it.
-- `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio'|'stop', area, side, count, headline, detail, runsBefore }`
-  - `stop`: any check-in with area 'chest' and pain >= 1, however old, until the runner removes it (`checkInIds`). Then every answer
-    about running stops and says the same thing: `safeDistance` and `raceRange` have `status: 'stop'`, `weeklyAction` has kind
-    `medical_stop`, `simplePlan` has `status: 'stop'` and no days. No physiotherapist, no cause, no distance. `loadRunner` reads
-    chest check-ins whatever their date. AI never rewords an answer that names a doctor (`reason: 'health'`).
+- `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio'|'stop', area, side, count, headline, detail, runsBefore, care }`
+  - `stop`: any check-in with area 'chest' and no `clearedAt`, whatever its pain level (none included) and whatever its date,
+    a date after "now" included: two servers' clocks differ. It lasts until the runner says a doctor has cleared them
+    (`checkInIds`, `POST /api/checkins/:id/clear`). Then every answer about running stops and says the same thing: `safeDistance`
+    and `raceRange` have `status: 'stop'`, `weeklyAction` has kind `medical_stop`, `simplePlan` has `status: 'stop'` and no days,
+    and a run's explanation is `{ status: 'stop' }` with no verdict and no reasons, on Today, on the run's page and from the
+    wording route (`source: 'code'`, `reason: 'health'`, no call to AI). The run's own numbers stay. No physiotherapist, no
+    cause, no distance. `detail` is two lines: what to do, alone and first, then the rest. `loadRunner` reads chest check-ins
+    whatever their date. A cleared one counts as pain for hard efforts for 21 days from `clearedAt`, and for nothing else.
+    AI never rewords an answer that names a doctor (`reason: 'health'`).
+  - **After pain.** One table decides what every answer says, so that Today, the week's tip, the plan and the pain card cannot
+    disagree. `care.stage` is where the most careful pain of the last 35 days stands. Days are counted from the last check-in
+    that reported it.
+
+    | Pain | no runs (`rest`) | short and easy (`short`) | easy, nothing long (`easy`) | no hard efforts (`no_hard`) | as usual |
+    | --- | --- | --- | --- | --- | --- |
+    | 1, a little | never | days 0 to 7 | to day 14 | to day 21 | after |
+    | 2, sore | days 0 to 7 | to day 14 | to day 21 | to day 28 | after |
+    | 3, made me stop, or any `see_physio` pattern | days 0 to 14 | to day 21 | to day 28 | to day 35 | after |
+
+    Time alone moves it on one stage at a time, never from no runs to as usual in a day. A check-in without pain, made after
+    the pain, moves it on by one stage at once and only one; for a little pain it goes straight to `no_hard`. Nothing shortens
+    the 21 days without hard efforts. Pain again starts the count again. Of two pains the earlier stage is the one given.
+    `rest` says "Do not run until it has settled." (sore) or "Do not run today. Please see a physiotherapist first." (stopped a
+    run, or a pattern), in every answer alike, and never "short and easy" beside it. "Short" is one size everywhere: 6 tenths
+    of the longest run of the 30 days. `tests/engine/combinations.test.js` holds all of this for every combination.
   - Pain in a named place says "a physiotherapist"; with any pain of the last 3 weeks in no named place, "a doctor or a physiotherapist".
   - `runsBefore: [{ runId, startAt, utcOffsetMin, distanceM, longestBeforeM, jumpPct }]`
-  - `see_physio`: same area with pain >= 1 on 3+ separate days in 21 days, or pain 3 on any day in 14, or 2+ days rising to >= 2.
+  - `see_physio`: same area with pain >= 1 on 3+ separate days within 21 days, or 2+ days rising to >= 2, the 21 days counted
+    back from the last report so that a pattern does not come apart as its first day gets older; or pain 3 on any day in 14.
   - `runsBefore`: runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
 - `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: medical_stop, see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
-- `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the safe limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active.
+- `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the safe limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active, see "After pain"; `{ status: 'stop', days: [], headline, detail }` after a yes to chest pain.
+  - A hard effort (`test_effort`, a `quality` day) is offered only to a runner who already runs hard: two hard runs in the last
+    42 days. A hard run is a race, a run the runner rated 8 or more, or one at 93% of their usual pace or quicker over at
+    least three quarters of their usual distance. One quick kilometre is not a hard run. Never with any pain or a cleared
+    chest check-in in the last 21 days, never within 21 days of the first run after a break of 14 days or more, never for a
+    run-walk runner, and never in heat: any run of the last 7 days that felt 28 C or more, or a 4-week median of 28 C. When
+    this week's runs carry no weather, the advice says "not on a hot day", because we cannot check.
 - `mergeRuns(runs)` -> runs with duplicates from two brands removed (same start within 3 min and distance within 5%); keeps the richest `detail`.
 - `factsForAi(kind, answer)` -> small plain object of finished numbers only: no ids, names, coordinates, notes or dates finer than a day.
 - `checkAiText(text, facts)` -> `{ ok, reason }`. Rejects text with any number not present in `facts` (allow rounding shown in facts and words such as "one"), over 600 characters, or medical/diagnostic or guarantee wording.
@@ -214,6 +249,7 @@ listRuns(userId, { sinceIso, beforeIso, limit, outline })                       
 listRaceRuns(userId)                                                                       // marked races, and any copy that started within 6 minutes
 addCheckIn(row, { max }) -> the check-in                                                   // the same answers within a minute give the one already there. Fails with `full` at max
 listCheckIns(userId, { sinceIso, beforeIso, runIds }) deleteCheckIn(userId, id)
+clearCheckIn(userId, id, atIso) -> the check-in or null                                    // sets clearedAt once, and only on a 'chest' check-in
 savePrediction(row, { slack }) -> boolean                                                  // saved only when it differs from the last one for that distance
 listPredictions(userId) listRangesBefore(userId, [{ startAt, distanceM }])                 // the second: the last range before each race, and nothing else
 addConsent({ userId, kind, granted, version, at }) listConsents(userId)                    // append-only
@@ -344,8 +380,10 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - A request can reach a server instance that never saw the runner. Their session cookie is marked `sample`. From it that instance builds
   the same runner again, with the same user id and the same run ids: ids are a hash of the user id and the run's own number.
 - What a visitor adds stays on the instance that got it, and may be gone on the next request. That is never an error.
-  Chest check-ins are the exception, because they stop every answer: the signed cookie carries them (`stop`) and those removed
-  (`gone`), and every instance adds or deletes its copy before it answers.
+  The one exception is a yes to chest pain, trouble breathing or feeling faint: it travels in the signed cookie, so every
+  instance gives the stop on every route. `stop` holds one short row per such check-in (its time, its run, its pain and effort,
+  and when it was cleared) and `gone` those removed after clearing; each request puts the instance's copy in line with the
+  cookie before it answers. The note of a check-in does not travel.
 - `POST /api/demo { utcOffsetMin }` builds the runner around the visitor's day, not the server's: just after midnight in India it is
   still yesterday in UTC, and the plan would start a day early. The offset is checked like the one on a profile, ignored when it is not
   valid, and carried in the signed cookie so that every instance builds the same runner.
@@ -461,7 +499,8 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `POST /api/runs/:id/wording` | `{ text, source: 'ai'\|'code', reason }`. `reason` is null, `demo`, `no_consent`, `brand_rules`, `not_set_up`, `busy`, `failed` or `check_failed` |
 | `GET /api/records` | `{ records }` |
 | `GET /api/race?distanceM=` | `{ race, history: scorePredictions result }` |
-| `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }` |
+| `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }`. The body may be `{ unwell: true }`, the yes to chest pain, trouble breathing or feeling faint. `DELETE` of such a check-in that is not cleared is 409 `needs_doctor` |
+| `POST /api/checkins/:id/clear` | body `{ doctor: true }` -> `{ checkIn, pain }`. The runner says a doctor has cleared them. The check-in stays, with `clearedAt`. 400 without `doctor: true`, 404 for any other check-in |
 | `GET /api/plan` | `{ plan }` |
 | `GET /api/export` | JSON download of everything held on the runner, without tokens. Sent in pieces, `runs` last, each with `localDay`, its day on the runner's clock. If it breaks off half way the connection is cut, so the browser reports a failed download |
 | `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |

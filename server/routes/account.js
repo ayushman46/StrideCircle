@@ -7,6 +7,7 @@ import { clearOauthCookie, clearSessionCookie, inviteCookie } from '../lib/sessi
 import { listReceivers } from '../lib/receivers.js'
 import { endLink, forgetBrand } from '../lib/links.js'
 import { giveSupportCode, isSupportCode } from '../lib/support.js'
+import { loadStop } from '../lib/runner.js'
 import { revokeAtBrand, savePredictions } from '../lib/sync.js'
 import { emptyProfile, isOnboarded, isUuid, parseProfilePatch } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
@@ -36,14 +37,16 @@ const me = async ({ ctx, user, cookies }) => {
   }
   if (!user) {
     return json({
-      user: null, connections: [], consents: currentConsents([]), needsConsent: [], notices: [], onboarded: false, ...site,
+      user: null, connections: [], consents: currentConsents([]), needsConsent: [], notices: [], onboarded: false, stop: null, ...site,
     })
   }
   await giveSupportCode(ctx, user)
-  const [connections, consents, notices] = await Promise.all([
+  const [connections, consents, notices, stop] = await Promise.all([
     ctx.store.listConnections(user.id),
     ctx.store.listConsents(user.id),
     noticesFor(ctx, user),
+    // Every page shows this, also those that give no running answer of their own.
+    loadStop(ctx.store, user),
     countVisit(ctx, user),
   ])
   // Looked up only for a link whose runs may be missing. For all others the next check is nothing to wait for.
@@ -60,6 +63,7 @@ const me = async ({ ctx, user, cookies }) => {
     needsConsent: needsConsent(consents),
     notices: notices.filter((notice) => !notice.readAt).map(({ id, title, body, at }) => ({ id, title, body, at })),
     onboarded: isOnboarded(user.profile),
+    stop,
     ...site,
   })
 }

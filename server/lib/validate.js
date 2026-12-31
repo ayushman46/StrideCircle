@@ -131,7 +131,11 @@ export const parseProfilePatch = (body, nowIso) => {
 }
 
 export const parseCheckIn = (body, nowIso) => {
-  const pain = wholeIn(body.pain, 0, 3, 'Pain must be a number from 0 to 3.')
+  if (body.unwell != null && typeof body.unwell !== 'boolean') throw badRequest('Answer the first question with yes or no.')
+  // Yes to chest pain, trouble breathing or feeling faint. It is kept as the place "chest", as older check-ins have it,
+  // with any pain score or none: the answer is the same.
+  const unwell = body.unwell === true || body.area === CHEST
+  const pain = wholeIn(unwell ? (body.pain ?? 0) : body.pain, 0, 3, 'Pain must be a number from 0 to 3.')
   if (body.area != null && body.area !== CHEST && !AREAS.includes(body.area)) throw badRequest('Pick the sore area from the list.')
   if (body.side != null && !SIDES.includes(body.side)) throw badRequest('Side must be left, right or both.')
   if (body.runId != null && !isUuid(body.runId)) throw badRequest('We could not find that run.')
@@ -146,8 +150,8 @@ export const parseCheckIn = (body, nowIso) => {
     // A phone clock a few minutes fast must not put a check-in in the future.
     at: at > nowIso ? nowIso : at,
     pain,
-    area: pain > 0 ? (body.area ?? null) : null,
-    side: pain > 0 && body.area && body.area !== CHEST ? (body.side ?? null) : null,
+    area: unwell ? CHEST : pain > 0 ? (body.area ?? null) : null,
+    side: !unwell && pain > 0 && body.area ? (body.side ?? null) : null,
     effort,
     note: cleanText(body.note),
   }

@@ -71,3 +71,14 @@
   margin-bottom: var(--space-3);
   color: var(--ink-soft);
 }
+
+/* A check-in that stops the answers has the question about a doctor under it, never a one-tap way to remove it. */
+.check-in-page .past .run-again {
+  grid-column: 2 / -1;
+  margin-top: var(--space-2);
+}
+
+.check-in-page .past .run-again .link-button {
+  grid-area: auto;
+  margin-block: 0;
+}

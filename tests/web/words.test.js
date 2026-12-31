@@ -72,7 +72,7 @@ describe('an answer to rest', () => {
   it('leads with the pain and keeps the working with the numbers', () => {
     assert.equal(answer.rest, true)
     const laid = layOut(answer)
-    assert.match(laid.lead, /^You reported pain/)
+    assert.match(laid.lead, /^You reported left calf pain today\. Do not run until it has settled\./)
     assert.ok(!laid.lead.includes('10.4 km'), laid.lead)
     assert.equal(laid.tucked.length, 1)
     assert.match(laid.tucked[0], /^Your longest run in the last 30 days was 10\.4 km/)

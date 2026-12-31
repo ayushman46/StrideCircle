@@ -2,7 +2,11 @@ import { DAY, HOUR } from './support/runner.js'
 import { expect, test } from './support/fixtures.js'
 import { arrive, heading, nav } from './support/steps.js'
 
-const REST = 'Rest today, or keep any run short and easy.'
+const SORE = 'Do not run until it has settled.'
+const SEEN = 'Do not run today. Please see a physiotherapist first.'
+const STOP = 'Stop running and get medical help now.'
+const CALL = 'Call your local emergency number if you have chest pain, trouble breathing or feel faint.'
+const ASK = 'Chest pain, trouble breathing or feeling faint?'
 
 async function report(page, pain, area) {
   await page.getByLabel(pain, { exact: true }).check()
@@ -25,14 +29,17 @@ test('pain in a check-in turns the distance into rest, and removing it brings th
   await page.getByRole('button', { name: 'Save check-in' }).click()
 
   await expect(page.getByText('Check-in saved.')).toBeVisible()
-  await expect(heading(page)).toHaveText(REST)
+  await expect(heading(page)).toHaveText(SORE)
   await expect(page.getByLabel('What does your plan say today?')).toHaveCount(0)
   await expect(page.getByRole('figure')).toHaveCount(0)
+  // Nothing on the page says how to run today.
+  await expect(page.getByRole('main')).not.toContainText(/short and easy|keep it easy/i)
 
-  await page.getByRole('link', { name: 'See a simple 7-day plan' }).click()
+  await page.goto('/plan')
   await expect(heading(page)).toHaveText('A simple plan for the next 7 days')
-  await expect(page.getByText('Longer run')).toHaveCount(0)
-  await expect(page.getByText('Faster run')).toHaveCount(0)
+  await expect(page.getByRole('main')).toContainText('No runs planned.')
+  await expect(page.getByRole('main')).toContainText('Do not run until the pain has settled. Then check in without pain.')
+  await expect(page.getByText(/Easy run|Longer run|Faster run/)).toHaveCount(0)
 
   await nav(page, 'Runs').click()
   await page.getByRole('link', { name: /Mon,? 16 Nov/ }).click()
@@ -50,15 +57,16 @@ test('the same sore spot on three days says to see a physiotherapist', async ({ 
   await arrive(page, brands)
   for (const day of [1, 2, 3]) {
     await page.goto('/check-in')
-    await report(page, 'A niggle', 'Knee')
+    await report(page, 'A little', 'Knee')
     await expect(heading(page)).toHaveText('Check-in saved')
     if (day < 3) await skip(DAY)
   }
   await expect(page.getByRole('region', { name: 'Pain' })).toContainText(/physiotherapist/)
   await page.getByRole('link', { name: 'Open Today' }).click()
   await expect(page.getByRole('region', { name: 'Pain' })).toContainText(/physiotherapist/)
-  await expect(heading(page)).toHaveText(REST)
+  await expect(heading(page)).toHaveText(SEEN)
   await expect(page.getByText('13.2 km').filter({ visible: true })).toHaveCount(0)
+  await expect(page.getByRole('main')).not.toContainText(/short and easy/i)
 })
 
 test('a check-in without pain keeps the distance and is not asked for twice', async ({ page, brands, skip }) => {
@@ -73,26 +81,36 @@ test('a check-in without pain keeps the distance and is not asked for twice', as
   await expect(page.getByRole('button', { name: 'Check in', exact: true })).toHaveCount(0)
 })
 
-test('Chest stops every answer about running until the runner says a doctor has cleared them', async ({ page, brands }) => {
-  const STOP = 'Stop running and get medical help now.'
+test('yes to chest pain, trouble breathing or feeling faint stops every answer until a doctor has cleared the runner', async ({ page, brands }) => {
   await arrive(page, brands)
+  // A run explained before the stop, so that the page has reasons to take away.
+  await nav(page, 'Runs').click()
+  await page.getByRole('link', { name: /Mon,? 16 Nov/ }).click()
+  await expect(page.getByRole('heading', { name: /^The reasons? we found$/ })).toBeVisible()
+  const runUrl = page.url()
+
   await page.goto('/check-in')
-  await expect(page.getByText('For chest pain, trouble breathing or feeling faint, stop and get medical help now.')).toBeVisible()
-  await page.getByLabel('A niggle', { exact: true }).check()
-  await page.getByLabel('Chest', { exact: true }).check()
-  await expect(page.getByRole('status').filter({ hasText: STOP })).toContainText('call your local emergency number')
-  await expect(page.getByRole('group', { name: 'Which side?' })).toHaveCount(0)
+  // The question stands first and "No" is already chosen: nobody else has to tap it.
+  const first = page.getByRole('group').first()
+  await expect(first).toContainText(ASK)
+  await expect(first.getByLabel('No', { exact: true })).toBeChecked()
+  await expect(page.getByLabel('Chest', { exact: true })).toHaveCount(0)
+  await first.getByLabel('Yes', { exact: true }).check()
+  // What to do is said at once, before anything is saved, and the questions about pain go away.
+  await expect(page.getByRole('status').filter({ hasText: STOP })).toContainText(CALL)
+  await expect(page.getByRole('group', { name: 'Any pain?' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save check-in' }).click()
   await expect(heading(page)).toHaveText('Check-in saved')
   const help = page.getByRole('region', { name: 'Medical help' })
-  await expect(help).toContainText(STOP)
-  await expect(help).not.toContainText(/physiotherapist/)
+  await expect(help.first()).toContainText(STOP)
+  await expect(help.first()).toContainText(CALL)
+  await expect(page.getByRole('main')).not.toContainText(/physiotherapist/)
 
   await page.getByRole('link', { name: 'Open Today' }).click()
   await expect(heading(page)).toHaveText(STOP)
   await expect(page.getByLabel('What does your plan say today?')).toHaveCount(0)
   await expect(page.getByText('One thing to do this week')).toHaveCount(0)
-  await expect(page.getByRole('main')).not.toContainText(/13\.2 km|physiotherapist/)
+  await expect(page.getByRole('main')).not.toContainText(/13\.2 km|physiotherapist|was slower|was faster|likely/)
   await nav(page, 'Race').click()
   await expect(heading(page)).toHaveText(STOP)
   await expect(page.getByRole('heading', { name: /race time/ })).toHaveCount(0)
@@ -100,12 +118,85 @@ test('Chest stops every answer about running until the runner says a doctor has 
   await expect(page.getByRole('region', { name: 'Medical help' })).toContainText(STOP)
   await expect(page.getByText(/Easy run|Longer run|Rest, or a walk/)).toHaveCount(0)
 
-  // The way back takes two steps, and the first one can be left.
+  // The run keeps its numbers and loses its reasons.
+  await page.goto(runUrl)
+  await expect(page.getByRole('region', { name: 'Medical help' })).toContainText(CALL)
+  await expect(page.getByRole('heading', { name: /^The reasons? we found$/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Clock time and watch time' })).toBeVisible()
+  // The pages with no running advice of their own say it shortly, above everything else.
+  for (const path of ['/runs', '/records', '/more', '/settings']) {
+    await page.goto(path)
+    const banner = page.getByRole('region', { name: 'Medical help' })
+    await expect(banner).toContainText(STOP)
+    await expect(banner).toContainText(CALL)
+    await expect(banner.getByRole('link', { name: 'Read more on Today' })).toBeVisible()
+  }
+
+  // It cannot be removed with one tap from the list: there, too, the way back is the question about a doctor.
+  await page.goto('/check-in')
+  const item = page.getByRole('listitem').filter({ hasText: `${ASK.replace('?', '')}: yes.` })
+  await expect(item).toContainText('This stops your running answers.')
+  await expect(item.getByRole('button', { name: /Remove/ })).toHaveCount(0)
+  await item.getByRole('button', { name: 'A doctor has said I can run again' }).click()
+  await expect(item).toContainText('Only say yes if a doctor has told you that you can run again.')
+  await item.getByRole('button', { name: 'Not now' }).click()
+
+  // Two steps, and the first one can be left.
   await page.goto('/today')
   await page.getByRole('button', { name: 'A doctor has said I can run again' }).click()
   await page.getByRole('button', { name: 'Not now' }).click()
   await expect(heading(page)).toHaveText(STOP)
   await page.getByRole('button', { name: 'A doctor has said I can run again' }).click()
-  await page.getByRole('button', { name: 'Remove it' }).click()
+  await page.getByRole('button', { name: 'Yes, a doctor has said so' }).click()
   await expect(heading(page)).toHaveText('Up to 13.2 km is a sensible limit today.')
+
+  // The check-in is still there, marked, and can now be removed like any other.
+  await page.goto('/check-in')
+  await expect(page.getByRole('region', { name: 'Medical help' })).toHaveCount(0)
+  await expect(item).toContainText(/Cleared by a doctor, you told us on \d+ \w+/)
+  await item.getByRole('button', { name: /Remove check-in/ }).click()
+  await expect(page.getByText('Check-in removed.')).toBeVisible()
+  await expect(item).toHaveCount(0)
+})
+
+test('a second tab that was open before the stop does not go on giving running advice', async ({ page, brands, context }) => {
+  await arrive(page, brands)
+  const other = await context.newPage()
+  await other.goto('/today')
+  await expect(heading(other)).toHaveText('Up to 13.2 km is a sensible limit today.')
+
+  await page.goto('/check-in')
+  await page.getByRole('group').first().getByLabel('Yes', { exact: true }).check()
+  await page.getByRole('button', { name: 'Save check-in' }).click()
+  await expect(heading(page)).toHaveText('Check-in saved')
+
+  // A typed distance in the old tab asks the server, and its answer wins over what the tab remembered.
+  await other.getByLabel('What does your plan say today?').fill('12')
+  await expect(heading(other)).toHaveText(STOP)
+  await expect(other.getByText('Checking that distance')).toHaveCount(0)
+  await expect(other.getByRole('main')).not.toContainText(/13\.2 km|Inside the limit/)
+  await other.close()
+})
+
+test('a page left open learns of the stop by itself within a few minutes, with nothing typed or tapped', async ({ page, brands, context }) => {
+  await arrive(page, brands)
+  const today = await context.newPage()
+  await today.goto('/today')
+  await expect(heading(today)).toHaveText('Up to 13.2 km is a sensible limit today.')
+  const runs = await context.newPage()
+  await runs.goto('/runs')
+  await expect(runs.getByRole('region', { name: 'Medical help' })).toHaveCount(0)
+
+  await page.goto('/check-in')
+  await page.getByRole('group').first().getByLabel('Yes', { exact: true }).check()
+  await page.getByRole('button', { name: 'Save check-in' }).click()
+  await expect(heading(page)).toHaveText('Check-in saved')
+
+  // Once: all tabs share this clock, and a second jump would make an answer still on its way look minutes late.
+  await today.bringToFront()
+  await today.clock.fastForward(5 * 60_000)
+  await expect(heading(today)).toHaveText(STOP)
+  await expect(today.getByRole('main')).not.toContainText('13.2 km')
+  await runs.bringToFront()
+  await expect(runs.getByRole('region', { name: 'Medical help' })).toContainText(CALL)
 })

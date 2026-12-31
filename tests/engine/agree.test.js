@@ -12,7 +12,7 @@ describe('the plan, the weekly tip and the distance for today', () => {
   // A hard effort is only suggested to somebody who already runs hard, so every third runner here does: one run in three
   // is clearly quicker than the rest.
   const quicker = (run, i) => (i % 3 ? run : { ...run, timerSec: Math.round(run.timerSec * 0.85), elapsedSec: Math.round(run.elapsedSec * 0.85) })
-  const people = Array.from({ length: 900 }, (_, n) => {
+  const people = Array.from({ length: 1500 }, (_, n) => {
     const runner = randomRunner(random)
     return n % 3 ? runner : { ...runner, runs: runner.runs.map(quicker) }
   })
@@ -116,8 +116,8 @@ describe('the plan, the weekly tip and the distance for today', () => {
     each(({ input, safe }) => {
       if (safe.status !== 'ok' || !input.profile.pastInjuries.length) return
       // The reason to rest is the most urgent of all, and it opens the answer instead of sitting in the caution.
-      if (safe.rest) assert.match(safe.detail, /^(?:You reported pain|Please see (?:a doctor or )?a physiotherapist)/)
-      else assert.match(safe.caveat, /past injury|niggle|sore spot|break|days ago|big step/)
+      if (safe.rest) assert.match(safe.detail, /^You reported [a-zA-Z ]*pain (?:today|yesterday|\d+ days ago)\. Do not run until /)
+      else assert.match(safe.caveat, /past injury|hard efforts for later|break|days ago|big step/)
     })
   })
   test('every sentence is calm, and has no broken value in it', () => {

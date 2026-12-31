@@ -52,7 +52,7 @@ const Plan = () => {
   if (query.isPending) return <Loading wide />
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />
 
-  const { days, note, status } = query.data.plan
+  const { days, note, status, headline, detail } = query.data.plan
   const intro = (
     <div className="page-intro span">
       <h1>A simple plan for the next 7 days</h1>
@@ -64,7 +64,6 @@ const Plan = () => {
 
   // A chest check-in: no plan, and the same words as on Today.
   if (status === 'stop') {
-    const [headline, detail] = split(note)
     return (
       <div className="page plan-page">
         {intro}

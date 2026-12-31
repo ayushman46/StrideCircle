@@ -1,5 +1,5 @@
 import { painPattern } from '../../shared/engine/index.js'
-import { HttpError, json, notFound } from '../lib/http.js'
+import { badRequest, HttpError, json, notFound } from '../lib/http.js'
 import { loadRunner } from '../lib/runner.js'
 import { sampleCookieWith } from '../lib/session.js'
 import { CHEST, isUuid, parseCheckIn } from '../lib/validate.js'
@@ -12,20 +12,22 @@ const currentPain = async (ctx, user) => {
 }
 
 /**
- * For STORE=sample. The cookie to send after a chest check-in was added or removed: the next request may reach a
- * server instance that has never seen it, and it stops every answer about running. Nothing for any other check-in.
+ * For STORE=sample. The cookie to send after a chest check-in was added, cleared or removed: the next request may
+ * reach a server instance that has never seen it, and it stops every answer about running. Nothing for any other
+ * check-in.
  */
-const chestCookie = (ctx, session, { added, removed }) => {
+const chestCookie = (ctx, session, { kept, removed }) => {
   if (!ctx.config.sampleOnly || !session?.sample) return {}
-  const changed = added ?? removed
+  const changed = kept ?? removed
   if (changed?.area !== CHEST) return {}
   // A check-in is known by its time and its run, as its id is: two can be saved in the same millisecond.
   const [at, runId] = [Date.parse(changed.at), changed.runId ?? 0]
   const isOther = (item) => !(Array.isArray(item) && item[0] === at && (item[1] ?? 0) === runId)
   const others = (Array.isArray(session.stop) ? session.stop : []).filter(isOther)
   const gone = (Array.isArray(session.gone) ? session.gone : []).filter(isOther)
-  const next = added
-    ? { stop: [...others, [at, runId, added.pain, added.effort ?? 0]], gone }
+  const cleared = kept?.clearedAt ? Date.parse(kept.clearedAt) : 0
+  const next = kept
+    ? { stop: [...others, [at, runId, kept.pain, kept.effort ?? 0, ...(cleared ? [cleared] : [])]], gone }
     : { stop: others, gone: [...gone, runId ? [at, runId] : [at]] }
   return { 'Set-Cookie': sampleCookieWith(session, next, { ...ctx.cookies, nowMs: ctx.nowMs() }) }
 }
@@ -44,7 +46,7 @@ const add = async ({ ctx, user, session, readBody }) => {
     if (error.code !== 'full') throw error
     throw new HttpError(409, 'check_ins_full', 'You have 2,000 check-ins, the most we can keep. Delete an old one, then save this one again.')
   }
-  const headers = chestCookie(ctx, session, { added: checkIn })
+  const headers = chestCookie(ctx, session, { kept: checkIn })
   return json({ checkIn, pain: (await currentPain(ctx, user)).pain }, { status: 201, headers })
 }
 
@@ -55,11 +57,29 @@ const list = async ({ ctx, user }) => {
   return json({ checkIns: checkIns.map((item) => ({ ...item, runId: keptId(item.runId) })), pain })
 }
 
+const findChest = async (ctx, user, id) =>
+  isUuid(id) ? ((await ctx.store.listCheckIns(user.id, { area: CHEST })).find((item) => item.id === id.toLowerCase()) ?? null) : null
+
+/**
+ * The runner says that a doctor has said they can run again. The check-in stays, marked with the time, and the
+ * answers come back. It is the only way an answer of yes to chest pain stops counting.
+ */
+const clear = async ({ ctx, user, session, params, readBody }) => {
+  if ((await readBody()).doctor !== true) throw badRequest('Say that a doctor has said you can run again.')
+  const chest = await findChest(ctx, user, params.id)
+  if (!chest) throw notFound('We could not find that check-in.')
+  const checkIn = await ctx.store.clearCheckIn(user.id, chest.id, ctx.nowIso())
+  if (!checkIn) throw notFound('We could not find that check-in.')
+  return json({ checkIn, pain: (await currentPain(ctx, user)).pain }, { headers: chestCookie(ctx, session, { kept: checkIn }) })
+}
+
 const remove = async ({ ctx, user, session, params }) => {
-  const id = isUuid(params.id) ? params.id.toLowerCase() : null
-  // Read first only for a sample runner: a chest check-in that goes must go on every server instance.
-  const chest = id && ctx.config.sampleOnly ? (await ctx.store.listCheckIns(user.id, { area: CHEST })).find((item) => item.id === id) : null
-  const removed = id !== null && (await ctx.store.deleteCheckIn(user.id, params.id))
+  const chest = await findChest(ctx, user, params.id)
+  // Removing it must not be a way round the question about a doctor, from the list or from anywhere else.
+  if (chest && !chest.clearedAt) {
+    throw new HttpError(409, 'needs_doctor', 'This check-in stops your running answers. Tell us first that a doctor has said you can run again.')
+  }
+  const removed = isUuid(params.id) && (await ctx.store.deleteCheckIn(user.id, params.id.toLowerCase()))
   // Another server instance may hold a check-in that was added to a sample runner. Here it is gone already.
   if (!removed && !ctx.config.sampleOnly) throw notFound('We could not find that check-in.')
   return json({ ok: true }, { headers: chestCookie(ctx, session, { removed: chest }) })
@@ -68,5 +88,6 @@ const remove = async ({ ctx, user, session, params }) => {
 export const checkInRoutes = [
   ['GET', '/checkins', list],
   ['POST', '/checkins', add],
+  ['POST', '/checkins/:id/clear', clear],
   ['DELETE', '/checkins/:id', remove],
 ]

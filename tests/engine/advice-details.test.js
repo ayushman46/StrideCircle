@@ -207,17 +207,22 @@ describe('why to stay below the limit', () => {
 
   test('the most serious reason is the one given', () => {
     const SAME_PLACE = 'Your knee is where you told us about a past injury. In one study of 224 runners, those who had been injured before were about twice as likely to be injured again, so it is worth being extra careful with it.'
-    const SORE = 'You reported a sore spot in the last 14 days, so stay well inside this and keep it easy.'
+    const LATER = (told, when) => `You reported ${told} ${when}, so leave hard efforts for later.`
     const BACK = 'You are just back from a break of 46 days, so stay well inside this for now.'
     const JUMP = 'Your 9.0 km run on 27 Jun was already a big step, so keep the next few days easy.'
-    // A niggle is told in the headline. What stays here is that it is in the place of the old injury.
+    // A little pain is told in the headline. What stays here is that it is in the place of the old injury.
     assert.equal(caveat(back, [check(7, 1)], past), SAME_PLACE)
-    assert.equal(safe(back, { checkIns: [check(7, 1)], profile: past }).headline, 'You reported a knee niggle. Keep today short and easy, well under 5.5 km.')
+    assert.equal(safe(back, { checkIns: [check(7, 1)], profile: past }).headline, 'You reported a little left knee pain. Keep today short and easy, well under 5.5 km.')
     assert.match(caveat(ten, [check(7, 1, 'hip')], past), /^You told us about a past injury\./)
     assert.equal(caveat(back, [check(7, 1)]), BACK)
-    assert.equal(caveat(back, [check(8, 1)]), SORE)
-    assert.equal(caveat(jump, [check(14, 2)]), SORE)
-    assert.equal(caveat(back, [check(14.1, 2)]), BACK)
+    // While pain asks for short or easy runs the headline says so, and the caution is free for the next reason.
+    assert.equal(safe(back, { checkIns: [check(8, 1)] }).headline, 'You reported a little left knee pain. Keep today easy, and inside 5.5 km.')
+    assert.equal(caveat(back, [check(8, 1)]), BACK)
+    assert.equal(safe(jump, { checkIns: [check(14, 2)] }).headline, 'You reported left knee pain. Keep today short and easy, well under 9.9 km.')
+    // Once it only keeps hard efforts away, it is said here, before anything else.
+    assert.equal(caveat(back, [check(14.1, 1)]), LATER('a little left knee pain', '14 days ago'))
+    assert.equal(caveat(jump, [check(21.5, 2)]), LATER('left knee pain', '21 days ago'))
+    assert.equal(caveat(back, [check(21.1, 1)]), BACK)
     assert.equal(caveat(jump, [], past), JUMP)
     assert.match(caveat(ten, [], past), /^You told us about a past injury\./)
     for (const pastInjuries of [[], null, 'knee']) assert.equal(safe(ten, { profile: { pastInjuries } }).caveat, GUIDE.trim())
@@ -226,11 +231,13 @@ describe('why to stay below the limit', () => {
   })
 
   test('a reason to rest opens the answer, and the caution keeps only the guide and an old injury in the same place', () => {
-    const REST = 'You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see a physiotherapist. '
-    const PHYSIO = 'Please see a physiotherapist first. Until then, rest or keep any run short and easy. '
+    const REST = 'You reported left knee pain 7 days ago. Do not run until it has settled. Then check in without pain. If it keeps coming back, see a physiotherapist. '
+    const SEEN = (when) => `You reported left knee pain ${when}. Do not run until a physiotherapist has seen it, or until it has gone and you have checked in without pain. `
+    const PHYSIO = SEEN('8 days ago')
     const plain = safe(back).detail
     assert.match(plain, /^Your longest run in the last 30 days was 5\.0 km on 26 Jun\./)
-    for (const [checkIns, opening] of [[[check(7, 2)], REST], [[check(8, 3)], PHYSIO], [[check(7, 2), check(8, 3)], REST]]) {
+    // Of two reasons, the one that asks to be seen is the one given.
+    for (const [checkIns, opening] of [[[check(7, 2)], REST], [[check(8, 3)], PHYSIO], [[check(7, 2), check(8, 3)], PHYSIO]]) {
       const answer = safe(back, { checkIns, profile: { pastInjuries: ['hip'] } })
       assert.equal(answer.detail, opening + plain)
       assert.equal(answer.caveat, GUIDE.trim())
@@ -238,10 +245,10 @@ describe('why to stay below the limit', () => {
     }
     // Without a recent run there is no number to explain, and no other caution either.
     const away = [makeRun({ startAt: ago(60) })]
-    const resting = safe(away, { checkIns: [check(1, 2)] })
-    assert.equal(resting.detail, REST + safe(away).detail)
+    const resting = safe(away, { checkIns: [check(7, 2)] })
+    assert.equal(resting.detail, `${REST}Your last run we know of was on 1 May. After a break we cannot give a fair distance.`)
     assert.equal(resting.caveat, null)
-    assert.equal(safe([], { checkIns: [check(10, 3)] }).detail, `${PHYSIO}We have no recent runs to work from. One number from you is enough to start.`)
+    assert.equal(safe([], { checkIns: [check(10, 3)] }).detail, `${SEEN('10 days ago')}We have no recent runs to work from. One number from you is enough to start.`)
     assert.equal(safe([], { checkIns: [check(10, 3)] }).caveat, null)
   })
 
@@ -250,10 +257,15 @@ describe('why to stay below the limit', () => {
       assert.equal(safe(runs, { checkIns }).rest, true)
     }
     const painful = safe(ten, { checkIns: [check(1, 2)] })
-    assert.equal(painful.headline, 'Rest today, or keep any run short and easy.')
+    assert.equal(painful.headline, 'Do not run until it has settled.')
+    assert.equal(safe(ten, { checkIns: [check(13, 3)] }).headline, 'Do not run today. Please see a physiotherapist first.')
+    assert.equal(safe(ten, { checkIns: [check(13, 3, null)] }).headline, 'Do not run today. Please see a doctor or a physiotherapist first.')
     assert.equal(painful.numbers[3].label, 'Guide once you are free of pain')
     assert.equal(safe(ten).numbers[3].label, 'Guide for today')
-    assert.equal(safe([makeRun({ startAt: ago(60) })], { checkIns: [check(1, 2)] }).headline, 'Rest today, and start short once the pain has gone.')
+    assert.equal(safe([makeRun({ startAt: ago(60) })], { checkIns: [check(1, 2)] }).headline, 'Do not run until it has settled.')
+    // A little pain and no recent run: there is no day to start on until it has gone.
+    const waiting = safe([makeRun({ startAt: ago(60) })], { checkIns: [check(1, 1)] })
+    assert.deepEqual([waiting.headline, waiting.rest, waiting.wait], ['You reported a little left knee pain. Start short once it has gone.', false, true])
   })
 
   test('being just back changes the headline, the number stays', () => {
@@ -265,14 +277,14 @@ describe('why to stay below the limit', () => {
 
 describe('what the pain pattern says', () => {
   const pattern = (checkIns, runs = []) => painPattern({ checkIns, runs, nowIso: NOW })
-  const END = ' That is worth having checked in person. This site cannot tell you what is causing it. Until then, rest or keep runs short and easy, and stop if it hurts.'
+  const END = ' That is worth having checked in person. This site cannot tell you what is causing it. Until then, do not run. If the pain has gone, check in without pain.'
 
   test('for each reason to see a physiotherapist', () => {
     for (const [checkIns, where, why] of [
-      [[check(14, 3, 'achilles')], 'left Achilles pain', 'You reported pain that made you stop a run in the last 14 days.'],
-      [[check(1, 1), check(3, 1), check(21, 1)], 'left knee pain', 'You reported it on 3 days in the last 3 weeks.'],
-      [[check(8, 1, 'it_band'), check(2, 2, 'it_band', { side: 'both' })], 'outer thigh or knee pain', 'You reported it on 2 days in the last 3 weeks, and it was worse the last time.'],
-      [[check(2, 3, 'elbow')], 'pain', 'You reported pain that made you stop a run in the last 14 days.'],
+      [[check(14, 3, 'achilles')], 'left Achilles pain', 'You reported pain that made you stop a run 14 days ago.'],
+      [[check(1, 1), check(3, 1), check(21, 1)], 'left knee pain', 'You reported it on 3 days within 3 weeks.'],
+      [[check(8, 1, 'it_band'), check(2, 2, 'it_band', { side: 'both' })], 'outer thigh or knee pain', 'You reported it on 2 days within 3 weeks, and it was worse the last time.'],
+      [[check(2, 3, 'elbow')], 'pain', 'You reported pain that made you stop a run 2 days ago.'],
     ]) {
       const answer = pattern(checkIns)
       assert.equal(answer.status, 'see_physio')
@@ -283,10 +295,10 @@ describe('what the pain pattern says', () => {
 
   test('while there is no clear pattern', () => {
     assert.equal(pattern([check(2, 1)]).headline, 'Keep an eye on your left knee.')
-    assert.match(pattern([check(2, 1)]).detail, /^You reported left knee pain on 1 day in the last 3 weeks\./)
+    assert.equal(pattern([check(2, 1)]).detail, 'You reported a little left knee pain 2 days ago. Keep runs short and easy, and stop if it hurts. Check in after each one.')
     assert.equal(pattern([check(4, 1), check(2, 1, 'knee', { side: null })]).side, 'left', 'a side left out is not another side')
     assert.equal(pattern([check(2, 1, null, { side: null })]).headline, 'Keep an eye on that pain.')
-    assert.match(pattern([check(2, 1, null, { side: null })]).detail, /^You reported pain on 1 day/)
+    assert.match(pattern([check(2, 1, null, { side: null })]).detail, /^You reported a little pain 2 days ago\./)
   })
 
   test('about the place that matters most: how serious, how sore, how often, how recent', () => {
@@ -330,13 +342,16 @@ describe('the week', () => {
   const NORMAL = /^No run here goes past today's guide of/
 
   for (const [name, input, kind, headline, days, note] of [
-    ['pain that stopped a run', { runs: regular(), checkIns: [check(1, 3)] }, 'see_physio', /physiotherapist about your left knee/, '- - - - - - -', /^No runs planned\. See a physio/],
-    ['a niggle that keeps coming back', { runs: regular(), checkIns: [check(15, 1), check(12, 1), check(9, 1)] }, 'see_physio', /physiotherapist about your left knee/, '- - - - - - -', /^No runs planned\. See a physio/],
-    ['sore', { runs: regular(), checkIns: [check(1, 2)] }, 'ease_pain', /^Rest until the pain settles/, '- - - e3.2 - - e3.2', /^Short, easy runs only/],
+    ['pain that stopped a run', { runs: regular(), checkIns: [check(1, 3)] }, 'see_physio', /physiotherapist about your left knee/, '- - - - - - -', /^No runs planned\. Please see a physiotherapist first\. If the pain has gone, check in without pain\.$/],
+    ['a niggle that keeps coming back', { runs: regular(), checkIns: [check(15, 1), check(12, 1), check(9, 1)] }, 'see_physio', /physiotherapist about your left knee/, '- - - - - - -', /^No runs planned\. Please see a physio/],
+    ['sore', { runs: regular(), checkIns: [check(1, 2)] }, 'ease_pain', /^Do not run until it has settled\.$/, '- - - - - - -', /^No runs planned\. Do not run until the pain has settled\. Then check in without pain\.$/],
     ['a niggle', { runs: regular(), checkIns: [check(1, 1)] }, 'ease_pain', /^Keep every run short and easy/, 'e4.8 - - e4.8 - - e4.8', /^Short, easy runs only/],
     ['a niggle, two runs a week', { runs: regular({ perWeek: 2 }), checkIns: [check(1, 1)] }, 'ease_pain', /./, 'e4.8 - - e4.8 - - -', /^Short/],
     ['a niggle after running today', { runs: [...regular(), ranToday], checkIns: [check(0, 1)] }, 'ease_pain', /./, '- e4.8 - - e4.8 - -', /^Short/],
-    ['sore ten days ago', { runs: regular(), checkIns: [check(10, 2)] }, 'ease_pain', /^Keep every run easy for another week/, 'e6 - e6 - - e6 -', /in the last 14 days\.$/],
+    ['sore ten days ago', { runs: regular(), checkIns: [check(10, 2)] }, 'ease_pain', /^Keep every run short and easy this week\.$/, 'e4.8 - - e4.8 - - e4.8', /^Short, easy runs only, because you reported left knee pain 10 days ago\.$/],
+    ['sore sixteen days ago', { runs: regular(), checkIns: [check(16, 2)] }, 'ease_pain', /^Keep every run easy this week\.$/, 'e6 - e6 - - e6 -', /^All easy this week, because you reported left knee pain 16 days ago\.$/],
+    ['sore, then a check-in without pain', { runs: regular(), checkIns: [check(2, 2), check(1, 0)] }, 'ease_pain', /^Keep every run short and easy this week\.$/, 'e4.8 - - e4.8 - - e4.8', /^Short, easy runs only/],
+    ['pain that stopped a run, sixteen days ago', { runs: regular(), checkIns: [check(16, 3)] }, 'ease_pain', /^Keep every run short and easy this week\.$/, 'e4.8 - - e4.8 - - e4.8', /If it has not gone, do not run, and see a physiotherapist\.$/],
     ['a niggle that cleared', { runs: regular(fresh), checkIns: [check(10, 1), check(8, 0)] }, 'keep_going', /./, 'e6 - e6 - - l8 -', NORMAL],
     ['a big jump', { runs: jump }, 'recover_from_jump', /^Keep the rest of this week easy/, 'e6 - e6 - - e6 -', /your 9\.0 km run was a bigger step/],
     ['away for two months', { runs: [makeRun({ startAt: ago(60) })] }, 'start_short', /^Start with short, easy runs this week\.$/, 'e2.5 - - e2.5 - - -', /^Two short runs/],
@@ -344,7 +359,7 @@ describe('the week', () => {
     ['away, with shorter runs long ago', { runs: Array.from({ length: 20 }, (_, i) => makeRun({ startAt: ago(60 + i), distanceM: i < 10 ? 4000 : 2000 })) }, 'start_short', /./, 'e2 - - e2 - - -', /^Two short runs/],
     ['away, a false start yesterday', { runs: [makeRun({ startAt: ago(60), distanceM: 800 }), makeRun({ startAt: ago(1), distanceM: 100 })] }, 'start_short', /./, '- e0.5 - - e0.5 - -', /./],
     ['new', {}, 'start_short', /^Start with short, easy runs this week\.$/, 'e2 - - e2 - - -', /^Two short runs/],
-    ['new, with pain', { checkIns: [check(1, 1)] }, 'ease_pain', /./, '- - - - - - -', /while you have pain/],
+    ['new, with pain', { checkIns: [check(1, 1)] }, 'ease_pain', /^Start short once the pain has gone\.$/, '- - - - - - -', /^No runs planned yet\. Start short once the pain has gone\.$/],
     ['back from a break', { runs: [70, 65, 60, 55, 10, 7].map((day) => makeRun({ startAt: ago(day), distanceM: 9000 })) }, 'start_short', /short and easy for now/, 'e4.5 - - e4.5 - - -', /a break of 45 days/],
     ['back, never ran far', { runs: [70, 55, 10].map((day) => makeRun({ startAt: ago(day), distanceM: 5000 })) }, 'start_short', /./, 'e3 - - e3 - - -', /./],
     ['only a distance we were told', { profile: { declaredLongestKm: 6, declaredLongestAt: ago(2) } }, 'add_easy_run', /^Record one/, 'e3.6 - - l6 - - -', NORMAL],
@@ -396,7 +411,8 @@ describe('the week', () => {
     assert.deepEqual(notes([1.5, 3, 7].map((day) => makeRun({ startAt: ago(day) }))), [EASY, EASY, LONG])
     // Three a week as a habit keeps its faster run.
     assert.deepEqual(notes(regular(fresh)), [EASY, EASY, LONG])
-    assert.deepEqual(notes(used(regular(fresh))), [EASY, 'Warm up, run a few short faster stretches, then finish easy.', LONG])
+    // These runs carry no weather, so the faster run says what we cannot check.
+    assert.deepEqual(notes(used(regular(fresh))), [EASY, 'Warm up, run a few short faster stretches, then finish easy. Not on a hot day.', LONG])
   })
 
   test('says why an effort is worth doing', () => {
@@ -410,17 +426,17 @@ describe('the week', () => {
   test('gives the details that go with each answer', () => {
     const detail = (input) => ask(input).detail
     assert.match(detail({ runs: jump }), /^Your 9\.0 km run was 50% longer than anything in the 30 days before it\./)
-    assert.match(detail({ runs: regular(), checkIns: [check(1, 1, 'it_band')] }), /^You reported outer thigh or knee pain in the last 7 days/)
-    assert.match(detail({ runs: regular(), checkIns: [check(1, 1, null)] }), /^You reported pain in the last 7 days/)
-    assert.match(detail({ runs: regular(), checkIns: [check(10, 1, 'shin')] }), /^You reported shin pain in the last 14 days/)
-    assert.match(detail({ runs: regular(), checkIns: [check(10, 1, null)] }), /^You reported pain in the last 14 days/)
+    assert.match(detail({ runs: regular(), checkIns: [check(1, 1, 'it_band')] }), /^You reported a little left outer thigh or knee pain yesterday\. Leave out long and fast runs, and stop if it hurts\./)
+    assert.match(detail({ runs: regular(), checkIns: [check(1, 1, null)] }), /^You reported a little pain yesterday\. .* see a doctor or a physiotherapist\.$/)
+    assert.match(detail({ runs: regular(), checkIns: [check(10, 1, 'shin')] }), /^You reported a little left shin pain 10 days ago\. Leave out long and fast runs for now\./)
+    assert.match(detail({ runs: regular(), checkIns: [check(10, 1, null)] }), /^You reported a little pain 10 days ago\./)
     assert.match(detail({ runs: [makeRun({ startAt: ago(60) })] }), /^You have no runs from the last 30 days/)
     assert.match(detail({}), /^We have no recent runs from you yet/)
     assert.match(detail({ runs: [ago(60), ago(10)].map((startAt) => makeRun({ startAt })) }), /^You came back on 20 Jun after 50 days/)
     assert.match(detail({ runs: [makeRun()] }), /^You recorded 1 run in the last 4 weeks/)
     assert.match(detail({ runs: regular({ perWeek: 2 }) }), /^You recorded 8 runs in the last 4 weeks/)
     assert.match(detail({ runs: regular(fresh) }), /^You recorded 12 runs in the last 4 weeks and nothing in your data/)
-    assert.match(detail({ runs: regular(fresh), checkIns: [check(10, 1), check(8, 0)] }), /^You recorded 12 runs in the last 4 weeks\. You also reported a niggle/)
+    assert.match(detail({ runs: regular(fresh), checkIns: [check(10, 1), check(8, 0)] }), /^You recorded 12 runs in the last 4 weeks\. You reported a little left knee pain 10 days ago\. Leave hard efforts for later\.$/)
   })
 
   test('rests the day after a run, even one with a distance nobody believes', () => {
