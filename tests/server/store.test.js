@@ -150,6 +150,11 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.deepEqual(await ids({ dueAt: '2026-12-30T11:59:59.000Z' }), [d.id, a.id])
       assert.deepEqual(await ids({ dueAt: '2026-12-30T12:00:00.000Z' }), [b.id, d.id, a.id])
       assert.equal((await store.listActiveConnections({ limit: 1 })).length, 1)
+      // The job reads on from where the links it could not move end.
+      assert.deepEqual(await ids({ offset: 1 }), [d.id, a.id])
+      assert.deepEqual(await ids({ offset: 1, limit: 1 }), [d.id])
+      assert.deepEqual(await ids({ offset: 1, dueAt: '2026-12-30T11:59:59.000Z' }), [a.id])
+      assert.deepEqual(await ids({ offset: 3 }), [])
       // No tokens in the line: whoever syncs a link reads it again after claiming it.
       const [first] = await store.listActiveConnections({ limit: 1 })
       assert.deepEqual(Object.keys(first).sort(), [
@@ -436,6 +441,20 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.equal(await count(), 9)
     })
 
+    it('gives the check-in saved last when the same answers fit two of them', async () => {
+      let clock = NOW
+      const { store, ann } = await setup(() => new Date(clock))
+      const answers = { userId: ann.id, pain: 1, area: 'calf', side: 'left', effort: 4, note: null }
+      const first = await store.addCheckIn({ ...answers, at: '2026-12-30T10:00:00.000Z' })
+      clock = '2026-12-30T10:00:10.000Z'
+      const second = await store.addCheckIn({ ...answers, at: '2026-12-30T10:01:30.000Z' }) // 90 seconds on: another one
+      assert.notEqual(second.id, first.id)
+      clock = '2026-12-30T10:00:20.000Z'
+      // Within a minute of both. Every store has to name the same one, or a retry shows a different check-in.
+      assert.equal((await store.addCheckIn({ ...answers, at: '2026-12-30T10:00:45.000Z' })).id, second.id)
+      assert.equal((await store.listCheckIns(ann.id)).length, 2)
+    })
+
     it('saves one check-in when the same one arrives several times at once', async () => {
       const { store, ann } = await setup()
       const answers = { userId: ann.id, at: NOW, pain: 1, area: 'knee', side: 'both', effort: 3, note: null }
@@ -571,6 +590,45 @@ for (const [name, create] of Object.entries(drivers)) {
       const many = Array.from({ length: 250 }, (_, i) => ({ startAt: `2026-12-${String(2 + (i % 27)).padStart(2, '0')}T12:00:00.000Z`, distanceM: 5000 }))
       assert.deepEqual(await before(...many), [1530, 1520, 1510, 1600, 1500])
       assert.deepEqual(Object.keys((await store.listRangesBefore(ann.id, races))[0]).sort(), Object.keys((await store.listPredictions(ann.id))[0]).sort())
+    })
+
+    it('passes over a range without a fast or a slow end, on the race page as in the public figure', async () => {
+      const { store, ann } = await setup()
+      const save = (day, lowSec, highSec) =>
+        store.savePrediction({ userId: ann.id, distanceM: 5000, madeAt: `2026-12-${day}T06:00:00.000Z`, lowSec, midSec: 1500, highSec, basis: null })
+      await save('01', 1450, 1550)
+      await save('05', 0, 1550)
+      await save('06', 1450, 0)
+      await save('07', -5, 1550)
+      await store.upsertRuns(ann.id, [makeRun({ providerRunId: 'race', startAt: '2026-12-20T08:00:00.000Z' })])
+      const [run] = await store.listRuns(ann.id)
+      await store.updateRun(ann.id, run.id, { isRace: true, raceDistanceM: 5000, officialTimeSec: 1500 })
+      const found = await store.listRangesBefore(ann.id, [{ startAt: run.startAt, distanceM: 5000 }])
+      assert.deepEqual(found.map((item) => [item.madeAt, item.lowSec, item.highSec]), [['2026-12-01T06:00:00.000Z', 1450, 1550]])
+      assert.deepEqual(await store.accuracySummary(), { races: 1, inside: 1, runners: 1 })
+    })
+
+    it('goes by the same range on the race page and in the public figure when two were saved at the same moment', async () => {
+      const { store } = await setup()
+      // Two ranges for distances within 1% of the race, saved in one instant: one holds the race time, one does not.
+      const madeAt = '2026-12-19T06:00:00.000Z'
+      let expected = 0
+      for (let n = 0; n < 12; n += 1) {
+        const user = await store.createUser({ displayName: `Runner ${n}`, isDemo: false })
+        await store.savePrediction({ userId: user.id, distanceM: 5000, madeAt, lowSec: 1450, midSec: 1500, highSec: 1550, basis: null })
+        await store.savePrediction({ userId: user.id, distanceM: 5040, madeAt, lowSec: 1600, midSec: 1650, highSec: 1700, basis: null })
+        await store.upsertRuns(user.id, [makeRun({ providerRunId: `race${n}`, startAt: '2026-12-20T08:00:00.000Z', distanceM: 5020 })])
+        const [run] = await store.listRuns(user.id)
+        await store.updateRun(user.id, run.id, { isRace: true, raceDistanceM: 5020, officialTimeSec: 1500 })
+        const shown = await store.listRangesBefore(user.id, [{ startAt: run.startAt, distanceM: 5020 }])
+        assert.equal(shown.length, 1)
+        // The lower id of the two, which is also the first of the two in the list of all ranges.
+        const both = await store.listPredictions(user.id)
+        assert.equal(shown[0].id, both[0].id)
+        assert.ok(both[0].id < both[1].id)
+        expected += shown[0].lowSec === 1450 ? 1 : 0
+      }
+      assert.deepEqual(await store.accuracySummary(), { races: 12, inside: expected, runners: 12 })
     })
 
     it('removes a race range with the run it was worked out from, and keeps the others', async () => {

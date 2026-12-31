@@ -15,7 +15,7 @@ export const MAX_CHECK_INS = 2000
 
 const add = async ({ ctx, user, readBody }) => {
   const input = parseCheckIn(await readBody(), ctx.nowIso())
-  if (input.runId && !(await ctx.store.getRun(user.id, input.runId.toLowerCase()))) throw notFound('We could not find that run.')
+  if (input.runId && !(await ctx.store.getRun(user.id, input.runId))) throw notFound('We could not find that run.')
   let checkIn
   try {
     // The same answers sent twice within a minute, by a double tap or a retry, give one check-in.

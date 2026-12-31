@@ -1,8 +1,17 @@
--- Stride Circle v2 schema. Safe to run more than once.
+-- Stride Circle v2 schema. Safe to run more than once, and on a database made from an earlier copy of this file.
 -- Every table starts with sc_, so nothing from the previous app is touched.
 --
 -- Access: only the server reaches these tables, with the service role. Row level security is on
 -- with no policies, and the browser roles have no grants, so the public key can read nothing.
+--
+-- A table that is already there is left as it is, so its list of columns is only ever read by a new database.
+-- A column that came after the first release is therefore not in that list: it is added below the table with
+-- `add column if not exists`, once, and that one line serves a new database and an old one alike. Never add a
+-- column to a list. A test holds this (tests/server/schema.test.js).
+--
+-- All or nothing: if any statement fails, the database stays as it was. That also means nobody can call a new
+-- function in the moment between its creation and the lines at the end that take the right to do so away.
+begin;
 
 create table if not exists sc_users (
   id uuid primary key default gen_random_uuid(),
@@ -28,16 +37,18 @@ create table if not exists sc_connections (
   link_id uuid not null default gen_random_uuid(), -- new each time the runner links, so an old sync cannot write over a new link
   coarse_ids jsonb not null default '[]'::jsonb,   -- runs this link already fetched that came without full detail
   sync_claimed_at timestamptz,                     -- when a sync last started
-  sync_free_at timestamptz,                        -- no sync starts before this: the brand's own pause, or 5 minutes after a failure
-  sync_failures integer not null default 0,        -- syncs that failed one after the other. One that works sets it back to 0
-  sync_retry_at timestamptz,                       -- the nightly job leaves a link that failed alone until then
   last_sync_at timestamptz,                        -- when a sync last worked
   synced_to timestamptz,                           -- everything before this has been fetched
-  caught_up_at timestamptz,                        -- when the nightly job last had nothing left to do here. Longest ago goes first
   created_at timestamptz not null default now(),
   unique (provider, provider_user_id)
 );
+alter table sc_connections
+  add column if not exists sync_free_at timestamptz,                  -- no sync starts before this: the brand's own pause, or a shorter one after a failure
+  add column if not exists sync_failures integer not null default 0,  -- syncs that failed one after the other. One that works sets it back to 0
+  add column if not exists sync_retry_at timestamptz,                 -- the nightly job leaves a link that failed alone until then
+  add column if not exists caught_up_at timestamptz;                  -- when the nightly job last had nothing left to do here. Longest ago goes first
 create index if not exists sc_connections_user_idx on sc_connections (user_id);
+drop index if exists sc_connections_due_idx;       -- the nightly line was ordered by sync_claimed_at before
 create index if not exists sc_connections_line_idx on sc_connections (caught_up_at nulls first, id) where status = 'active';
 
 create table if not exists sc_runs (
@@ -61,9 +72,6 @@ create table if not exists sc_runs (
   start_lon double precision,
   efforts jsonb not null default '[]'::jsonb,
   splits jsonb not null default '[]'::jsonb,
-  -- The kilometres no human could have run, which is all that the check for a bike ride needs of `splits`.
-  -- shared/engine/util.js has the same 125 seconds, and a test compares the two.
-  fast_splits jsonb generated always as (jsonb_path_query_array(splits, '$[*] ? (@.sec < 125)')) stored,
   detail text not null default 'summary' check (detail in ('samples', 'splits', 'summary')),
   weather jsonb,
   sleep_min integer,
@@ -74,6 +82,10 @@ create table if not exists sc_runs (
   created_at timestamptz not null default now(),
   unique (user_id, provider, provider_run_id)
 );
+-- The kilometres no human could have run, which is all that the check for a bike ride needs of `splits`.
+-- shared/engine/util.js has the same 125 seconds, and a test compares the two.
+alter table sc_runs
+  add column if not exists fast_splits jsonb generated always as (jsonb_path_query_array(splits, '$[*] ? (@.sec < 125)')) stored;
 create index if not exists sc_runs_user_start_idx on sc_runs (user_id, start_at desc);
 create index if not exists sc_runs_races_idx on sc_runs (user_id) where is_race;
 
@@ -107,6 +119,8 @@ create table if not exists sc_predictions (
   -- The run this range was worked out from. The range goes with it: it repeats that run's time and date.
   basis_run_id uuid references sc_runs (id) on delete cascade
 );
+-- There used to be one range a day for each distance, held by a `day` column. Its rule of one a day goes with it.
+alter table sc_predictions drop column if exists day;
 create index if not exists sc_predictions_basis_idx on sc_predictions (basis_run_id);
 create index if not exists sc_predictions_latest_idx on sc_predictions (user_id, distance_m, made_at desc);
 
@@ -171,6 +185,7 @@ create index if not exists sc_limits_resets_idx on sc_limits (resets_at);
 
 -- Counts a request, or `p_by` of something, and returns the number so far in this window. One statement, so two
 -- requests at the same moment never get the same number.
+drop function if exists sc_count_hit(text, integer); -- the earlier form, which could only count one
 create or replace function sc_count_hit(p_key text, p_window_sec integer, p_by integer) returns integer
 language sql volatile security invoker set search_path = ''
 as $$
@@ -236,13 +251,15 @@ $$;
 -- Saves a race range, unless it is the one saved last for this distance. True when a row was added.
 -- `p_slack` is 0 for a range the runner is looking at: any change is saved. A range nobody saw is passed with a
 -- little slack, a share of the middle time, so that a range which only widens by a second a night as its run gets
--- older does not add a row every night.
+-- older does not add a row every night. One at a time for each runner: the Race page and a sync often save the
+-- same range at the same moment, and without the lock each would miss the other's row and add its own.
 create or replace function sc_save_prediction(
   p_user_id uuid, p_distance_m double precision, p_made_at timestamptz, p_low_sec integer, p_mid_sec integer,
   p_high_sec integer, p_confidence text, p_basis jsonb, p_slack double precision
 ) returns boolean
 language sql volatile security invoker set search_path = ''
 as $$
+  select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sc_prediction:' || p_user_id::text, 0));
   with last as (
     select p.low_sec, p.mid_sec, p.high_sec, p.confidence, p.basis
     from public.sc_predictions p
@@ -266,7 +283,8 @@ as $$
 $$;
 
 -- For each race in `p_races`, a list of { "startAt", "distanceM" }, the last range saved before it started for that
--- distance, give or take 1%. This is all the race page shows of this table.
+-- distance, give or take 1%. This is all the race page shows of this table. A range without a fast or a slow end
+-- says nothing and is passed over, here as in sc_accuracy, so the page and the public figure go by the same range.
 create or replace function sc_ranges_before(p_user_id uuid, p_races jsonb) returns setof public.sc_predictions
 language sql stable security invoker set search_path = ''
 as $$
@@ -282,6 +300,7 @@ as $$
         and q.distance_m between race."distanceM" * 0.98 and race."distanceM" * 1.02
         and abs(q.distance_m / race."distanceM" - 1) <= 0.01
         and q.made_at < race."startAt"
+        and q.low_sec > 0 and q.high_sec > 0
       order by q.made_at desc, q.id
       limit 1
     ) found
@@ -444,3 +463,9 @@ begin
   end loop;
 end
 $$;
+
+-- The API in front of the database keeps a list of what exists. Supabase renews it by itself after a change like
+-- this one; asking does no harm, and helps where it does not.
+notify pgrst, 'reload schema';
+
+commit;

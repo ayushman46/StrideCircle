@@ -92,12 +92,12 @@ export const createSupabaseStore = ({ getClient }) => {
     throw new StoreError('database', error.code || 'unknown')
   }
 
-  /** Reads every page. `build` makes a fresh query in a stable order each time. */
-  const readAll = async (build, limit = Infinity) => {
+  /** Reads every page, from row `offset` on. `build` makes a fresh query in a stable order each time. */
+  const readAll = async (build, limit = Infinity, offset = 0) => {
     const rows = []
     while (rows.length < limit) {
       const size = Math.min(PAGE, limit - rows.length)
-      const page = await run(build().range(rows.length, rows.length + size - 1))
+      const page = await run(build().range(offset + rows.length, offset + rows.length + size - 1))
       rows.push(...page)
       if (page.length < size) break
     }
@@ -200,13 +200,13 @@ export const createSupabaseStore = ({ getClient }) => {
       return (await removed(from('sc_connections').delete().eq('user_id', userId).eq('id', id))) > 0
     },
     /** The nightly line: whoever was brought up to date longest ago comes first. `dueAt` leaves out links that failed and are still waiting. */
-    async listActiveConnections({ limit = 100, dueAt = null } = {}) {
+    async listActiveConnections({ limit = 100, dueAt = null, offset = 0 } = {}) {
       const rows = await readAll(() => {
         const query = from('sc_connections').select(LINE_COLUMNS).eq('status', 'active')
         return (dueAt ? query.or(`sync_retry_at.is.null,sync_retry_at.lte."${dueAt}"`) : query)
           .order('caught_up_at', { ascending: true, nullsFirst: true })
           .order('id')
-      }, limit)
+      }, limit, offset)
       return rows.map((row) => fromRow(row, LINE_FIELDS))
     },
     // One conditional update: Postgres locks the row, so only one caller can match it.

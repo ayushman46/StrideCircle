@@ -7,37 +7,47 @@ import { countAccuracy } from '../../../server/store/accuracy.js'
 
 const PAGE_LIMIT = 1000
 
+/** One column as the schema writes it: a name, a type, and what follows them. */
+const parseColumn = (table, line) => {
+  const [column, type] = line.split(' ')
+  const options = line.slice(column.length + type.length + 1)
+  const allowed = options.match(/check \(\w+ in \(([^)]*)\)/)
+  const range = options.match(/check \(\w+ between (\d+) and (\d+)\)/)
+  table.columns[column] = {
+    type,
+    required: /not null|primary key/.test(options),
+    value: options.match(/default (now\(\)|gen_random_uuid\(\)|'[^']*'(?:::jsonb)?|\w+)/)?.[1],
+    identity: /generated always as identity/.test(options),
+    // A column the database fills in itself from another one: only the one shape the schema uses is known here.
+    computed: options.match(/generated always as \(jsonb_path_query_array\((\w+), '\$\[\*\] \? \(@\.(\w+) < (\d+)\)'\)\) stored/)?.slice(1),
+    allowed: allowed && allowed[1].split(',').map((item) => item.trim().slice(1, -1)),
+    range: range && [Number(range[1]), Number(range[2])],
+  }
+  if (/primary key/.test(options)) table.uniques.push([column])
+  const reference = options.match(/references (\w+) \((\w+)\) on delete (cascade|set null)/)
+  if (reference) table.references.push({ column, table: reference[1], action: reference[3] })
+}
+
 const parseSchema = (sql) => {
   const tables = {}
   const clean = sql.replace(/--.*$/gm, '')
+  const linesOf = (body) => body.split(/,\s*\n/).map((line) => line.trim().replace(/\s+/g, ' ')).filter(Boolean)
   for (const [, name, body] of clean.matchAll(/create table if not exists (\w+) \(([\s\S]*?)\n\);/g)) {
     const table = { columns: {}, uniques: [], references: [] }
-    const lines = body.split(/,\s*\n/).map((line) => line.trim().replace(/\s+/g, ' ')).filter(Boolean)
-    for (const line of lines) {
+    for (const line of linesOf(body)) {
       const key = line.match(/^(?:unique|primary key) \(([^)]+)\)/)
-      if (key) {
-        table.uniques.push(key[1].split(',').map((item) => item.trim()))
-        continue
-      }
-      const [column, type] = line.split(' ')
-      const options = line.slice(column.length + type.length + 1)
-      const allowed = options.match(/check \(\w+ in \(([^)]*)\)/)
-      const range = options.match(/check \(\w+ between (\d+) and (\d+)\)/)
-      table.columns[column] = {
-        type,
-        required: /not null|primary key/.test(options),
-        value: options.match(/default (now\(\)|gen_random_uuid\(\)|'[^']*'(?:::jsonb)?|\w+)/)?.[1],
-        identity: /generated always as identity/.test(options),
-        // A column the database fills in itself from another one: only the one shape the schema uses is known here.
-        computed: options.match(/generated always as \(jsonb_path_query_array\((\w+), '\$\[\*\] \? \(@\.(\w+) < (\d+)\)'\)\) stored/)?.slice(1),
-        allowed: allowed && allowed[1].split(',').map((item) => item.trim().slice(1, -1)),
-        range: range && [Number(range[1]), Number(range[2])],
-      }
-      if (/primary key/.test(options)) table.uniques.push([column])
-      const reference = options.match(/references (\w+) \((\w+)\) on delete (cascade|set null)/)
-      if (reference) table.references.push({ column, table: reference[1], action: reference[3] })
+      if (key) table.uniques.push(key[1].split(',').map((item) => item.trim()))
+      else parseColumn(table, line)
     }
     tables[name] = table
+  }
+  // A column that came after the first release is added below its table, so that an older database gets it too.
+  const added = 'add column if not exists '
+  for (const [, name, body] of clean.matchAll(/alter table (\w+)\s+(add column if not exists [^;]*);/g)) {
+    for (const line of linesOf(body)) {
+      if (!line.startsWith(added)) throw new Error(`The stand-in cannot read this change to ${name}: ${line}`)
+      parseColumn(tables[name], line.slice(added.length))
+    }
   }
   return tables
 }
@@ -347,6 +357,7 @@ export const createFakeSupabase = ({ now = () => new Date() } = {}) => {
           (race) =>
             mine
               .filter((row) => Math.abs(row.distance_m / race.distanceM - 1) <= 0.01 && comparable(row.made_at) < Date.parse(race.startAt))
+              .filter((row) => row.low_sec > 0 && row.high_sec > 0)
               .sort(newestFirst)[0],
         )
       return [...new Set(found.filter(Boolean))]

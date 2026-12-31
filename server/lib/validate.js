@@ -123,7 +123,8 @@ export const parseCheckIn = (body, nowIso) => {
   }
   const at = body.at == null ? nowIso : new Date(Date.parse(pastDate(body.at, nowIso, 365, 'Check-in time'))).toISOString()
   return {
-    runId: body.runId ?? null,
+    // In small letters, as every id is stored: the database reads capitals as the same id, the other stores do not.
+    runId: body.runId == null ? null : body.runId.toLowerCase(),
     // A phone clock a few minutes fast must not put a check-in in the future.
     at: at > nowIso ? nowIso : at,
     pain,

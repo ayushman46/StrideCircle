@@ -115,7 +115,7 @@ describe('today and the other answers', () => {
     assert.equal(sums, 3)
   })
 
-  it('refuses anything added to the address of the public figure, so it cannot fill a cache or get past one', async () => {
+  it('sends anything added to the address of the public figure on to the plain address, so it cannot fill a cache or get past one', async () => {
     const app = createTestApp()
     let sums = 0
     app.store.accuracySummary = async () => {
@@ -125,12 +125,18 @@ describe('today and the other answers', () => {
     const visitor = createBrowser(app)
     for (const extra of ['?x=1', '?', '?distanceM=5000', '?x=1&y=2', '?__path=accuracy&x=1']) {
       const response = await visitor.get(`/accuracy${extra}`)
-      const expected = extra === '?' ? [200, 'public, max-age=300, s-maxage=3600'] : [400, 'no-store']
-      assert.deepEqual([response.status, response.headers['cache-control']], expected, extra)
+      // A link with a tracking word on it used to be refused with a 400. Now it ends at the figure all the same.
+      const expected = extra === '?' ? [200, 'public, max-age=300, s-maxage=3600', undefined] : [302, 'no-store', '/api/accuracy']
+      assert.deepEqual([response.status, response.headers['cache-control'], response.headers.location], expected, extra)
+      if (extra !== '?') assert.ok(!response.text)
     }
-    // Refused before anything is counted or added up: 200 of them cost nothing and use up nobody's allowance.
-    for (let i = 0; i < 200; i += 1) assert.equal((await visitor.get(`/accuracy?x=${i}`)).status, 400)
+    // Sent on before anything is counted or added up: 200 of them cost nothing and use up nobody's allowance.
+    for (let i = 0; i < 200; i += 1) assert.equal((await visitor.get(`/accuracy?x=${i}`)).status, 302)
+    for (const extra of ['?utm_source=news&utm_medium=email', '?fbclid=abc', '?_=1']) {
+      assert.equal((await visitor.get(`/accuracy${extra}`)).headers.location, '/api/accuracy')
+    }
     assert.equal(sums, 1)
+    assert.equal(app.logs.length, 0)
     assert.equal((await visitor.get('/accuracy')).status, 200)
   })
 
@@ -299,6 +305,22 @@ describe('check-ins', () => {
     assert.equal((await other.delete(`/checkins/${added.json.checkIn.id}`)).status, 404)
     assert.deepEqual((await browser.delete(`/checkins/${added.json.checkIn.id}`)).json, { ok: true })
     assert.equal((await browser.delete(`/checkins/${added.json.checkIn.id}`)).status, 404)
+  })
+
+  it('puts a check-in on its run when the id of the run arrives in capital letters', async () => {
+    // It used to be saved under an id no run has, so the run looked as if nobody had checked in, or failed outright.
+    for (const store of [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]) {
+      const app = createTestApp({ store })
+      const browser = await signedIn(app)
+      const [{ id: runId }] = (await browser.get('/runs')).json.runs
+      const made = await browser.post('/checkins', { runId: runId.toUpperCase(), pain: 1, area: 'knee', side: 'left', effort: 5 })
+      assert.deepEqual([made.status, made.json.checkIn.runId], [201, runId])
+      assert.equal((await browser.get(`/runs/${runId}`)).json.checkIn.id, made.json.checkIn.id)
+      assert.equal((await browser.get('/today')).json.lastRun.checkedIn, true)
+      // The same answers again, in small letters this time, are the same check-in.
+      const again = await browser.post('/checkins', { runId, pain: 1, area: 'knee', side: 'left', effort: 5 })
+      assert.equal(again.json.checkIn.id, made.json.checkIn.id)
+    }
   })
 
   it('gives one check-in when the same answers arrive twice within a minute, where it used to keep both', async () => {

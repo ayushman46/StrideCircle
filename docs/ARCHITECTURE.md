@@ -118,7 +118,7 @@ mergeProfile(id, patch, defaults)                                               
 endSessions(id, iso)                                                                       // sessions that began before this are refused
 upsertConnection({ userId, provider, providerUserId, tokens, meta }) listConnections(userId, { includeUnlinked }) getConnection(userId, id)
 findConnection(provider, providerUserId) updateConnection(id, patch, { linkId }) deleteConnection(userId, id)
-listActiveConnections({ limit, dueAt })                                                     // the nightly line, see Sync. No tokens
+listActiveConnections({ limit, dueAt, offset })                                                  // the nightly line, see Sync. No tokens
 unlinkConnection(userId, id)                                                               // leaves only the account id, status 'unlinked'
 claimSync(connectionId, nowIso, minIntervalSec) -> boolean                                  // atomic
 upsertRuns(userId, runs) -> { added, updated } getRun(userId, id) updateRun(userId, id, patch) deleteRuns(userId, ids) deleteRunsByProvider(userId, provider)
@@ -153,7 +153,18 @@ The SQL functions (`sc_count_hit`, `sc_merge_profile`, `sc_add_check_in`, `sc_sa
 `sc_accuracy`, `sc_fastest_sec`) all have a fixed empty `search_path` and can be run by `service_role` only. `sc_accuracy` repeats the rules
 of `scorePredictions` in SQL. The tests in this folder run a JavaScript stand-in for each, so after changing one, run the store contract
 against a real Postgres too: the functions were last checked that way, and `sc_accuracy` against the engine on 660 invented sets of runners,
-on 31 December 2026.
+on 31 December 2026. A second check that day, on Postgres 15, found what the stand-ins could not: four requests saving the same range at
+the same moment added four rows. `sc_save_prediction` now lets one runner's ranges in one at a time, as `sc_add_check_in` does (4 at
+once give 1 row, 6 different check-ins racing for 3 places give 3). The Race page and the public figure go by the same range in every
+store: the last one before the race that has a fast and a slow end, and the lower id of two saved at the same moment.
+
+The setup script (`sql/001_stride_circle.sql`) is run by hand, on a new database or on one made from an earlier copy of it, and changes
+everything or nothing (`begin` to `commit`). A table that is there is left as it is, so **a new column never goes into a table's list**:
+it is added below the table with `add column if not exists`, which serves both. What an earlier copy made and this one no longer has is
+dropped by name. The version before this rule failed on every older database at the first index that named a new column, and left the
+one-range-a-day key on `sc_predictions` in place. `tests/server/schema.test.js` holds the rule. The script was run on databases made from
+both earlier copies and gave the same columns, keys, indexes, functions and rights as a new one, 216 lines compared. Adding the
+`fast_splits` column rewrites `sc_runs` under a lock: seconds for thousands of runs, so run it in a quiet hour once there are many.
 
 ### What a page reads
 
@@ -226,7 +237,7 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - A call has 300 seconds (`maxDuration` in `vercel.json`, the most on Vercel's free plan, and only with `"fluid": true`). What a runner
   waits for still fits in 60: the budgets are in `server/app.js`. Only the nightly job uses more, 240 seconds (`nightMs`), which leaves a
   minute for the last saves. `tests/server/http.test.js` holds these numbers together, and the 250 seconds our own server waits when stopped.
-- The nightly job (`NIGHT` in `server/lib/sync.js`) runs 40 syncs side by side, each for at most 30 seconds, reads up to 3,000 links, and
+- The nightly job (`NIGHT` in `server/lib/sync.js`) runs 40 syncs side by side, each for at most 30 seconds, reads 3,000 links at a time, and
   starts none in the last 30 of its 240 seconds. At 3 seconds a runner that is about 2,800 a night, at 10 seconds 880, at 25 seconds 360.
   Before, with 15 lanes and 45 seconds, it was 165 and 60, and a sync that needed more than 15 seconds never finished.
 - The line is ordered by when a link was last brought fully up to date (`caught_up_at`, never first). Only a sync that finished moves a link
@@ -236,8 +247,16 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
   failures are tried again the next night and a link that never works costs a turn every third night. Failed links get every fifth turn.
   After 8 failures in a row with nothing working between them, a brand is left alone for the rest of that night, so a brand that is down
   costs 30 seconds and not the night. A sync that works sets all of this back.
+- Links the job could not move stay at the front of the line: a brand that is down or asked for a pause, a sync cut short. When they fill
+  a whole read, the job reads on behind them (`offset`), up to ten reads while there is time. Before, 3,000 such links in front meant the
+  runners of every other brand were not reached for as long as that lasted. Nobody is tried twice in one night.
+- Vercel may miss a night or start the job twice. A missed night costs nothing but the day: the line keeps its order. Two jobs at once
+  cannot sync one link twice, because a sync starts with a claim only one of them gets, but together they run 80 syncs side by side.
+  There is no limit on how many of the 40 go to one brand. No brand documents one, so this is a decision still to take.
 - After a sync that failed, the runner may try again after 5 minutes instead of the brand's full pause (`sync_free_at`). Not when the brand
-  asked us to slow down: then its own pause stands. Linking again clears every wait, so the runs missed meanwhile come in at once.
+  asked us to slow down: then its own pause stands. And not when the brand had answered and the failure was in our own saving: that poll
+  was served, and COROS allows one an hour. Linking again clears every wait, so the runs missed meanwhile come in at once. Both the
+  5 minutes after a failure at the brand and the clean slate after linking again can mean a second COROS poll within the hour.
 - COROS hands out 50 files for one person in 24 hours. Every sync counts the files it asked for, also when it failed, under a keyed hash
   per watch account and hour, and the next sync is told how many of the 50 are left in the last 25 hours. A sync that stops there says
   so (`moreToCome`, and a message), and `/api/me` says `moreToCome` on the link until a sync has finished.
@@ -295,7 +314,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `GET /api/plan` | `{ plan }` |
 | `GET /api/export` | JSON download of everything held on the runner, without tokens. Sent in pieces, `runs` last. If it breaks off half way the connection is cut, so the browser reports a failed download |
 | `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |
-| `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is a 400 that is not cached, so nobody can fill the shared cache or get past it |
+| `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is sent on to the plain address (302, not cached, not counted, nothing added up), so a decorated link still ends at the figure and nobody can fill the shared cache or get past it |
 | `POST /api/webhooks/garmin/:secret` | 200 |
 | `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET` |
 

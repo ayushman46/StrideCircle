@@ -153,12 +153,12 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       return owned(connections, userId, id) ? connections.delete(id) : false
     },
     /** The nightly line: whoever was brought up to date longest ago comes first. `dueAt` leaves out links that failed and are still waiting. */
-    async listActiveConnections({ limit = 100, dueAt = null } = {}) {
+    async listActiveConnections({ limit = 100, dueAt = null, offset = 0 } = {}) {
       const before = (a, b) => (a.caughtUpAt ?? '') < (b.caughtUpAt ?? '') || (a.caughtUpAt === b.caughtUpAt && a.id < b.id)
       return [...connections.values()]
         .filter((row) => row.status === 'active' && (!dueAt || row.syncRetryAt === null || row.syncRetryAt <= dueAt))
         .sort((a, b) => (before(a, b) ? -1 : 1))
-        .slice(0, limit)
+        .slice(offset, offset + limit)
         .map((row) => pick(row, LINE_FIELDS))
     },
     async claimSync(connectionId, nowIso, minIntervalSec) {
@@ -240,7 +240,8 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       const mine = ofUser(checkIns, userId)
       const fresh = { runId, pain, area, side, effort, note }
       const madeAt = new Date(now()).getTime()
-      const twin = mine.find(
+      // The one saved last, when two fit: the database picks that one too.
+      const twin = mine.findLast(
         (row) =>
           madeAt - createdAt.get(row.id) < SAME_CHECK_IN_MS &&
           Math.abs(Date.parse(row.at) - Date.parse(at)) <= SAME_CHECK_IN_MS &&
@@ -395,7 +396,8 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       return countAccuracy(
         real.map((user) => ({
           races: ofUser(runs, user.id).filter((run) => run.isRace),
-          predictions: ofUser(predictions, user.id),
+          // In the order the database reads them, which decides between two ranges saved at the same moment.
+          predictions: ofUser(predictions, user.id).sort(newestFirst('madeAt')),
         })),
       )
     },

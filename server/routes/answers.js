@@ -2,7 +2,7 @@ import {
   explainRun, honestRecords, painPattern, raceRange, safeDistance, scorePredictions, simplePlan, weeklyAction,
 } from '../../shared/engine/index.js'
 import { clientIp, tooMany } from '../lib/guards.js'
-import { badRequest, json } from '../lib/http.js'
+import { json, redirect } from '../lib/http.js'
 import { isInWindow, loadOutline, loadRaces, loadRun, loadRunner } from '../lib/runner.js'
 import { saveRange, savedDistances } from '../lib/sync.js'
 import { parsePlannedKm, parseRaceDistance } from '../lib/validate.js'
@@ -85,8 +85,9 @@ export const forgetAccuracy = (ctx) => readAccuracy.forget(ctx)
 
 const accuracy = async ({ ctx, req, query }) => {
   // Anything added to the address would be a new entry in the shared cache, and a way round it. There is nothing
-  // to ask for here, so such a request is refused before it costs anything, and its answer is not cached.
-  if ([...query.keys()].length) throw badRequest('This address takes no extras.')
+  // to ask for here, so such a request is sent on to the plain address before it costs anything: no count, no sum,
+  // and nothing to cache. A link somebody decorated still ends at the figure, the one copy the cache holds.
+  if ([...query.keys()].length) return redirect('/api/accuracy')
   if (!(await ctx.limiter.allow('accuracy', clientIp(req, ctx.env)))) throw tooMany()
   const { races, inside, runners } = await readAccuracy(ctx)
   const ready = races >= MIN_RACES_TO_PUBLISH && runners >= MIN_RUNNERS_TO_PUBLISH

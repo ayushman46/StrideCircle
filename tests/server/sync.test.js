@@ -5,6 +5,7 @@ import { LIMITS } from '../../server/app.js'
 import { CONSENT_VERSION } from '../../server/lib/consents.js'
 import { sealTokens, unsealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
+import { NIGHT } from '../../server/lib/sync.js'
 import { addWeather } from '../../server/lib/weather.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
@@ -255,6 +256,34 @@ describe('sync', () => {
     assert.deepEqual(await at(134), ['too_soon', 0])
     assert.deepEqual(await at(135), ['ok', 0])
     assert.equal((await connectionOf(app, browser)).syncFailures, 0)
+  })
+
+  it('keeps the brand\'s pause when the brand had answered and it was our own saving that failed', async () => {
+    // COROS allows one poll an hour. A poll it served counts, also when we then failed to keep what it sent:
+    // trying again after five minutes, as after a failure of the brand, was a second poll in that hour.
+    const app = createTestApp()
+    const browser = await signedIn(app)
+    const { upsertRuns } = app.store
+    const at = async (minutes) => {
+      app.clock.now = new Date(Date.parse(LATER) + minutes * 60_000).toISOString()
+      return statuses(await browser.post('/sync'))[0][1]
+    }
+    app.brands.coros.state.runs = [makeRun(), makeRun({ providerRunId: 'second', startAt: '2026-12-30T11:00:00.000Z' })]
+    app.store.upsertRuns = async () => {
+      throw Object.assign(new Error('database'), { code: 'database' })
+    }
+    const polls = () => app.brands.coros.named('fetchRuns').length
+    const before = polls()
+    assert.equal(await at(0), 'error')
+    app.store.upsertRuns = upsertRuns
+    assert.equal(polls(), before + 1)
+    assert.deepEqual([await at(5), await at(30), await at(59)], ['too_soon', 'too_soon', 'too_soon'])
+    assert.equal(polls(), before + 1)
+    // It still counts as a failure: the nightly job waits before it tries this link again.
+    const link = await connectionOf(app, browser)
+    assert.deepEqual([link.syncFailures, link.syncRetryAt], [1, '2026-12-30T17:00:00.000Z'])
+    assert.equal(await at(60), 'ok')
+    assert.equal((await browser.get('/runs')).json.runs.length, 2)
   })
 
   it('keeps the brand\'s own pause after it asked us to slow down, however the sync ended', async () => {
@@ -1006,6 +1035,63 @@ describe('nightly sync', () => {
     }
     assert.deepEqual(totals.map((total) => total.synced), [50, 50])
     assert.ok(seconds.every((took) => took < 100), String(seconds))
+  })
+
+  it('reads on past the runners of a brand that is down when they fill all it reads at a time', async (t) => {
+    // 100 runners of a brand that hangs, 30 of one that works, and a job that reads 20 links at a time: the first
+    // 20 in the line are mostly the brand that is down, and they stay there. It used to stop after them, night
+    // after night, so most runners of the other brand were never reached.
+    const { links } = NIGHT
+    NIGHT.links = 20
+    try {
+      const brandOf = (i) => (i < 100 ? 'coros' : 'polar')
+      const { tried, totals, seconds } = await nights(t, 3, (night, account) => (number(account) < 100 ? 1000 : 3), 130, { brandOf })
+      for (const [night, list] of tried.entries()) {
+        assert.equal(new Set(list.filter((account) => number(account) >= 100)).size, 30, `night ${night}`)
+        assert.equal(list.length, new Set(list).size, `night ${night}: nobody twice`)
+      }
+      assert.deepEqual(totals.map((total) => total.synced), [30, 30, 30])
+      assert.ok(seconds.every((took) => took < 100), String(seconds))
+    } finally {
+      NIGHT.links = links
+    }
+  })
+
+  it('stops reading the line at its end, and after ten reads', async () => {
+    const { links } = NIGHT
+    NIGHT.links = 3
+    try {
+      const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' } })
+      for (let i = 0; i < 40; i += 1) {
+        if (i % 20 === 0) app.clock.now = i ? '2026-12-30T10:30:00.000Z' : '2026-12-30T10:00:00.000Z' // stays under the limit on linking
+        await signedIn(app, { account: `runner-${i}` })
+      }
+      const { listActiveConnections } = app.store
+      const reads = []
+      app.store.listActiveConnections = async (options) => {
+        reads.push(options.offset)
+        return listActiveConnections.call(app.store, options)
+      }
+      // Every link synced when it was made, less than the brand's hour ago, so all of them stay in place.
+      app.clock.now = '2026-12-30T10:55:00.000Z'
+      assert.deepEqual((await cron(app)).json, { synced: 0, failed: 0, skipped: 30, demosDeleted: 0 })
+      assert.deepEqual(reads, [0, 3, 6, 9, 12, 15, 18, 21, 24, 27])
+      // The next day all 40 are due, 30 at a time. Those that finish go to the back of the line, so the second
+      // read is full again: the last 10 and 20 it has seen. The third finds nobody new, and that is the end.
+      reads.length = 0
+      app.clock.now = '2026-12-31T11:10:00.000Z'
+      NIGHT.links = 30
+      assert.deepEqual((await cron(app)).json, { synced: 40, failed: 0, skipped: 0, demosDeleted: 0 })
+      assert.deepEqual(reads, [0, 0, 0])
+      // Fewer than it reads at a time: one read.
+      reads.length = 0
+      app.clock.now = '2027-01-01T11:10:00.000Z'
+      NIGHT.links = 41
+      assert.deepEqual((await cron(app)).json, { synced: 40, failed: 0, skipped: 0, demosDeleted: 0 })
+      assert.deepEqual(reads, [0])
+    } finally {
+      NIGHT.links = links
+    }
   })
 
   it('keeps the place of a runner whose sync failed or was cut short, where it used to send them to the back', async (t) => {

@@ -65,8 +65,13 @@ export const sameRange = (last, fresh, slack = 0) =>
   same(last.basis ?? null, fresh.basis ?? null) &&
   ['lowSec', 'midSec', 'highSec'].every((field) => Math.abs(last[field] - fresh[field]) <= slack * last.midSec)
 
-/** The range a race is checked against: the last one saved before it started, for that distance give or take 1%. */
+/**
+ * The range a race is checked against: the last one saved before it started, for that distance give or take 1%.
+ * A range without a fast or a slow end says nothing and is passed over, as the public figure passes over it.
+ * Two ranges saved at the same moment: the one with the lower id, in every store.
+ */
 export const rangeBefore = (ranges, { startAt, distanceM }) =>
   ranges
     .filter((range) => Math.abs(range.distanceM / distanceM - 1) <= 0.01 && Date.parse(range.madeAt) < Date.parse(startAt))
+    .filter((range) => range.lowSec > 0 && range.highSec > 0)
     .sort((a, b) => Date.parse(b.madeAt) - Date.parse(a.madeAt) || (a.id < b.id ? -1 : 1))[0] ?? null
