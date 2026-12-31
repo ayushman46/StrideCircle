@@ -1529,6 +1529,21 @@ fieldset:has(> .choices.segments) {
 }
 
 /*
+  Never over a warning. After a yes to chest pain the words above the button are the ones that matter, and the pinned
+  button covered half of them on a small phone: there it waits in its place, straight under them. The same in a window
+  too low for the form and a pinned button together (a small phone, a phone held sideways, a desk zoomed to four times).
+*/
+.checkin:has(.stop-notice) .checkin-save {
+  position: static;
+}
+
+@media (max-height: 40rem) {
+  .checkin-save {
+    position: static;
+  }
+}
+
+/*
   The pinned button cannot leave the form. While only the top of the form is in view it would stand on the first
   question, so that question lies over it: the button comes out from under it once there is room below.
 */

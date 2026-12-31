@@ -183,7 +183,7 @@ const Landing = () => {
             </span>{' '}
             Is that too far today?
           </h1>
-          <p className="lead">See how big a jump it is, beside Runna, Garmin Coach or any other plan.</p>
+          <p className="lead">A second opinion beside Runna, Garmin Coach or any other plan.</p>
         </div>
         <div className="hero-tool">
           {stop ? (
@@ -246,8 +246,12 @@ const Landing = () => {
             </>
           ) : (
             <>
-              <h2 className="title big">Which watches work?</h2>
-              <p>None yet. Linking a watch is not open, so there is nothing to sign up for.</p>
+              <h2 className="title big">What works today</h2>
+              <ul className="plain-list">
+                <li>The box at the top of this page, for your own runs, on any day. Nothing you type there is saved or sent.</li>
+                <li>The sample runner, for a look at every answer with made-up runs.</li>
+                <li>Linking your own watch is not open yet, so there is nothing to sign up for.</li>
+              </ul>
             </>
           )}
         </section>

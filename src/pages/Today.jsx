@@ -24,7 +24,7 @@ import { useDebounced, useFocusOnChange, useNow, useTitle } from '../lib/hooks.j
 import { readPlan } from '../lib/plan.js'
 import { useKeepTimeZone, useMe, useStop, useToday } from '../lib/queries.js'
 import { blamesWeather } from '../lib/sources.js'
-import { glue } from '../lib/words.js'
+import { glue, layOut } from '../lib/words.js'
 import '../styles/pages/today.css'
 
 const QUESTION = 'How far is safe today?'
@@ -180,6 +180,9 @@ const Today = () => {
   // beside it. The account says so too, and is asked more often than this page is.
   const stopped = safe.status === 'stop' || Boolean(stop)
   const answer = stopped && safe.status !== 'stop' ? { ...NO_ADVICE, headline: stop.headline, detail: stop.detail } : safe
+  // After a sore check-in the week's tip is the answer at the top, word for word. Its card then keeps the instruction
+  // and the way to the plan, and leaves out only the paragraph that already stands in full view above it.
+  const echoes = Boolean(weekly?.detail) && weekly.detail === layOut(answer).lead
   const showSaved = () => {
     window.scrollTo(0, 0)
     document.getElementById('main')?.focus({ preventScroll: true })
@@ -261,7 +264,7 @@ const Today = () => {
           <section className="card">
             <p className="eyebrow">One thing to do this week</p>
             <h2 className="title">{weekly.headline}</h2>
-            {weekly.detail && <p>{weekly.detail}</p>}
+            {weekly.detail && !echoes && <p>{weekly.detail}</p>}
             <Link className="text-link" to="/plan">
               See a simple 7-day plan
               <Arrow />
