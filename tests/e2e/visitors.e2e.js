@@ -106,8 +106,10 @@ test('linking a watch from the sample opens an account of its own', async ({ pag
   await page.goto('/')
   await page.getByRole('button', { name: 'Try a sample runner' }).first().click()
   await page.waitForURL(/\/today$/)
-  // Leaving while Today is still arriving cuts its stylesheet off, which Safari's engine reports as an error.
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('km')
+  // Leaving while Today is still arriving cuts its stylesheet off, which Safari's engine reports as an error. The front
+  // page's own heading also has "km" in it and can still be there for a moment, so that one has to go first.
+  await expect(heading(page)).not.toContainText('Is that too far today?')
+  await expect(heading(page)).toContainText('km')
   await link(page)
   await page.goto('/runs')
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(11)
