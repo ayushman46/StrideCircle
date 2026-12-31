@@ -23,7 +23,7 @@ test('sample only: the landing page leads with the sample and says linking is no
   await expect(heading(page)).toContainText('6 km')
 })
 
-test('sample only: every page opens with answers, by menu and by address', async ({ page, brands, context }) => {
+test('sample only: every page opens with answers, by menu and by address', async ({ page, brands, context, browserName }) => {
   await openSample(page)
   await expect(page.getByText('You are looking at a sample runner with made-up runs.')).toBeVisible()
   await page.getByRole('link', { name: 'See why' }).click()
@@ -44,7 +44,9 @@ test('sample only: every page opens with answers, by menu and by address', async
     expect(new URL(page.url()).pathname).toBe(path)
   }
   const [cookie] = await context.cookies()
-  expect(cookie).toMatchObject({ name: 'sc_session', httpOnly: true, secure: true, sameSite: 'Lax' })
+  // For WebKit the proxy takes the word Secure off, see support/door.js.
+  const secure = browserName !== 'webkit'
+  expect(cookie).toMatchObject({ name: 'sc_session', httpOnly: true, secure, sameSite: 'Lax' })
   expect(brands.state.calls, 'no brand, weather or AI service is called').toEqual([])
 })
 
