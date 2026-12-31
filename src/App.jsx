@@ -2,8 +2,8 @@ import { lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import RequireRunner from './components/RequireRunner.jsx'
 import Shell from './components/Shell.jsx'
+import { landing } from './lib/landing.js'
 
-const Landing = lazy(() => import('./pages/Landing.jsx'))
 const Connect = lazy(() => import('./pages/Connect.jsx'))
 const Welcome = lazy(() => import('./pages/Welcome.jsx'))
 const Today = lazy(() => import('./pages/Today.jsx'))
@@ -23,7 +23,7 @@ const NotFound = lazy(() => import('./pages/NotFound.jsx'))
 const App = () => (
   <Routes>
     <Route element={<Shell />}>
-      <Route index element={<Landing />} />
+      <Route index element={<landing.Page />} />
       <Route path="connect" element={<Connect />} />
       <Route path="accuracy" element={<Accuracy />} />
       <Route path="privacy" element={<Privacy />} />

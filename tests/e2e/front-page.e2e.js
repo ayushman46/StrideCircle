@@ -71,23 +71,22 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await plain.close()
     })
 
-    for (const round of Array.from({ length: 8 }, (_, i) => i + 1)) test(`${host}: a number typed before the scripts are ready is kept, and the answer follows it, round ${round}`, async ({ page }) => {
+    test(`${host}: a number typed before the scripts are ready is kept, and the answer follows it`, async ({ page }) => {
       const release = await holdScripts(page)
+      // As on a slow phone: the page's own script comes well after the first one. React used to draw the page anew when
+      // the account answered in between, and the number was gone.
+      await page.route(/\/assets\/Landing-[\w-]+\.js$/, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 900))
+        await route.continue()
+      })
       await page.goto('/', { waitUntil: 'commit' })
       await page.getByLabel('What does your plan say today?').fill('8')
       await page.getByLabel('Your longest run in the past month').fill('20')
       await expect(heading(page)).toContainText('14 km') // no script has run yet
+      await page.evaluate(() => { window.firstBox = document.querySelector('.hero-tool input') })
       release()
-      // What the page looked like, for a failure that only some machines show.
-      const state = () => page.evaluate(() => ({
-        boxes: [...document.querySelectorAll('.hero-tool input')].map((input) => input.value),
-        taken: Object.keys(document.getElementById('root')).some((key) => key.startsWith('__react')),
-        ready: document.readyState,
-        scripts: performance.getEntriesByType('resource').filter((entry) => entry.name.endsWith('.js')).map((entry) => `${entry.name.split('/').pop()} ${Math.round(entry.startTime)}-${Math.round(entry.responseEnd)}`),
-      }))
-      await expect(heading(page)).toContainText('8 km').catch(async (error) => {
-        throw new Error(`${error.message}\n${JSON.stringify(await state())}`)
-      })
+      await expect(heading(page)).toContainText('8 km')
+      expect(await page.evaluate(() => document.querySelector('.hero-tool input') === window.firstBox), 'still the same page').toBe(true)
       await expect(page.getByLabel('What does your plan say today?')).toHaveValue('8')
       await expect(page.getByLabel('Your longest run in the past month')).toHaveValue('20')
       await expect(page.getByText('Your own limit. Nothing is saved or sent.')).toBeVisible()
@@ -179,15 +178,19 @@ test.describe('React takes the front page over', () => {
         await page.goto('/', { waitUntil: 'commit' })
         await expect(heading(page)).toContainText(QUESTION)
         const main = page.getByRole('main')
+        // A button cannot answer before the scripts are there, so none is offered. The stylesheet hides them, so from here on it has
+        // arrived too, and what is read next is what a visitor sees.
+        await expect(main.locator('button').first()).toBeHidden()
         const before = await main.innerText()
         expect(before).not.toMatch(/\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/)
-        // A button cannot answer before the scripts are there, so none is offered. What is only words is in view.
-        await expect(main.locator('button').first()).toBeHidden()
         await expect(page.getByText(NOT_OPEN)).toBeVisible()
         // The words are painted before the two web fonts arrive, and the letters shift a little when they do. That is
         // not React's doing, so what is measured starts after it. It must stay far below what a visitor would notice.
         // Not `document.fonts.ready`: in Firefox and Safari that waits for the scripts, which are held back here.
-        await page.waitForFunction(() => [...document.fonts].every((font) => font.status !== 'loading'))
+        await page.waitForFunction(() => {
+          const fonts = [...document.fonts].map((font) => font.status)
+          return fonts.includes('loaded') && !fonts.includes('loading')
+        })
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
         expect(await page.evaluate(() => window.shifted), 'the fonts moved little').toBeLessThan(0.05)
         await page.evaluate(() => (window.shifted = 0))

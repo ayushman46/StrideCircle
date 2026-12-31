@@ -12,7 +12,8 @@ export { expect }
 /** What one browser says about every site like ours, and no other browser does. Chromium says nothing of the kind. */
 const OWN_REMARKS = {
   // A slow machine draws the first text a few seconds after the page. Chromium's own warning about this still counts.
-  firefox: [/preloaded with link preload was not used within a few seconds/],
+  // And of the test tool itself, which measures the page while its scripts are held back.
+  firefox: [/preloaded with link preload was not used within a few seconds/, /Layout was forced before the page was fully loaded.*debugger eval code/],
   // Said of any page that is kept apart from other windows but does not ask for shared memory.
   // And, as in Firefox, of a page fetched ahead of its use on a slow machine.
   webkit: [/^warning: This document is not cross-origin isolated/, /was preloaded using link preload but not used within a few seconds/],

@@ -9,6 +9,7 @@ import './styles/components.css'
 import './styles/drawings.css'
 import './styles/print.css'
 import { queryClient } from './lib/queryClient.js'
+import { readyLanding } from './lib/landing.js'
 import { assumeStranger, returnToPage } from './lib/session.js'
 import Site from './Site.jsx'
 
@@ -31,6 +32,7 @@ const site = <Site client={queryClient} Router={BrowserRouter} />
 // other address, gets an empty page that is drawn here.
 if (root.hasChildNodes() && window.location.pathname === '/') {
   assumeStranger(queryClient)
+  await readyLanding()
   hydrateRoot(root, site)
 } else {
   createRoot(root).render(site)
