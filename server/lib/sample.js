@@ -1,4 +1,4 @@
-import { isUtcOffset } from './validate.js'
+import { CHEST, isUtcOffset, isUuid } from './validate.js'
 
 /**
  * The sample runner for a visitor `offsetMin` minutes east of UTC: built around the visitor's day, not the
@@ -51,19 +51,51 @@ export const storeSample = async (store, demo, { id, createdAt } = {}) => {
  * the same ids.
  */
 export const createSampleOpener = ({ store, buildDemoRunner }) => {
-  const opening = new Map()
-  const open = async ({ uid, iat, tz }) => {
-    const known = await store.getUser(uid)
-    if (known) return known
+  const opening = new Map() // what the cookie says -> the runner being opened for it
+  const last = new Map() // runner id -> the opening that began last, so they go one after another
+  const entries = (value) => (Array.isArray(value) ? value : []).filter((item) => Array.isArray(item) && Number.isFinite(item[0]))
+  const isSame = (at, runId) => (item) => item[0] === at && (item[1] || null) === (runId ?? null)
+
+  /**
+   * Makes this instance agree with the cookie about chest check-ins (`sampleCookieWith` in session.js): those it
+   * carries are added where they are missing, and those it says were removed are deleted. A cookie that says
+   * nothing changes nothing, so a request sent before a check-in was saved cannot take it away again.
+   */
+  const withChest = async (user, { stop, gone }) => {
+    const [carried, removed] = [entries(stop), entries(gone)]
+    if (!carried.length && !removed.length) return user
+    const held = await store.listCheckIns(user.id, { area: CHEST })
+    for (const [at, runId, pain, effort] of carried) {
+      const onRun = isUuid(runId) && (await store.getRun(user.id, runId)) ? runId : null
+      if (held.some((item) => Date.parse(item.at) === at && item.runId === onRun)) continue
+      // The same answers get the same id on every instance, so this one can be removed wherever the request lands.
+      await store.restoreCheckIn({
+        userId: user.id, runId: onRun, at: new Date(at).toISOString(), pain, area: CHEST, effort: effort || null,
+      })
+    }
+    for (const item of held) if (removed.some(isSame(Date.parse(item.at), item.runId))) await store.deleteCheckIn(user.id, item.id)
+    return user
+  }
+  const open = async (session) => {
+    const { uid, iat, tz } = session
     const createdAt = new Date(iat).toISOString()
-    return storeSample(store, buildSample(buildDemoRunner, createdAt, tz), { id: uid, createdAt })
+    const user = (await store.getUser(uid)) ?? (await storeSample(store, buildSample(buildDemoRunner, createdAt, tz), { id: uid, createdAt }))
+    return withChest(user, session)
   }
   return (session) => {
     if (!session.sample) return null
-    // Pages ask for several things at once. They all wait for one build, so none sees half a runner.
-    if (!opening.has(session.uid)) {
-      opening.set(session.uid, open(session).finally(() => opening.delete(session.uid)))
+    // Pages ask for several things at once. They all wait for one build, so none sees half a runner. Requests whose
+    // cookies differ, one from before a chest check-in and one from after it, are opened one after the other.
+    const key = JSON.stringify([session.uid, session.stop ?? 0, session.gone ?? 0])
+    if (!opening.has(key)) {
+      const before = last.get(session.uid) ?? Promise.resolve()
+      const mine = before.catch(() => {}).then(() => open(session)).finally(() => {
+        opening.delete(key)
+        if (last.get(session.uid) === mine) last.delete(session.uid)
+      })
+      opening.set(key, mine)
+      last.set(session.uid, mine)
     }
-    return opening.get(session.uid)
+    return opening.get(key)
   }
 }

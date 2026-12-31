@@ -76,6 +76,44 @@ test('sample only: another server instance shows the same runner, and a check-in
   await expect(page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first()).toBeVisible()
 })
 
+test('sample only: a chest check-in stops every answer on every server instance, until it is removed', async ({ page, site }) => {
+  const STOP = 'Stop running and get medical help now.'
+  await openSample(page)
+  const before = await heading(page).innerText()
+  await page.goto('/check-in')
+  await page.getByLabel('A niggle', { exact: true }).check()
+  await page.getByLabel('Chest', { exact: true }).check()
+  // Every request from here on is answered by an instance that has never seen this visitor.
+  await page.route('**/api/**', async (route) => {
+    site.newInstance()
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Save check-in' }).click()
+  await expect(heading(page)).toHaveText('Check-in saved')
+  await expect(page.getByRole('region', { name: 'Medical help' })).toContainText(STOP)
+  await expect(page.getByRole('main')).not.toContainText('Keep an eye on')
+
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  await expect(heading(page)).toHaveText(STOP)
+  await nav(page, 'Race').click()
+  await expect(heading(page)).toHaveText(STOP)
+  await page.goto('/plan')
+  await expect(page.getByRole('region', { name: 'Medical help' })).toContainText(STOP)
+  await page.goto('/check-in')
+  await expect(page.getByRole('main')).toContainText(/chest/i)
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Medical help' }).first()).toContainText(STOP)
+
+  await page.goto('/today')
+  await page.getByRole('button', { name: 'A doctor has said I can run again' }).click()
+  await page.getByRole('button', { name: 'Remove it' }).click()
+  await expect(heading(page)).toHaveText(before)
+  await page.reload()
+  await expect(heading(page)).toHaveText(before)
+  await page.goto('/plan')
+  await expect(page.getByText(/Easy run/).first()).toBeVisible()
+})
+
 test('sample only: the connect page says linking is not open, and no brand can be started', async ({ page, brands }) => {
   await page.goto('/connect')
   await expect(page.getByRole('main').getByText(/linking (a watch )?is not open/i).first()).toBeVisible()

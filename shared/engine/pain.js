@@ -38,7 +38,8 @@ export function whoToSee({ checkIns, nowMs }) {
  * because neither tells us that somebody has looked at it. Never a cause, and never a physiotherapist.
  */
 export function medicalStop({ checkIns, nowMs, offset = 0 }) {
-  const chest = nowMs === null ? [] : usableCheckIns(checkIns, nowMs).filter((c) => c.area === 'chest' && c.pain >= 1)
+  // Whatever its time: one saved by a server whose clock is a moment ahead of this one counts at once.
+  const chest = nowMs === null ? [] : usableCheckIns(checkIns, Infinity).filter((c) => c.area === 'chest' && c.pain >= 1)
   if (!chest.length) return null
   return {
     headline: 'Stop running and get medical help now.',

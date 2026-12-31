@@ -85,6 +85,30 @@ export const sampleCookie = (userId, { secret, secure, nowMs, tz = 0 }) => {
   return cookie(SESSION_COOKIE, signSession(payload, secret), { path: '/', maxAgeSec: SAMPLE_SESSION_MS / 1000, secure })
 }
 
+/** How many chest check-ins, and how many removed ones, a sample's cookie carries. A visitor makes these by hand. */
+const MAX_SAMPLE_STOPS = 6
+const MAX_SAMPLE_GONE = 12
+
+/**
+ * The same sample session, with the chest check-ins the visitor has now. A sample runner lives in one server
+ * instance and the next request may reach another, which builds the runner from the cookie alone. A chest check-in
+ * stops every answer about running, so it has to be there too.
+ *   stop: [[at, runId or 0, pain, effort or 0], ...]  the chest check-ins, times in milliseconds
+ *   gone: [[at, runId], [at], ...]                    those the visitor removed, so every instance drops its copy
+ * Same times as the session it replaces: it ends when that one would have.
+ */
+export const sampleCookieWith = (session, { stop, gone }, { secret, secure, nowMs }) => {
+  const rest = Object.fromEntries(Object.entries(session).filter(([name]) => name !== 'stop' && name !== 'gone'))
+  const payload = {
+    ...rest,
+    ...(stop.length ? { stop: stop.slice(-MAX_SAMPLE_STOPS) } : {}),
+    ...(gone.length ? { gone: gone.slice(-MAX_SAMPLE_GONE) } : {}),
+  }
+  return cookie(SESSION_COOKIE, signSession(payload, secret), {
+    path: '/', maxAgeSec: Math.max(1, Math.floor((session.exp - nowMs) / 1000)), secure,
+  })
+}
+
 export const clearSessionCookie = ({ secure }) => cookie(SESSION_COOKIE, '', { path: '/', maxAgeSec: 0, secure })
 
 /** Sessions last 30 days from the last visit, so someone who comes back each week stays signed in. */

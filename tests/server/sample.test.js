@@ -133,6 +133,177 @@ describe('STORE=sample', () => {
     assert.deepEqual(instances.flatMap((app) => app.logs), [])
   })
 
+  describe('a chest check-in, with several instances that share only the cookie', () => {
+    const PATHS = ['/today', '/today?plannedKm=5', '/plan', '/race', '/race?distanceM=42195', '/checkins']
+    /** Whether every answer about running on this path is the stop. */
+    const stopped = ({ json }, path) => {
+      if (path.startsWith('/today')) return [json.safe.status, json.weekly.kind, json.pain.status].join() === 'stop,medical_stop,stop'
+      if (path === '/plan') return json.plan.status === 'stop' && json.plan.days.length === 0
+      if (path.startsWith('/race')) return json.race.status === 'stop'
+      return json.pain.status === 'stop'
+    }
+    /** One visitor, whose every request may be answered by another instance. `next` picks it. */
+    const visitor = async (count = 4, skew = () => 0) => {
+      const instances = Array.from({ length: count }, (_, index) => createInstance({}, new Date(Date.parse(NOW) + skew(index)).toISOString()))
+      const browsers = [createBrowser(instances[0])]
+      await browsers[0].post('/demo')
+      for (const app of instances.slice(1)) browsers.push(moveTo(app, browsers[0]))
+      // One jar for them all, as one browser has: a cookie set by any instance goes to the next request, wherever it lands.
+      for (const browser of browsers) browser.jar = browsers[0].jar
+      let turn = 0
+      const on = (index) => {
+        const call = (method, path, options) => {
+          const cookie = [...browsers[0].jar].map(([name, value]) => `${name}=${value}`).join('; ')
+          return send(instances[index].handler, method, `/api${path}`, {
+            ...options,
+            headers: { 'sec-fetch-site': 'same-origin', cookie, ...(method !== 'GET' && { origin: BASE }) },
+          }).then((response) => {
+            const set = response.headers['set-cookie']
+            if (set) browsers[0].jar.set(SESSION_COOKIE, decodeURIComponent(set.split(';')[0].split('=')[1]))
+            return response
+          })
+        }
+        return { get: (path) => call('GET', path), post: (path, body) => call('POST', path, { body }), delete: (path) => call('DELETE', path) }
+      }
+      return { instances, on, next: () => on(turn++ % count), jar: browsers[0].jar }
+    }
+
+    it('stops every answer on every instance, at once', async () => {
+      const { instances, on, next } = await visitor(4)
+      const saved = await on(1).post('/checkins', { pain: 1, area: 'chest' })
+      assert.equal(saved.status, 201)
+      // The answer to the save itself is right, whichever instance took it.
+      assert.equal(saved.json.pain.status, 'stop')
+      assert.match(saved.headers['set-cookie'], /^sc_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=86400; Secure$/)
+      for (let round = 0; round < 3; round += 1) {
+        for (const path of PATHS) {
+          const answer = await next().get(path)
+          assert.ok(stopped(answer, path), `${path} in round ${round}`)
+        }
+      }
+      // Every instance lists it, as the same check-in.
+      const lists = await Promise.all(instances.map((_, index) => on(index).get('/checkins')))
+      const chest = lists.map(({ json }) => json.checkIns.filter((item) => item.area === 'chest'))
+      assert.deepEqual(chest.map((items) => items.length), [1, 1, 1, 1])
+      assert.deepEqual(chest.map(([item]) => item), Array(4).fill(saved.json.checkIn))
+      assert.deepEqual(instances.flatMap((app) => app.logs), [])
+    })
+
+    it('answers requests sent at the same time, to the same and to other instances', async () => {
+      const { on } = await visitor(3)
+      await on(0).get('/today') // instance 0 knows the runner, 1 and 2 never saw them
+      await on(2).post('/checkins', { pain: 3, area: 'chest' })
+      const asked = [0, 0, 1, 1, 2, 2, 0, 1].flatMap((index) => PATHS.map((path) => ({ index, path })))
+      const answers = await Promise.all(asked.map(({ index, path }) => on(index).get(path)))
+      for (const [i, answer] of answers.entries()) assert.ok(stopped(answer, asked[i].path), `${asked[i].path} on ${asked[i].index}`)
+      const counts = await Promise.all([0, 1, 2].map((index) => on(index).get('/checkins')))
+      assert.deepEqual(counts.map(({ json }) => json.checkIns.filter((item) => item.area === 'chest').length), [1, 1, 1])
+    })
+
+    it('keeps the stop when a request from before the check-in arrives after it', async () => {
+      const { on, jar } = await visitor(2)
+      const before = jar.get(SESSION_COOKIE)
+      await on(0).post('/checkins', { pain: 2, area: 'chest' })
+      const after = jar.get(SESSION_COOKIE)
+      // The old cookie and the new one, at the same moment, on both instances. The old one must not take the stop away.
+      const ask = (index, token, path) => {
+        jar.set(SESSION_COOKIE, token)
+        return on(index).get(path)
+      }
+      const mixed = await Promise.all([ask(0, before, '/today'), ask(0, after, '/today'), ask(1, before, '/today'), ask(1, after, '/today')])
+      assert.ok(stopped(mixed[1], '/today') && stopped(mixed[3], '/today'))
+      jar.set(SESSION_COOKIE, after)
+      for (const index of [0, 1, 0, 1]) assert.ok(stopped(await on(index).get('/plan'), '/plan'))
+    })
+
+    it('is right when the instances\' clocks differ by a few seconds', async () => {
+      const { next, on } = await visitor(3, (index) => [0, -4000, 3000][index])
+      await on(0).post('/checkins', { pain: 1, area: 'chest' })
+      for (const path of [...PATHS, ...PATHS]) assert.ok(stopped(await next().get(path), path), path)
+    })
+
+    it('takes it away on every instance when the runner removes it', async () => {
+      const { instances, on, next } = await visitor(4)
+      const { checkIn } = (await on(0).post('/checkins', { pain: 1, area: 'chest' })).json
+      for (const index of [0, 1, 2, 3]) assert.ok(stopped(await on(index).get('/today'), '/today'))
+      // Removed on an instance other than the one that saved it.
+      const removed = await on(2).delete(`/checkins/${checkIn.id}`)
+      assert.deepEqual(removed.json, { ok: true })
+      for (let round = 0; round < 2; round += 1) {
+        for (const path of PATHS) {
+          const answer = await next().get(path)
+          assert.ok(!stopped(answer, path), `${path} in round ${round}`)
+        }
+      }
+      const lists = await Promise.all(instances.map((_, index) => on(index).get('/checkins')))
+      assert.deepEqual(lists.map(({ json }) => json.checkIns.filter((item) => item.area === 'chest').length), [0, 0, 0, 0])
+      assert.equal(lists[1].json.pain.status, 'watch') // the sample's own calf message is back
+      // And a new one after that stops again, everywhere.
+      await on(3).post('/checkins', { pain: 2, area: 'chest' })
+      for (const index of [0, 1, 2, 3]) assert.ok(stopped(await on(index).get('/today'), '/today'))
+    })
+
+    it('holds two of them apart: removing one leaves the other, everywhere', async () => {
+      const { instances, on } = await visitor(3)
+      const [run] = (await on(0).get('/runs')).json.runs
+      const first = (await on(0).post('/checkins', { pain: 1, area: 'chest' })).json.checkIn
+      const second = (await on(1).post('/checkins', { runId: run.id, pain: 3, area: 'chest', effort: 9 })).json.checkIn
+      assert.notEqual(first.id, second.id)
+      const lists = await Promise.all(instances.map((_, index) => on(index).get('/checkins')))
+      for (const { json } of lists) {
+        assert.deepEqual(json.checkIns.filter((item) => item.area === 'chest').map((item) => item.id).sort(), [first.id, second.id].sort())
+        assert.equal(json.pain.count, 2)
+      }
+      assert.equal((await on(2).get(`/runs/${run.id}`)).json.checkIn.id, second.id)
+      await on(2).delete(`/checkins/${first.id}`)
+      for (const index of [0, 1, 2]) {
+        const { json } = await on(index).get('/checkins')
+        assert.deepEqual(json.checkIns.filter((item) => item.area === 'chest').map((item) => item.id), [second.id])
+        assert.equal(json.pain.status, 'stop')
+      }
+      await on(0).delete(`/checkins/${second.id}`)
+      for (const index of [0, 1, 2]) assert.ok(!stopped(await on(index).get('/today'), '/today'))
+    })
+
+    it('keeps the cookie small, signed, and no longer-lived than before', async () => {
+      const { instances, on, jar } = await visitor(2)
+      const plain = jar.get(SESSION_COOKIE).length
+      for (let i = 0; i < 12; i += 1) {
+        instances[0].clock.now = later(i / 10)
+        const { json } = await on(0).post('/checkins', { pain: 1 + (i % 3), area: 'chest' })
+        await on(0).delete(`/checkins/${json.checkIn.id}`)
+        instances[0].clock.now = later(i / 10 + 0.05)
+        await on(0).post('/checkins', { pain: 1 + (i % 3), area: 'chest', note: 'x'.repeat(400) })
+      }
+      assert.ok(jar.get(SESSION_COOKIE).length < plain + 700, `${jar.get(SESSION_COOKIE).length} characters`)
+      assert.ok(stopped(await on(1).get('/today'), '/today'))
+      // Nothing of the note, and no other check-in, travels in it.
+      const payload = JSON.parse(Buffer.from(jar.get(SESSION_COOKIE).split('.')[0], 'base64url').toString('utf8'))
+      assert.deepEqual(Object.keys(payload).sort(), ['exp', 'gone', 'iat', 'sample', 'stop', 'uid'])
+      assert.ok(!JSON.stringify(payload).includes('xxx'))
+      const knee = await on(0).post('/checkins', { pain: 2, area: 'knee' })
+      assert.equal(knee.headers['set-cookie'], undefined)
+      // An altered cookie is no session at all.
+      const [body, signature] = jar.get(SESSION_COOKIE).split('.')
+      const forged = Buffer.from(JSON.stringify({ ...payload, stop: [], gone: payload.stop.map((item) => [item[0]]) })).toString('base64url')
+      jar.set(SESSION_COOKIE, `${forged}.${signature}`)
+      assert.equal((await on(1).get('/today')).status, 401)
+      jar.set(SESSION_COOKIE, `${body}.${signature}`)
+      // It still ends a day after the sample began.
+      instances[1].clock.now = later(25)
+      assert.equal((await on(1).get('/today')).status, 401)
+    })
+
+    it('sends no such cookie to a runner with a real store', async () => {
+      const app = createTestApp({ env: { DEMO_MODE: '1' } })
+      const browser = createBrowser(app)
+      await browser.post('/demo')
+      const saved = await browser.post('/checkins', { pain: 1, area: 'chest' })
+      assert.equal(saved.headers['set-cookie'], undefined)
+      assert.equal((await browser.delete(`/checkins/${saved.json.checkIn.id}`)).headers['set-cookie'], undefined)
+    })
+  })
+
   it('ends after a day, with the same runs until then', async () => {
     const one = createInstance()
     const first = createBrowser(one)

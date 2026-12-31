@@ -57,6 +57,8 @@ export const createSampleStore = ({ now = () => new Date(), maxRunners = MAX_RUN
     },
     deleteUser: forget,
     addCheckIn: adding(memory.addCheckIn),
+    /** A check-in the visitor's cookie carries, put back on an instance that lacks it. Not counted as added again. */
+    restoreCheckIn: (row) => memory.addCheckIn(row),
     addConsent: adding(memory.addConsent),
     async upsertRuns(userId, runs) {
       return runs.every((run) => run.provider === 'demo') ? memory.upsertRuns(userId, runs) : refuse()
