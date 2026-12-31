@@ -107,7 +107,7 @@ const Row = ({ row, unit, edit, onEdit }) => {
               onChange={(event) => change({ pos: event.target.value === 'none' ? null : Number(event.target.value) })}
             >
               {row.when && <option value="dated">{row.when}</option>}
-              <option value="none">No day given</option>
+              <option value="none">No day</option>
               {DAY_NAMES.map((name, pos) => (
                 <option value={pos} key={name}>
                   {name}

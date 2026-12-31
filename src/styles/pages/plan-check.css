@@ -236,7 +236,7 @@
 .plan-check-page .read-edit {
   display: grid;
   flex: 1 0 100%;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  grid-template-columns: 5rem minmax(0, 1fr);
   gap: var(--space-3);
   align-items: end;
   margin: var(--space-2) 0;
@@ -246,8 +246,23 @@
 }
 
 .plan-check-page .read-edit .input,
-.plan-check-page .read-edit .field-box {
-  background: var(--surface);
+.plan-check-page .read-edit .field-box input {
+  background-color: var(--surface);
+}
+
+/* On a phone the distance has a line of its own. With more room all three stand side by side. */
+.plan-check-page .read-edit .field:nth-of-type(3) {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 40rem) {
+  .plan-check-page .read-edit {
+    grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .plan-check-page .read-edit .field:nth-of-type(3) {
+    grid-column: auto;
+  }
 }
 
 /* ------------------------------------------------------------------ on paper: the answer, not the boxes */
@@ -276,4 +291,5 @@
 /* The two ticks of a row stand under its three boxes, each on a line of its own. */
 .plan-check-page .read-edit .check {
   grid-column: 1 / -1;
+  padding-inline: 0;
 }

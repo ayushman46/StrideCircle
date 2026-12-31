@@ -675,9 +675,7 @@ fieldset > .hint {
   transition: box-shadow var(--dur-press) var(--ease-soft);
 }
 
-/* A menu shows it however it was reached: Safari does not always count a menu's focus as the keyboard's. */
-.input:focus-visible,
-select.input:focus {
+.input:focus-visible {
   outline: none;
   border-radius: var(--radius-md);
   box-shadow: inset 0 0 0 2.5px var(--accent);
@@ -685,6 +683,24 @@ select.input:focus {
 
 .input[aria-invalid='true'] {
   box-shadow: inset 0 0 0 2.5px var(--caution-solid);
+}
+
+/*
+ * A menu is drawn here, arrow and all. Safari leaves out the shadow of a menu it draws itself, and the edge and the ring
+ * of a field are both shadows: the menu had neither.
+ */
+select.input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.5rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    right calc(var(--space-4) + 5px) center,
+    right var(--space-4) center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
 }
 
 textarea.input {
@@ -1646,9 +1662,15 @@ fieldset:has(> .choices.segments) {
     border-color: HighlightText;
   }
 
+  /* The arrow's own colours are not kept here, so the browser draws the menu. */
+  select.input {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background-image: none;
+  }
+
   /* These fields drew their own ring with a shadow. */
-  .input:focus-visible,
-  select.input:focus {
+  .input:focus-visible {
     outline: 3px solid Highlight;
     outline-offset: 2px;
   }

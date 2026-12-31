@@ -67,7 +67,8 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await expect(reader).toHaveTitle('Stride Circle: how far is safe to run today?')
       // Its own stylesheet is there: the two boxes stand side by side, which only landing.css says.
       const [first, second] = await reader.locator('.tool-fields .field-box').evaluateAll((boxes) => boxes.map((box) => box.getBoundingClientRect().top))
-      expect(first).toBe(second)
+      // Within a pixel: the page is still sliding in, so the two are not read at the very same moment of it.
+      expect(Math.abs(first - second), 'side by side').toBeLessThan(1)
       expect(blocked.filter((text) => /Content Security Policy|Refused/i.test(text))).toEqual([])
       await plain.close()
     })
