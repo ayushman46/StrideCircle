@@ -1,52 +1,122 @@
 import { Link } from 'react-router-dom'
 import ErrorState from '../components/ErrorState.jsx'
+import { GlyphRun } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import RunCredit from '../components/RunCredit.jsx'
+import { RestScene } from '../components/Scenes.jsx'
 import { formatDay, formatKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { usePlan } from '../lib/queries.js'
+import { glue } from '../lib/words.js'
 import '../styles/pages/plan.css'
 
 const KIND = { rest: 'Rest', easy: 'Easy run', long: 'Longer run', quality: 'Faster run' }
+
+/** A day off. Sits in a `.glyph` tile and takes its colour, like the glyphs in components/icons.jsx. */
+const GlyphMoon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="currentColor" />
+  </svg>
+)
+
+// The first sentence of the note is what the week comes to. Sentences end at a full stop followed by a capital.
+function split(note) {
+  const end = note.search(/\.\s+(?=[A-Z])/)
+  return end < 0 ? [note, null] : [note.slice(0, end + 1), note.slice(end + 1).trim()]
+}
+
+/** What the week comes to, in the engine's own words. Clay when it comes to rest. */
+const Week = ({ note, resting }) => {
+  const [first, more] = split(glue(note))
+  if (resting) {
+    return (
+      <section className="notice care">
+        <div className="notice-head">
+          <span className="glyph">
+            <GlyphMoon />
+          </span>
+          <h2 className="notice-title">{first}</h2>
+        </div>
+        {more && <p>{more}</p>}
+      </section>
+    )
+  }
+  return (
+    <section className="card">
+      <p className="eyebrow">This week</p>
+      <h2 className="title">{first}</h2>
+      {more && <p>{more}</p>}
+    </section>
+  )
+}
 
 const Plan = () => {
   useTitle('Simple plan')
   const query = usePlan()
 
-  if (query.isPending) return <Loading />
+  if (query.isPending) return <Loading wide />
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />
 
   const { days, note } = query.data.plan
-
-  return (
-    <div className="page plan-page">
+  const intro = (
+    <div className="page-intro span">
       <h1>A simple plan for the next 7 days</h1>
       <p className="lead">
         For weeks with no other plan. If you follow one, check its distances on <Link to="/today">Today</Link>.
       </p>
-      {days?.length ? (
-        <ol className="rows section">
-          {days.map((day, index) => (
-            <li className="plan-day" key={day.dateIso}>
-              <span>{formatDay(day.dateIso, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-              <div>
-                <p className="row-head">
-                  <span className="row-main">{KIND[day.kind] ?? day.kind}</span>
-                  {day.km > 0 && <span className="row-figure">{formatKm(day.km * 1000)}</span>}
-                </p>
-                {/* Four rest days do not need the same sentence four times. */}
-                {day.note && days.findIndex((other) => other.note === day.note) === index && (
-                  <p className="row-sub">{day.note}</p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="lead">There is not enough to build a plan from yet. Answer the question on Today first.</p>
+    </div>
+  )
+
+  if (!days?.length) {
+    return (
+      <div className="page plan-page">
+        {intro}
+        <section className="card">
+          <p>There is not enough to build a plan from yet. Answer the question on Today first.</p>
+          {note && <p className="caution-note">{note}</p>}
+        </section>
+        <RunCredit />
+      </div>
+    )
+  }
+
+  const resting = days.every((day) => !(day.km > 0))
+
+  return (
+    <div className="page wide plan-page">
+      {intro}
+      {/* Read before the days, and beside them on a desk. */}
+      {note && (
+        <div className="column aside">
+          <Week note={note} resting={resting} />
+        </div>
       )}
-      {note && <p className="answer-sure">{note}</p>}
-      <RunCredit />
+      <div className="column">
+        <section className="card answer">
+          {resting && <RestScene />}
+          <ol className="plan-days">
+            {days.map((day, index) => (
+              <li className={day.kind === 'rest' ? 'plan-day rest' : 'plan-day'} key={day.dateIso}>
+                <span className={day.kind === 'rest' ? 'glyph night' : 'glyph'}>
+                  {day.kind === 'rest' ? <GlyphMoon /> : <GlyphRun />}
+                </span>
+                <div className="plan-what">
+                  <span className="plan-date">
+                    {formatDay(day.dateIso, { weekday: 'short', day: 'numeric', month: 'short' })}
+                  </span>
+                  <b>{KIND[day.kind] ?? day.kind}</b>
+                  {/* Four rest days do not need the same sentence four times. */}
+                  {day.note && days.findIndex((other) => other.note === day.note) === index && (
+                    <span className="plan-hint">{day.note}</span>
+                  )}
+                </div>
+                {day.km > 0 && <span className="plan-km">{formatKm(day.km * 1000)}</span>}
+              </li>
+            ))}
+          </ol>
+        </section>
+        <RunCredit />
+      </div>
     </div>
   )
 }

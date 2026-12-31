@@ -1,14 +1,64 @@
-/*
-  Records. Rules for this page only.
+/* Records. Everything here starts with .records-page: a page's stylesheet stays loaded after the visitor moves on. */
 
-  Start every selector with .records-page (add that class to the page's root element): a page's stylesheet stays loaded
-  after the visitor moves on, so an unscoped rule would leak into the next page. Shared pieces are not restyled
-  here; if one is missing or wrong, tell the owner of styles/components.css.
-*/
+/* ------------------------------------------------------------------ the answer: two lanes on one scale */
 
+.records-page .record-lanes,
+.records-page .record-lanes-picture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.records-page .record-lane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+/* What the lane is on the left, its time on the right. */
+.records-page .record-lane p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.records-page .record-lane b {
+  color: var(--ink);
+  font-size: var(--text-lg);
+  line-height: 1.5rem;
+}
+
+/* The hatched part of the watch's lane, said in words. */
+.records-page .record-lanes .key {
+  justify-content: flex-end;
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.records-page .record-lanes .key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.records-page .swatch.stopped {
+  width: 1.25rem;
+  border-radius: var(--radius-full);
+  background: repeating-linear-gradient(125deg, var(--control) 0 2px, var(--sunken) 2px 6px);
+}
+
+/* ------------------------------------------------------------------ every distance, both times */
+
+/* Side by side, and level at the foot: where one label takes two lines, the two times still share a line.
+   Where there is no room for two (large text on a small phone), one goes under the other. */
 .records-page .record-times {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  align-items: end;
   gap: var(--space-4);
 }
 
@@ -18,15 +68,55 @@
   line-height: var(--lh-sm);
 }
 
-/* The date is the only way to that run from here, so it gets a full-size target. */
-.records-page .date-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  font-size: var(--text-sm);
+.records-page .record-times dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
 }
 
-.records-page .record-times .row-figure {
+.records-page .record-time {
   font-size: var(--text-2xl);
   line-height: var(--lh-2xl);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
+}
+
+/* The watch's version is the one to trust less, so it is the quieter of the two. */
+.records-page .record-times .quiet .record-time {
+  color: var(--muted);
+}
+
+/* The date is the only way to that run from here, so it gets a full-size target. */
+.records-page .record-times .text-link {
+  font-weight: var(--weight-medium);
+}
+
+.records-page .record-stop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+/* The rows already keep their distance from each other; inside one, the date links bring their own room. */
+.records-page .rows > li > .record-times {
+  margin-top: var(--space-1);
+}
+
+.records-page .rows > li > .record-stop,
+.records-page .rows > li > .caution-note {
+  margin-top: 0;
+}
+
+.records-page .rows > li > .record-times:last-child {
+  margin-bottom: calc(var(--space-3) * -1);
+}
+
+/* ------------------------------------------------------------------ desk */
+
+@media (min-width: 65rem) {
+  /* A little more room beside the answer than other pages give, so two times and their labels fit side by side.
+     Never more than two fifths of the page, so text set to twice its size still leaves the answer its room. */
+  .records-page.wide {
+    grid-template-columns: minmax(0, 1fr) min(23rem, 40%);
+  }
 }

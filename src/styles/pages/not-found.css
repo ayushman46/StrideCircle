@@ -1,7 +1,16 @@
 /*
-  The page for an address that leads nowhere. Rules for this page only.
-
-  Start every selector with .not-found-page (add that class to the page's root element): a page's stylesheet stays loaded
-  after the visitor moves on, so an unscoped rule would leak into the next page. Shared pieces are not restyled
-  here; if one is missing or wrong, tell the owner of styles/components.css.
+  The page for an address that leads nowhere. Everything here starts with .not-found-page: a page's stylesheet stays
+  loaded after the visitor moves on.
 */
+
+/* Some air above the one card, so it does not sit hard under the header. */
+.not-found-page {
+  padding-top: var(--space-2);
+}
+
+/* The sky across the top of the card, with nothing in it. Cut to the card's own corners, like the night over a rest day. */
+.not-found-page .empty-scene {
+  height: 7.5rem;
+  margin: calc(var(--card-pad) * -1) calc(var(--card-pad) * -1) 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
