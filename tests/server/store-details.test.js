@@ -104,7 +104,7 @@ for (const [name, create] of Object.entries(drivers)) {
       const userId = NOBODY
       for (const write of [
         () => store.addCheckIn({ userId, at: NOW, pain: 1 }),
-        () => store.addConsent({ userId, kind: 'ai', granted: true, version: 'v1', at: NOW }),
+        () => store.addConsent({ userId, kind: 'storage', granted: true, version: 'v1', at: NOW }),
         () => store.savePrediction({ userId, distanceM: 5000, madeAt: NOW, lowSec: 1, midSec: 2, highSec: 3 }),
         () => store.upsertSleep(userId, 'coros', [{ date: '2026-12-29', minutes: 400 }]),
         () => store.markVisit(userId, '2026-12-29'),
@@ -327,7 +327,7 @@ describe('the database driver', () => {
   it('writes before it answers, and passes on a refusal', async () => {
     const { store } = recording(() => ({ data: null, error: { code: '57014' } }))
     for (const write of [
-      () => store.addConsent({ userId: NOBODY, kind: 'ai', granted: false, version: 'v1', at: NOW }),
+      () => store.addConsent({ userId: NOBODY, kind: 'storage', granted: false, version: 'v1', at: NOW }),
       () => store.upsertSleep(NOBODY, 'coros', [{ date: '2026-12-29', minutes: 400 }]),
       () => store.markVisit(NOBODY, '2026-12-29'),
       () => store.saveProviderClient('key', {}),

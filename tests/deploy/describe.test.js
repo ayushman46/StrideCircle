@@ -19,7 +19,7 @@ const secrets = {
   SUPABASE_SERVICE_ROLE_KEY: 'service-key-value',
   CRON_SECRET: randomBytes(32).toString('hex'),
   VITE_CONTACT_EMAIL: 'help@stride.example',
-  GROQ_API_KEY: 'groq-key-value',
+  GROQ_API_KEY: 'groq-key-value', // left over from the old app: nothing reads it, and nothing may show it
   POLAR_CLIENT_ID: 'polar-id-value',
   POLAR_CLIENT_SECRET: 'polar-secret-value',
 }
@@ -31,15 +31,15 @@ describe('what the server says when it starts', () => {
     assert.deepEqual(lines, [
       'Nightly sync: on, at 22:05 UTC.',
       'Brands that can be linked: COROS, Polar.',
-      'AI wording: on. Visitor addresses: read as TRUST_PROXY says.',
+      'Visitor addresses: read as TRUST_PROXY says.',
     ])
     for (const value of Object.values(secrets).filter((text) => text.length > 12)) assert.equal(lines.join(' ').includes(value), false)
   })
 
   it('says that a scheduler has to run the nightly sync when the server does not', async () => {
-    const lines = await linesFor({ ...secrets, STORE: 'supabase', GROQ_API_KEY: '' })
+    const lines = await linesFor({ ...secrets, STORE: 'supabase' })
     assert.match(lines[0], /^Nightly sync: off here: a scheduler has to call \/api\/cron\/sync every night\.$/)
-    assert.match(lines[2], /^AI wording: off\. Visitor addresses: TRUST_PROXY is empty/)
+    assert.match(lines[2], /^Visitor addresses: TRUST_PROXY is empty/)
   })
 
   it('says that the sample-only site links no watch', async () => {

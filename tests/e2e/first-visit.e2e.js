@@ -10,6 +10,8 @@ async function openSample(page) {
   await page.goto('/')
   await page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first().click()
   await page.waitForURL(/\/today$/)
+  // The front page's own heading also has "km" in it, and its plan box the same name. Both can still be there for a moment.
+  await expect(heading(page)).not.toContainText('Is that too far today?')
   await expect(heading(page)).toContainText('km')
 }
 
@@ -121,3 +123,38 @@ test('first visit: with a little pain the drawing shows the short run of the hea
   // The box that says so has the same colour and sign as the drawing: it is not the calm green of "inside".
   await expect(page.getByRole('main').locator('.plan-result .verdict')).toHaveClass('verdict over')
 })
+
+for (const late of ['the answer at the top', 'the answer for the typed plan']) {
+  test(`first visit: pain reported with a plan in the box, and ${late} comes late: old and new are never mixed`, async ({ page }) => {
+    await openSample(page)
+    await page.getByLabel('What does your plan say today?').fill('8')
+    await expect(page.getByText(/^Inside the limit/)).toBeVisible()
+    const lane = page.getByRole('main').locator('figure.lane')
+    await expect(lane.locator('figcaption')).toContainText('Plan 8.0 km, inside the limit.')
+
+    let letGo
+    const held = new Promise((resolve) => (letGo = resolve))
+    await page.route('**/api/today*', async (route) => {
+      const forPlan = new URL(route.request().url()).searchParams.has('plannedKm')
+      if (forPlan === (late === 'the answer for the typed plan')) await held
+      await route.continue()
+    })
+    await page.getByRole('button', { name: 'Check in', exact: true }).click()
+    await page.getByLabel('A little', { exact: true }).check()
+    await page.getByLabel('Knee', { exact: true }).check()
+    await page.getByRole('button', { name: 'Save check-in' }).click()
+
+    // Whichever arrives first, the headline and the drawing are of the same day. The answer for the plan names the plan.
+    await expect(heading(page)).toHaveText(/a little knee pain\. (Keep today short and easy: \d+\.\d\skm or less|8\.0\skm is too far today: keep it short and easy)\./)
+    await expect(lane.locator('figcaption')).toContainText('Short today')
+    await expect(page.getByText(/^Inside the limit/)).toHaveCount(0)
+    if (late === 'the answer for the typed plan') {
+      await expect(page.getByText('Checking that distance')).toBeVisible()
+      await expect(lane).toHaveClass('lane')
+    }
+    letGo()
+    await expect(page.locator('.plan-result')).toContainText(/8\.0\skm is too far today: keep it short and easy\./)
+    await expect(heading(page)).toHaveText(/Keep today short and easy: \d+\.\d\skm or less\./)
+    await expect(lane).toHaveClass('lane over')
+  })
+}

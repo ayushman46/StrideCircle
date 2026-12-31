@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { checkAiText, explainRun, factsForAi } from '../../shared/engine/index.js'
+import { explainRun } from '../../shared/engine/index.js'
 import { ago, effort, inventedRunner, makeRun, seeded, strings, weather } from './helpers.js'
 
 /** Six ordinary 5 km runs at 5:30 per km, heart rate 150, mild weather, flat, normal sleep. */
@@ -92,9 +92,6 @@ describe('reasons', () => {
   test('a usual temperature below zero keeps its sign', () => {
     const answer = explain(today({ pace: 360, weather: weather(23) }), { runs: history({ weather: weather(-3) }) })
     assert.match(answer.reasons[0].text, /^It felt like 23 \u00b0C, against -3 \u00b0C on your similar runs\./)
-    const facts = factsForAi('run', answer)
-    assert.equal(checkAiText(answer.detail, facts).reason, null)
-    assert.equal(checkAiText('It felt like 23 \u00b0C, against 3 \u00b0C on your similar runs.', facts).reason, 'unknown_number')
   })
   test('heat needs both 22 \u00b0C and 4 \u00b0C more than usual', () => {
     assert.deepEqual(kinds(explain(today({ pace: 360, weather: weather(21) }))), [])
@@ -329,30 +326,5 @@ describe('temperatures, for 2,000 invented runners', () => {
       ])
     }
     for (const { run, answer } of warm) assert.equal(felt(answer.detail)[0], String(Math.round(run.weather.apparentC)))
-  })
-  test('our own sentences and fair rewordings pass the check on AI wording, and a changed temperature does not', () => {
-    for (const { answer } of warm) {
-      const facts = factsForAi('run', answer)
-      const check = (text) => checkAiText(text, facts).reason
-      for (const text of [answer.headline, answer.detail.slice(0, 600), ...answer.reasons.map((r) => r.text)]) {
-        assert.equal(check(text), null, text)
-      }
-      const [ours] = answer.detail.match(/It felt like [^.]+\./)
-      const reworded = [
-        ours.replaceAll(' \u00b0C', ' C'),
-        ours.replaceAll(' \u00b0C', '\u00b0C'),
-        ours.replaceAll('\u00b0C', 'degrees'),
-        ours.replaceAll('\u00b0C', 'degrees Celsius').replace('against', 'compared with'),
-      ]
-      for (const text of reworded) assert.equal(check(text), null, text)
-      const changed = [
-        // By enough that it is not the other temperature in the sentence: the two can be a degree apart.
-        ours.replace(/-?\d+(?= \u00b0C)/, (degrees) => String(Number(degrees) + 50)),
-        ours.replace(/-?\d+(?= \u00b0C on)/, (degrees) => String(Number(degrees) - 50)),
-        ours.replaceAll('\u00b0C', '\u00b0F'),
-        ours.replaceAll('\u00b0C', 'degrees Fahrenheit'),
-      ]
-      for (const text of changed) assert.equal(check(text), 'unknown_number', text)
-    }
   })
 })

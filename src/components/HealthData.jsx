@@ -20,10 +20,6 @@ const HealthData = () => (
           <strong>Open-Meteo</strong> gets a rounded place and dates, to look up the weather, and is not told who you
           are.
         </li>
-        <li>
-          <strong>Groq</strong>, an AI company in the United States, gets a finished explanation only if you turn on AI
-          wording, which is a separate choice.
-        </li>
       </ul>
     </div>
     <p className="small">

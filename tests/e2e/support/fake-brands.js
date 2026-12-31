@@ -40,7 +40,7 @@ const answered = (form, code) => {
 }
 
 /**
- * Stand-ins for COROS, Polar, Open-Meteo and Groq, following each brand's published documents.
+ * Stand-ins for COROS, Polar and Open-Meteo, following each brand's published documents.
  * They are strict on purpose: a wrong PKCE verifier, a reused code or an old refresh token is refused.
  */
 export function createFakeBrands() {
@@ -54,8 +54,6 @@ export function createFakeBrands() {
       breaks: () => false,
       calls: [],
       weatherCalls: [],
-      aiCalls: [],
-      aiReply: (facts) => facts.headline ?? '',
       coros: {
         account: 'runner-one', activities: new Map(), sleep: [], tokenLifetimeSec: 2_592_000, refuseRefresh: false,
         clients: new Map(), codes: new Map(), access: new Map(), refresh: new Map(), sessions: new Set(),
@@ -281,7 +279,7 @@ export function createFakeBrands() {
     return /^\/v3\/exercises\/[^/]+\/tcx$/.test(path) ? empty(204) : null
   }
 
-  // ---- weather and AI ----
+  // ---- weather ----
 
   const weather = ({ query }) => {
     state.weatherCalls.push(Object.fromEntries(query))
@@ -298,20 +296,12 @@ export function createFakeBrands() {
     })
   }
 
-  const ai = ({ text }) => {
-    const { messages } = JSON.parse(text)
-    const facts = JSON.parse(messages.at(-1).content)
-    state.aiCalls.push(facts)
-    return json({ choices: [{ message: { content: state.aiReply(facts) } }] })
-  }
-
   const answer = (call) => {
     state.calls.push(`${call.method} ${call.host}${call.path}`)
     if (state.breaks(call)) return empty(503)
     if (call.host.endsWith('.coros.com') || call.host === COROS_FILES) return coros(call)
     if (/(^|\.)(polar\.com|polarremote\.com|polaraccesslink\.com)$/.test(call.host)) return polar(call)
     if (call.host === 'api.open-meteo.com' || call.host === 'archive-api.open-meteo.com') return weather(call)
-    if (call.host === 'api.groq.com') return ai(call)
     return null
   }
 

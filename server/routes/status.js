@@ -45,7 +45,6 @@ const status = async ({ ctx, req }) => {
     nightly: null,
     links: null,
     brandsReady,
-    ai: env.GROQ_API_KEY ? 'on' : 'off',
     replacingKey: config.replacingKey,
     errors: Object.fromEntries(ctx.seen.errors),
   }

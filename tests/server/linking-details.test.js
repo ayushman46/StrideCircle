@@ -242,48 +242,6 @@ describe('marking races', () => {
   })
 })
 
-describe('Garmin data and AI wording', () => {
-  const wording = async (setup) => {
-    const app = createTestApp({
-      env: { GROQ_API_KEY: 'key' },
-      fetchImpl: async (url) =>
-        url.includes('groq') ? Response.json({ choices: [{ message: { content: 'Fine.' } }] }) : new Response('', { status: 503 }),
-    })
-    const browser = await signedIn(app, { runs: [] })
-    const { user } = await browser.me()
-    await setup({ app, browser, user })
-    await browser.put('/consents', { ai: true })
-    const run = (await browser.get('/runs')).json.runs.find((item) => item.providerRunId === 'd30')
-    return (await browser.post(`/runs/${run.id}/wording`)).json
-  }
-  const own = [30, 33, 36, 39].map((days) => daysAgo(days))
-
-  it('leaves Garmin runs outside the compared period out of it', async () => {
-    const reasonWith = (days) => wording(({ app, user }) => app.store.upsertRuns(user.id, [...own, daysAgo(days, { provider: 'garmin', providerRunId: 'g' })]))
-    assert.equal((await reasonWith(5)).source, 'ai')
-    assert.equal((await reasonWith(152)).source, 'ai')
-    assert.equal((await reasonWith(149)).reason, 'brand_rules')
-    // A second copy of this very run can start up to three minutes later.
-    assert.equal((await reasonWith(30 - 170 / 86_400)).reason, 'brand_rules')
-  })
-
-  it('remembers that sleep may have come from a Garmin that is no longer linked', async () => {
-    const slow = { timerSec: 3200, elapsedSec: 3260, sleepMin: 300 }
-    const unlinked = await wording(async ({ app, browser, user }) => {
-      await app.store.upsertRuns(user.id, own.map((run, i) => ({ ...run, sleepMin: 480, ...(i === 0 && slow) })))
-      await browser.link('garmin')
-      const { id } = (await browser.me()).connections.find((item) => item.provider === 'garmin')
-      await browser.delete(`/connections/${id}?runs=keep`)
-    })
-    assert.equal(unlinked.reason, 'brand_rules')
-    const noSleep = await wording(async ({ app, browser, user }) => {
-      await app.store.upsertRuns(user.id, own)
-      await browser.link('garmin')
-    })
-    assert.equal(noSleep.source, 'ai')
-  })
-})
-
 describe('the sample runner', () => {
   it('is saved completely before the page opens it', async () => {
     const app = createTestApp({ store: databaseStore() })

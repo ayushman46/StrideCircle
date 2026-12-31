@@ -669,10 +669,10 @@ for (const [name, create] of Object.entries(drivers)) {
     it('keeps every consent record in order', async () => {
       const { store, ann } = await setup()
       for (const granted of [true, false, true]) {
-        await store.addConsent({ userId: ann.id, kind: 'ai', granted, version: 'v1', at: NOW })
+        await store.addConsent({ userId: ann.id, kind: 'storage', granted, version: 'v1', at: NOW })
       }
       assert.deepEqual((await store.listConsents(ann.id)).map((item) => item.granted), [true, false, true])
-      assert.deepEqual((await store.listConsents(ann.id))[0], { userId: ann.id, kind: 'ai', granted: true, version: 'v1', at: NOW })
+      assert.deepEqual((await store.listConsents(ann.id))[0], { userId: ann.id, kind: 'storage', granted: true, version: 'v1', at: NOW })
     })
 
     it('stores one sleep figure per brand and night, and one visit per day', async () => {
@@ -785,7 +785,7 @@ for (const [name, create] of Object.entries(drivers)) {
         await link(store, user)
         await store.upsertRuns(user.id, [makeRun({ providerRunId: 'r1' })])
         await store.addCheckIn({ userId: user.id, at: NOW, pain: 1 })
-        await store.addConsent({ userId: user.id, kind: 'ai', granted: true, version: 'v1', at: NOW })
+        await store.addConsent({ userId: user.id, kind: 'storage', granted: true, version: 'v1', at: NOW })
         await store.upsertSleep(user.id, 'coros', [{ date: '2026-12-29', minutes: 430 }])
         await store.markVisit(user.id, '2026-12-30')
         await store.savePrediction({ userId: user.id, distanceM: 5000, madeAt: NOW, lowSec: 1, midSec: 2, highSec: 3 })
@@ -838,7 +838,7 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.equal((await store.listCheckIns(ann.id, { beforeIso: '2026-10-25T03:30:00+02:00' })).length, 0)
       await store.endSessions(ann.id, '2026-10-25T07:00:00+05:30')
       assert.equal((await store.getUser(ann.id)).sessionsValidFrom, '2026-10-25T01:30:00.000Z')
-      const consent = await store.addConsent({ userId: ann.id, kind: 'ai', granted: true, version: 'v1', at: '2026-10-25T07:00:00+05:30' })
+      const consent = await store.addConsent({ userId: ann.id, kind: 'storage', granted: true, version: 'v1', at: '2026-10-25T07:00:00+05:30' })
       assert.equal(consent.at, '2026-10-25T01:30:00.000Z')
     })
 

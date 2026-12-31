@@ -20,7 +20,7 @@ export const readEncryptionKey = (env) => {
 const ON = ['true', '1', 'yes', 'on']
 const OFF = ['', 'false', '0', 'no', 'off']
 /** Settings that are on or off. Written any way people write them: TRUE, True, 1, yes. */
-export const SWITCHES = ['DEMO_MODE', 'GARMIN_AI_ALLOWED', 'FITBIT_AI_ALLOWED']
+export const SWITCHES = ['DEMO_MODE']
 /** true, false, or null when the value is neither: a typing mistake must not quietly mean "off". */
 export const readSwitch = (value) => {
   const text = String(value ?? '').trim().toLowerCase()

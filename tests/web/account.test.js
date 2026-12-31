@@ -16,7 +16,7 @@ describe('what the account asks for', () => {
   })
 
   it('passes on changed consent and unread notices for a real runner', () => {
-    assert.deepEqual(renewals({ ...runner, needsConsent: ['storage', 'ai'] }), ['storage', 'ai'])
+    assert.deepEqual(renewals({ ...runner, needsConsent: ['storage'] }), ['storage'])
     assert.deepEqual(unreadNotices({ ...runner, notices: [notice] }), [notice])
   })
 

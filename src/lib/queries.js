@@ -191,11 +191,6 @@ export const useUnlink = ({ onDone } = {}) =>
     },
   )
 
-export const useWording = (id) =>
-  useMutation({
-    mutationFn: () => request(`/runs/${encodeURIComponent(id)}/wording`, { method: 'POST' }),
-  })
-
 function useConsent(toBody) {
   const client = useQueryClient()
   return useMutation({
@@ -207,8 +202,6 @@ function useConsent(toBody) {
     },
   })
 }
-
-export const useSaveAiChoice = () => useConsent((ai) => ({ ai }))
 
 /** Agrees to the storage text again, after it changed. */
 export const useAgree = () => useConsent(() => ({ storage: true }))

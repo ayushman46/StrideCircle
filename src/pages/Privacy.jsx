@@ -88,7 +88,7 @@ const Privacy = () => {
         </ul>
         <p>
           Heart rate, sleep, pain and past injuries are health data. We use your data only for the reasons above. We do not
-          sell it, show adverts or use it to train AI.
+          sell it or show adverts. Stride Circle uses no AI, and nothing about you is sent to an AI service.
         </p>
       </Part>
 
@@ -103,31 +103,12 @@ const Privacy = () => {
       <Part id="what-you-agree-to" title="What you agree to">
         <ul>
           <li>Before you link a watch, you confirm you are 18 or over and agree to us storing this data.</li>
-          <li>AI wording is a separate choice. It is off until you turn it on, and you can turn it off again.</li>
           <li>If this text changes in a way that matters, we ask you again before we fetch more runs.</li>
           <li>You can take back your agreement at any time with Delete everything in Settings.</li>
         </ul>
         <p>
           You do not have to give us anything, but without runs, or a longest run you type in, there are no answers to give.
           The answers are advice. Nothing is decided about you.
-        </p>
-      </Part>
-
-      <Part id="ai" title="AI">
-        <p>
-          Code works out every number. AI can only reword a finished explanation, and only if you turn it on and ask for it.
-          We then send the finished explanation and its numbers to Groq. Those can include your average heart rate, how long
-          you slept and how hard you said the run felt. We do not send your name, account, location, notes, route or the
-          date you ran.
-        </p>
-        <p>
-          Groq says it does not keep this by default, but may hold it for up to 30 days while it looks into a fault or
-          misuse.
-        </p>
-        <p>
-          Nothing from Garmin or Fitbit is sent to Groq: not a run, not a heart rate, not a night of sleep. An explanation
-          that rests on any of these stays as our code wrote it. That covers a run we compared yours with, and a run that
-          two watches recorded when one of them is a Garmin or a Fitbit. This stays so until that brand agrees in writing.
         </p>
       </Part>
 
@@ -145,13 +126,11 @@ const Privacy = () => {
             <strong>Open-Meteo</strong> gives us past weather. It receives the rounded position and a range of dates, up to
             92 days, and nothing about who you are. Its own logs can hold these for 90 days.
           </li>
-          <li>
-            <strong>Groq</strong>, in the United States, rewords an explanation, only if you turn AI wording on.
-          </li>
         </ul>
         <p>
-          These companies may handle data outside your country. Your watch brand sends us your runs under its own privacy
-          policy, and knows that you linked us.
+          These companies may handle data outside your country. Your watch brand (COROS, Polar, Garmin, or Google for
+          Fitbit) sends us your runs under its own privacy policy, and knows that you linked us. We ask it for your runs
+          and sleep with the access you gave us, and tell it when you end that access.
         </p>
       </Part>
 
@@ -164,7 +143,6 @@ const Privacy = () => {
           </a>
           , including the Limited Use requirements.
         </p>
-        <p>Fitbit runs, heart rate and sleep are never sent to the AI provider.</p>
       </Part>
 
       <Part id="how-long" title="How long we keep it">
@@ -204,7 +182,6 @@ const Privacy = () => {
             Change your answers and race details, and remove check-ins. A yes to chest pain, trouble breathing or feeling
             faint can be removed after you tell us a doctor has said you can run again.
           </li>
-          <li>Turn AI wording off.</li>
           <li>Unlink a watch, and keep or delete its runs.</li>
           <li>
             Delete everything. This asks each watch brand to end our access, deletes our keys, then deletes your runs,

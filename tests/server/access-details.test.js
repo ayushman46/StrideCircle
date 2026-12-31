@@ -45,11 +45,11 @@ describe('settings', () => {
 
 describe('consent records', () => {
   it('count as no until there is a yes, and the last record wins', () => {
-    assert.deepEqual(currentConsents([]), { storage: false, ai: false, adult: false })
+    assert.deepEqual(currentConsents([]), { storage: false, adult: false })
     const record = (kind, granted) => ({ kind, granted })
     assert.deepEqual(
-      currentConsents([record('storage', true), record('ai', true), record('ai', false), record('adult', 'yes'), record('ads', true)]),
-      { storage: true, ai: false, adult: false },
+      currentConsents([record('storage', false), record('storage', true), record('adult', 'yes'), record('ads', true), record('ai', true)]),
+      { storage: true, adult: false },
     )
   })
 })
@@ -260,7 +260,7 @@ for (const [name, create] of Object.entries({
 it('says that a visitor without a session has agreed to nothing', async () => {
   const me = await createBrowser(createTestApp()).me()
   assert.deepEqual(me, {
-    user: null, connections: [], consents: { storage: false, ai: false, adult: false }, needsConsent: [], notices: [], onboarded: false,
+    user: null, connections: [], consents: { storage: false, adult: false }, needsConsent: [], notices: [], onboarded: false,
     stop: null, demoAvailable: true, sampleOnly: false, inviteOnly: false, invited: false,
   })
 })

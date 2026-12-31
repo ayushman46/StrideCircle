@@ -212,7 +212,6 @@ describe('runs', () => {
       const path = `/runs/${encodeURIComponent(id)}`
       assert.equal((await ben.get(path)).status, 404)
       assert.equal((await ben.put(path, { isRace: true, raceDistanceM: 5000 })).status, 404)
-      assert.equal((await ben.post(`${path}/wording`)).status, 404)
     }
     assert.equal((await ben.post('/checkins', { runId: run.id, pain: 1 })).status, 404)
     const same = (await ann.get(`/runs/${run.id}`)).json
@@ -513,11 +512,10 @@ describe('chest, breathing, dizziness', () => {
     const { plan } = (await browser.get('/plan')).json
     const races = await Promise.all([5000, 10000, 21097.5, 42195, 1609.34].map(async (m) => (await browser.get(`/race?distanceM=${m}`)).json.race))
     const run = (await browser.get(`/runs/${runId}`)).json
-    const wording = (await browser.post(`/runs/${runId}/wording`)).json
     const { stop } = await browser.me()
-    return { today, plan, races, run, wording, stop }
+    return { today, plan, races, run, stop }
   }
-  const assertStopped = ({ today, plan, races, run, wording, stop }) => {
+  const assertStopped = ({ today, plan, races, run, stop }) => {
     assert.deepEqual([today.safe.status, today.safe.headline, today.safe.limitKm, today.safe.numbers.length], ['stop', STOP, null, 0])
     assert.deepEqual([today.weekly.kind, today.weekly.headline], ['medical_stop', STOP])
     assert.deepEqual([plan.status, plan.days.length, plan.headline], ['stop', 0, STOP])
@@ -527,9 +525,8 @@ describe('chest, breathing, dizziness', () => {
       assert.deepEqual([explanation.status, explanation.headline, explanation.reasons, explanation.numbers], ['stop', STOP, [], []])
     }
     assert.ok(run.run.distanceM > 0)
-    assert.deepEqual([wording.source, wording.reason], ['code', 'health'])
     assert.equal(stop.headline, STOP)
-    const said = JSON.stringify([today.safe, today.weekly, today.pain, today.lastRun.explanation, plan, races, run.explanation, wording, stop])
+    const said = JSON.stringify([today.safe, today.weekly, today.pain, today.lastRun.explanation, plan, races, run.explanation, stop])
     assert.doesNotMatch(said, /physiotherapist|\d km\b|sensible limit|slower than usual|heat|easy/)
     // What to do comes first, on a line of its own.
     assert.ok(today.safe.detail.startsWith('Call your local emergency number if you have chest pain, trouble breathing or feel faint.\n'))
@@ -538,13 +535,12 @@ describe('chest, breathing, dizziness', () => {
   it('stops every answer in both stores, also for a yes with no pain, until the runner says a doctor has cleared them', async () => {
     for (const store of stores()) {
       const sent = []
-      const app = createTestApp({ store, env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: async (url) => {
+      const app = createTestApp({ store, fetchImpl: async (url) => {
         sent.push(String(url))
-        return Response.json({ choices: [{ message: { content: 'It was the heat.' } }] })
+        return new Response('', { status: 503 })
       } })
       const browser = await signedIn(app, { runs: [daysAgo(1, { weather: { tempC: 31, apparentC: 34 } }), daysAgo(3), daysAgo(5), daysAgo(8)] })
       await browser.put('/profile', { goalDistanceM: 5000, planWanted: true })
-      await browser.put('/consents', { ai: true })
       const [{ id: runId }] = (await browser.get('/runs')).json.runs
       assert.equal((await browser.get('/today')).json.safe.status, 'ok')
       assert.equal((await browser.me()).stop, null)
@@ -560,7 +556,7 @@ describe('chest, breathing, dizziness', () => {
       const { id } = added.json.checkIn
 
       assertStopped(await answers(browser, runId))
-      assert.deepEqual(sent.filter((url) => url.includes('groq')), [], 'nothing about the run goes to the AI')
+      assert.deepEqual(sent.filter((url) => !url.includes('open-meteo.com/')), [], 'nothing goes to any service but the weather')
       // A later check-in without pain does not clear it, and neither does a check for new runs.
       await browser.post('/checkins', { pain: 0 })
       await browser.post('/sync')
@@ -647,253 +643,10 @@ describe('chest, breathing, dizziness', () => {
   })
 })
 
-describe('AI wording', () => {
-  it('leaves an explanation that names a doctor in our own words, and sends nothing', async () => {
-    const steady = [3, 5, 8, 10, 12, 15].map((days) => daysAgo(days, { avgHr: 130 }))
-    const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: async () => Response.json({ choices: [{ message: { content: 'Fine.' } }] }) })
-    const browser = await signedIn(app, { runs: [daysAgo(1, { avgHr: 160 }), ...steady] })
-    await browser.put('/consents', { ai: true })
-    const [{ id }] = (await browser.get('/runs')).json.runs
-    const { explanation } = (await browser.get(`/runs/${id}`)).json
-    assert.match(explanation.detail, /If you felt unwell during or after this run, talk to a doctor\./)
-    assert.deepEqual((await browser.post(`/runs/${id}/wording`)).json, {
-      text: `${explanation.headline} ${explanation.detail}`, source: 'code', reason: 'health',
-    })
-    assert.equal(app.requests.filter((item) => item.url.includes('groq')).length, 0)
-  })
-
-  const reply = (content) => async (url) =>
-    url.includes('groq') ? Response.json({ choices: [{ message: { content } }] }) : new Response('', { status: 503 })
-  const setup = async (content, options = {}) => {
-    const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: reply(content), ...options })
-    const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(5), daysAgo(8)] })
-    const [{ id }] = (await browser.get('/runs')).json.runs
-    const ask = async () => (await browser.post(`/runs/${id}/wording`)).json
-    const asked = () => app.requests.filter((item) => item.url.includes('groq'))
-    const { explanation } = (await browser.get(`/runs/${id}`)).json
-    return { app, browser, id, ask, asked, byCode: `${explanation.headline} ${explanation.detail}`.trim() }
-  }
-
-  it('stays off until the runner agrees, and stops on the next request after they withdraw', async () => {
-    const { browser, ask, asked, byCode } = await setup('Your run was about the same as usual.')
-    assert.deepEqual(await ask(), { text: byCode, source: 'code', reason: 'no_consent' })
-    assert.equal(asked().length, 0)
-    assert.equal((await browser.put('/consents', { ai: true })).json.consents.ai, true)
-    assert.deepEqual(await ask(), { text: 'Your run was about the same as usual.', source: 'ai', reason: null })
-    assert.equal((await browser.put('/consents', { ai: false })).json.consents.ai, false)
-    assert.equal((await ask()).reason, 'no_consent')
-    assert.equal(asked().length, 1)
-  })
-
-  it('sends nothing that rests on Garmin data until Garmin allows it', async () => {
-    const env = { GROQ_API_KEY: 'groq-key', GARMIN_WEBHOOK_SECRET: 'hook' }
-    const compared = async (providers, more = {}) => {
-      const app = createTestApp({ env: { ...env, ...more }, fetchImpl: reply('Fine.') })
-      const browser = await signedIn(app, { runs: [] })
-      const { user } = await browser.me()
-      await app.store.upsertRuns(user.id, providers.map((provider, i) => daysAgo(1 + i * 2, { provider })))
-      await browser.put('/consents', { ai: true })
-      const [{ id }] = (await browser.get('/runs')).json.runs
-      const { json } = await browser.post(`/runs/${id}/wording`)
-      return { json, asked: app.requests.filter((item) => item.url.includes('groq')).length }
-    }
-    // The run itself, then only one of the runs it is compared with.
-    for (const providers of [['garmin', 'coros', 'coros', 'coros'], ['coros', 'coros', 'garmin', 'coros']]) {
-      for (const GARMIN_AI_ALLOWED of [undefined, '', 'false', 'FALSE', '0', 'no']) {
-        const { json, asked } = await compared(providers, { GARMIN_AI_ALLOWED })
-        assert.deepEqual([json.source, json.reason, asked], ['code', 'brand_rules', 0])
-        assert.ok(json.text)
-      }
-      // However the owner writes yes. Anything that is neither yes nor no stops the server at the start (support.test.js).
-      for (const GARMIN_AI_ALLOWED of ['true', 'TRUE', '1']) {
-        const allowed = await compared(providers, { GARMIN_AI_ALLOWED })
-        assert.deepEqual([allowed.json.source, allowed.asked], ['ai', 1])
-      }
-    }
-    assert.equal((await compared(['coros', 'coros', 'coros', 'coros'])).json.source, 'ai')
-  })
-
-  it('treats Fitbit like Garmin: nothing that rests on its data is sent until the owner has a written yes', async () => {
-    const ask = async (runs, env = {}, sleep = []) => {
-      const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key', ...env }, fetchImpl: reply('Fine.') })
-      const browser = await signedIn(app, { runs: [] })
-      const { user } = await browser.me()
-      await app.store.upsertRuns(user.id, runs)
-      if (sleep.length) await app.store.upsertSleep(user.id, 'fitbit', sleep)
-      await browser.put('/consents', { ai: true })
-      const [{ id }] = (await browser.get('/runs')).json.runs
-      const { json } = await browser.post(`/runs/${id}/wording`)
-      return [json.source, json.reason, app.requests.filter((item) => item.url.includes('groq')).length]
-    }
-    const from = (providers) => providers.map((provider, i) => daysAgo(1 + i * 2, { provider }))
-    const refused = ['code', 'brand_rules', 0]
-    for (const providers of [['fitbit', 'coros', 'coros', 'coros'], ['coros', 'coros', 'fitbit', 'coros']]) {
-      for (const env of [{}, { FITBIT_AI_ALLOWED: 'false' }, { FITBIT_AI_ALLOWED: 'NO' }, { GARMIN_AI_ALLOWED: 'true' }]) {
-        assert.deepEqual(await ask(from(providers), env), refused, JSON.stringify({ providers, env }))
-      }
-      assert.deepEqual(await ask(from(providers), { FITBIT_AI_ALLOWED: 'true' }), ['ai', null, 1])
-    }
-    // One run recorded by two watches is stored once. A copy from a brand that has not said yes forbids the whole run.
-    const second = (provider) => ({ ...daysAgo(1, { provider }), startAt: new Date(Date.parse(NOW) - 86_400_000 + 60_000).toISOString() })
-    for (const [copy, env] of [['fitbit', {}], ['fitbit', { GARMIN_AI_ALLOWED: 'true' }], ['garmin', { FITBIT_AI_ALLOWED: 'true' }]]) {
-      assert.deepEqual(await ask([...from(['coros', 'coros', 'coros', 'coros']), second(copy)], env), refused, copy)
-    }
-    assert.deepEqual(
-      await ask([...from(['garmin', 'coros', 'coros', 'coros']), second('fitbit')], { GARMIN_AI_ALLOWED: 'true', FITBIT_AI_ALLOWED: 'true' }),
-      ['ai', null, 1],
-    )
-    // A night Fitbit sent counts too, even when every run came from another brand.
-    const night = [{ date: new Date(Date.parse(NOW) - 86_400_000).toISOString().slice(0, 10), minutes: 420 }]
-    assert.deepEqual(await ask(from(['coros', 'coros', 'coros', 'coros']), {}, night), refused)
-    assert.deepEqual(await ask(from(['coros', 'coros', 'coros', 'coros']), { FITBIT_AI_ALLOWED: 'true' }, night), ['ai', null, 1])
-  })
-
-  it('counts sleep as Garmin data once Garmin was linked', async () => {
-    const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: reply('Fine.') })
-    const slow = { timerSec: 3200, elapsedSec: 3260, sleepMin: 300 }
-    const browser = await signedIn(app, { runs: [daysAgo(1, slow), ...[3, 5, 8].map((days) => daysAgo(days, { sleepMin: 480 }))] })
-    await browser.put('/consents', { ai: true })
-    const [{ id }] = (await browser.get('/runs')).json.runs
-    const { explanation } = (await browser.get(`/runs/${id}`)).json
-    assert.ok(explanation.reasons.some((reason) => reason.kind === 'sleep'))
-    assert.equal((await browser.post(`/runs/${id}/wording`)).json.source, 'ai')
-    app.brands.garmin.state.runs = []
-    await browser.link('garmin')
-    assert.equal((await browser.post(`/runs/${id}/wording`)).json.reason, 'brand_rules')
-    assert.equal(app.requests.filter((item) => item.url.includes('groq')).length, 1)
-  })
-
-  it('sends finished facts only', async () => {
-    const { browser, id, ask, asked, app } = await setup('Fine.')
-    await browser.post('/checkins', { runId: id, pain: 1, area: 'knee', note: 'private note' })
-    await browser.put('/consents', { ai: true })
-    await ask()
-    const { url, init } = asked()[0]
-    assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions')
-    const body = JSON.parse(init.body)
-    assert.equal(body.model, 'openai/gpt-oss-20b')
-    assert.deepEqual([body.reasoning_effort, body.include_reasoning, body.max_completion_tokens], ['low', false, 1000])
-    assert.equal('max_tokens' in body || 'reasoning_format' in body, false)
-    assert.equal(body.temperature, 0.2)
-    const { user } = await browser.me()
-    for (const secret of [id, user.id, 'Asha', 'private note', 'coros', '12.9', '77.6', 'T10:00']) {
-      assert.equal(init.body.includes(secret), false, secret)
-    }
-    assert.deepEqual(app.logs, [])
-  })
-
-  it('falls back to the code text when the reply has a new number, a diagnosis or nothing', async () => {
-    for (const [content, reason] of [
-      ['You were 47% slower.', 'check_failed'],
-      ['This looks like tendinitis.', 'check_failed'],
-      ['x'.repeat(601), 'check_failed'],
-      ['   ', 'failed'],
-    ]) {
-      const { browser, ask, byCode } = await setup(content)
-      await browser.put('/consents', { ai: true })
-      assert.deepEqual(await ask(), { text: byCode, source: 'code', reason })
-    }
-  })
-
-  it('leaves out what other models refuse', async () => {
-    const { browser, ask, asked } = await setup('Fine.', { env: { GROQ_API_KEY: 'k', GROQ_MODEL: 'some/other-model' } })
-    await browser.put('/consents', { ai: true })
-    assert.equal((await ask()).source, 'ai')
-    const body = JSON.parse(asked()[0].init.body)
-    assert.deepEqual([body.model, 'reasoning_effort' in body, 'include_reasoning' in body], ['some/other-model', false, false])
-  })
-
-  it('falls back on a reply that is cut off, shows its thoughts or is not text', async () => {
-    for (const choice of [
-      { finish_reason: 'length', message: { content: 'Your run was about the' } },
-      { finish_reason: 'tool_calls', message: { content: 'Fine.' } },
-      { message: { content: null, reasoning: 'The runner wants two sentences.' } },
-      { message: { content: [{ text: 'Fine.' }] } },
-      { message: { content: '<think>Two sentences.</think> Fine.' } },
-      { message: { content: '<|channel|>analysis Fine.' } },
-    ]) {
-      const { browser, ask, byCode } = await setup('', { fetchImpl: async () => Response.json({ choices: [choice] }) })
-      await browser.put('/consents', { ai: true })
-      assert.deepEqual(await ask(), { text: byCode, source: 'code', reason: 'failed' }, JSON.stringify(choice))
-    }
-  })
-
-  it('reads special spaces and hyphens as plain ones', async () => {
-    const { browser, ask } = await setup('This was\u202fa normal day\u2011to\u2011day run.\u00a0')
-    await browser.put('/consents', { ai: true })
-    assert.deepEqual(await ask(), { text: 'This was a normal day-to-day run.', source: 'ai', reason: null })
-  })
-
-  it('never sends sleep from Garmin, whether it is still linked or not', async () => {
-    const slow = { timerSec: 3200, elapsedSec: 3260 }
-    const runs = [daysAgo(1, slow), ...[3, 5, 8].map((days) => daysAgo(days))]
-    const nights = runs.map((run, i) => ({ date: run.startAt.slice(0, 10), minutes: i ? 480 : 300 }))
-    const open = async (deleteRuns, minutes = nights.map((night) => night.minutes)) => {
-      const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: reply('Fine.') })
-      const browser = await signedIn(app, { runs })
-      const { user } = await browser.me()
-      app.brands.garmin.state.runs = []
-      await browser.link('garmin')
-      await app.store.upsertSleep(user.id, 'garmin', nights.map((night, i) => ({ ...night, minutes: minutes[i] })))
-      await browser.post('/sync')
-      for (const [i, run] of (await app.store.listRuns(user.id)).entries()) {
-        await app.store.updateRun(user.id, run.id, { sleepMin: minutes[i] })
-      }
-      const garmin = (await browser.me()).connections.find((item) => item.provider === 'garmin')
-      if (deleteRuns) await browser.delete(`/connections/${garmin.id}?runs=delete`)
-      else await app.store.deleteConnection(user.id, garmin.id)
-      await browser.put('/consents', { ai: true })
-      const [{ id }] = (await browser.get('/runs')).json.runs
-      const { json } = await browser.post(`/runs/${id}/wording`)
-      return { reason: json.reason, asked: app.requests.filter((item) => item.url.includes('groq')) }
-    }
-    const kept = await open(false)
-    assert.deepEqual([kept.reason, kept.asked.length], ['brand_rules', 0])
-    // Sleep that is not the reason can still be mentioned as such.
-    assert.equal((await open(false, [480, 480, 480, 480])).reason, 'brand_rules')
-    const deleted = await open(true)
-    assert.equal(deleted.reason, null)
-    assert.doesNotMatch(deleted.asked[0].init.body, /\\"kind\\":\\"sleep|slept/)
-  })
-
-  it('falls back when the service errors, breaks or is not set up', async () => {
-    const fails = [
-      async () => new Response('', { status: 500 }),
-      async () => new Response('not json'),
-      async () => Response.json({}),
-      async () => { throw new TypeError('network') },
-    ]
-    for (const fetchImpl of fails) {
-      const { browser, ask, byCode } = await setup('', { fetchImpl })
-      await browser.put('/consents', { ai: true })
-      assert.deepEqual(await ask(), { text: byCode, source: 'code', reason: 'failed' })
-    }
-    const { browser, ask, asked } = await setup('Fine.', { env: {} })
-    await browser.put('/consents', { ai: true })
-    assert.equal((await ask()).reason, 'not_set_up')
-    assert.equal(asked().length, 0)
-  })
-
-  it('stops paying for more after 20 an hour', async () => {
-    const { browser, ask, asked } = await setup('Fine.')
-    await browser.put('/consents', { ai: true })
-    for (let i = 0; i < 20; i += 1) assert.equal((await ask()).source, 'ai')
-    assert.equal((await ask()).reason, 'busy')
-    assert.equal(asked().length, 20)
-  })
-
-  it('accepts only a plain yes or no, and storage only as a yes', async () => {
-    const browser = await signedIn(createTestApp())
-    for (const body of [{}, { ai: 'true' }, { ai: true, adult: false }, { adult: true }, { storage: false }, { storage: 1 }, { ai: true, storage: false }]) {
-      assert.equal((await browser.put('/consents', body)).status, 400, JSON.stringify(body))
-    }
-  })
-})
-
 describe('consent wording that changed', () => {
   const OLD = '2026-01-01'
   const setup = async (kinds, options = {}) => {
-    const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key', CRON_SECRET: 'cron' }, fetchImpl: async () => new Response('', { status: 503 }), ...options })
+    const app = createTestApp({ env: { CRON_SECRET: 'cron' }, fetchImpl: async () => new Response('', { status: 503 }), ...options })
     const browser = await signedIn(app)
     const { user } = await browser.me()
     for (const kind of kinds) await app.store.addConsent({ userId: user.id, kind, granted: true, version: OLD, at: NOW })
@@ -905,7 +658,7 @@ describe('consent wording that changed', () => {
   it('stops syncing until the runner agrees again, and lets them take or delete their data', async () => {
     const { app, browser, user, fetched, rows } = await setup(['storage', 'adult'])
     const me = await browser.me()
-    assert.deepEqual([me.needsConsent, me.consents], [['storage'], { storage: false, ai: false, adult: true }])
+    assert.deepEqual([me.needsConsent, me.consents], [['storage'], { storage: false, adult: true }])
     const before = fetched()
     const { results } = (await browser.post('/sync')).json
     assert.deepEqual(results.map((item) => item.status), ['needs_consent'])
@@ -918,7 +671,7 @@ describe('consent wording that changed', () => {
 
     app.clock.now = '2027-01-01T10:00:00.000Z'
     const renewed = (await browser.put('/consents', { storage: true })).json
-    assert.deepEqual(renewed, { consents: { storage: true, ai: false, adult: true }, needsConsent: [] })
+    assert.deepEqual(renewed, { consents: { storage: true, adult: true }, needsConsent: [] })
     const count = await rows()
     await browser.put('/consents', { storage: true })
     assert.equal(await rows(), count)
@@ -950,20 +703,14 @@ describe('consent wording that changed', () => {
     assert.equal(await push('two'), 2)
   })
 
-  it('stops AI wording until renewed, and takes a no for an answer', async () => {
-    const { app, browser } = await setup(['ai'])
-    const [{ id }] = (await browser.get('/runs')).json.runs
-    const reason = async () => (await browser.post(`/runs/${id}/wording`)).json.reason
-    assert.deepEqual((await browser.me()).needsConsent, ['ai'])
-    assert.equal(await reason(), 'no_consent')
-    assert.equal(app.requests.some((item) => item.url.includes('groq')), false)
-    await browser.put('/consents', { ai: true })
-    assert.equal(await reason(), 'failed')
-    const other = await setup(['ai', 'storage'])
-    assert.deepEqual((await other.browser.me()).needsConsent, ['storage', 'ai'])
-    assert.deepEqual((await other.browser.put('/consents', { ai: false, storage: true })).json, {
-      consents: { storage: true, ai: false, adult: true }, needsConsent: [],
-    })
+  it('accepts storage only, and only as a plain yes', async () => {
+    const { browser, rows } = await setup(['storage'])
+    const before = await rows()
+    for (const body of [{}, { ai: true }, { ai: false }, { storage: true, ai: true }, { storage: true, adult: false }, { adult: true }, { storage: false }, { storage: 1 }, { storage: 'true' }]) {
+      assert.equal((await browser.put('/consents', body)).status, 400, JSON.stringify(body))
+    }
+    assert.equal(await rows(), before)
+    assert.deepEqual((await browser.me()).needsConsent, ['storage'])
   })
 })
 
@@ -1005,8 +752,8 @@ describe('sample runner', () => {
     }
   })
 
-  it('fills every page, and never reaches an AI or a brand', async () => {
-    const app = createTestApp({ env: { GROQ_API_KEY: 'key' } })
+  it('fills every page, and never reaches a brand or any other service', async () => {
+    const app = createTestApp()
     const browser = createBrowser(app)
     assert.equal((await browser.post('/demo')).status, 201)
     const me = await browser.me()
@@ -1023,8 +770,7 @@ describe('sample runner', () => {
     assert.equal(history.total, 1)
     const { checkIns } = (await browser.get('/checkins')).json
     assert.ok(checkIns.length && checkIns.every((item) => runs.some((run) => run.id === item.runId)))
-    await browser.put('/consents', { ai: true })
-    assert.equal((await browser.post(`/runs/${runs[0].id}/wording`)).json.reason, 'demo')
+    assert.equal((await browser.get(`/runs/${runs[0].id}`)).status, 200)
     assert.deepEqual((await browser.post('/sync')).json, { results: [] })
     assert.deepEqual(app.requests, [])
   })
@@ -1087,13 +833,11 @@ describe('export and delete', () => {
     const browser = await signedIn(app, { runs: [run] })
     const companies = async () => (await browser.get('/export')).json.receivers.map((item) => item.company)
     assert.deepEqual(await companies(), ['Supabase', 'Vercel', 'COROS', 'Open-Meteo'])
-    await browser.put('/consents', { ai: true })
-    await browser.put('/consents', { ai: false })
     await browser.link('polar')
     const { connections, runs, receivers } = (await browser.get('/export')).json
-    assert.deepEqual(receivers.map((item) => item.company), ['Supabase', 'Vercel', 'COROS', 'Polar', 'Open-Meteo', 'Groq'])
+    assert.deepEqual(receivers.map((item) => item.company), ['Supabase', 'Vercel', 'COROS', 'Polar', 'Open-Meteo'])
     assert.ok(receivers.every((item) => item.received.length > 20))
-    assert.equal(receivers.at(-1).since, NOW)
+    assert.ok(receivers.every((item) => !('since' in item) && !/groq|\bAI\b/i.test(JSON.stringify(item))))
     assert.equal(runs[0].providerRunId, run.providerRunId)
     const { lastSyncAt, lastSyncStartedAt, fetchedUpTo, runIdsWithoutFullDetail } = connections[0]
     assert.deepEqual([lastSyncAt, lastSyncStartedAt, fetchedUpTo, runIdsWithoutFullDetail], [NOW, NOW, NOW, [run.providerRunId]])

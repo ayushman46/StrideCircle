@@ -1,7 +1,7 @@
 // The wording version a runner agreed to, as a date. Give it a later one whenever the consent text on the site changes.
 export const CONSENT_VERSION = '2026-12-31'
 
-const RENEWED = ['storage', 'ai'] // being over 18 does not change with the wording
+const RENEWED = ['storage'] // being over 18 does not change with the wording
 
 const lastOf = (records, kind) => records.findLast((record) => record.kind === kind)
 const isOutdated = (record) =>
@@ -10,7 +10,7 @@ const isOutdated = (record) =>
 /** Consents are append-only. The last record of each kind counts, and a yes to older wording is not a yes. */
 export const currentConsents = (records) =>
   Object.fromEntries(
-    ['storage', 'ai', 'adult'].map((kind) => {
+    ['storage', 'adult'].map((kind) => {
       const record = lastOf(records, kind)
       return [kind, record?.granted === true && !isOutdated(record)]
     }),

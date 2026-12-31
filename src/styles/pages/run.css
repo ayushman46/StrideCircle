@@ -85,35 +85,6 @@
   fill: var(--accent-quiet);
 }
 
-/* ------------------------------------------------------------------ the answer again, in the words of an AI */
-
-/* A second, smaller thing to do, on the bare page under the answer. What comes back is a card of its own. */
-.run-page .ai-wording {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  gap: var(--space-2);
-}
-
-.run-page .ai-wording > .link-button {
-  margin-inline: var(--space-1);
-}
-
-.run-page .ai-said {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-self: stretch;
-  gap: var(--space-2);
-}
-
-.run-page .ai-said:empty {
-  display: none;
-}
-
-.run-page .ai-said > .field-error {
-  padding-inline: var(--space-1);
-}
-
 /* ------------------------------------------------------------------ clock time and watch time */
 
 .run-page .clock {
@@ -189,11 +160,6 @@
 @media (min-width: 65rem) {
   .run-page .aside .part > .button {
     justify-self: stretch;
-  }
-
-  /* The same inner edge as the answer card above it. */
-  .run-page .ai-said > .card {
-    --card-pad: var(--space-8);
   }
 
   .run-page .aside .actions > .button {

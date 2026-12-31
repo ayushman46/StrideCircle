@@ -17,7 +17,10 @@ Set these in Vercel, for Production and Preview:
 | `SESSION_SECRET` | run `openssl rand -base64 48` and paste the result. Use a different one for Preview |
 | `VITE_CONTACT_EMAIL` | an address somebody reads. It shows on the privacy page |
 
-Remove any settings left from the previous app. Then publish.
+Remove any settings left from the previous app. Above all, delete `GROQ_API_KEY` and every other `GROQ_*` setting from the
+host, and `GARMIN_AI_ALLOWED` and `FITBIT_AI_ALLOWED` if they are there: they are left over from the old app. Stride Circle
+uses no AI and never reads them, so a build or a start with one still set goes through, but a key nobody needs should not
+stay on the host. Delete the key itself in the Groq console as well. Then publish.
 
 Before each production build, `scripts/check-deploy.js` looks for missing settings. With `STORE=supabase` it also asks the database for every
 table, the columns that were added later and one function, and compares `APP_BASE_URL` with the address Vercel serves the site at.
@@ -72,13 +75,6 @@ Leave Preview on `sample`, so test versions never touch real runners.
 
 **From this moment, anyone who finds the site can link a brand that is ready**, unless `INVITE_CODES` is set.
 
-AI wording is optional. To offer it:
-
-- [ ] In the Groq console, under Data Controls, turn on Zero Data Retention.
-- [ ] Set `GROQ_API_KEY`. Look up whether Groq still runs `openai/gpt-oss-20b`, which is used when `GROQ_MODEL` is empty. If not, set
-      `GROQ_MODEL` to one it does.
-- [ ] Try it on several runs. If replies fail the number check, runners see the text written by code.
-
 ## 5. Watch brands
 
 Each brand needs this return address: `https://<site>/api/connect/<brand>/callback`
@@ -93,10 +89,9 @@ brand's documentation, and ends with what to check on a real account.
 - [ ] **Fitbit**: in Google Cloud, enable the Google Health API and set the consent screen to Testing. Add each tester by email, 100 at
       most. Set `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET`. In Testing, Google ends each link after 7 days.
       Opening it to everyone needs Google's review and a yearly security check. The site must show Google's Limited Use sentence.
-- [ ] **Garmin**: apply to the Connect Developer Program. Ask in writing whether a run summary may go to an AI provider. After approval set
+- [ ] **Garmin**: apply to the Connect Developer Program. After approval set
       `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET` and `GARMIN_WEBHOOK_SECRET`, then point its webhooks at
-      `https://<site>/api/webhooks/garmin/<GARMIN_WEBHOOK_SECRET>`. Check the field names against its documents. Set `GARMIN_AI_ALLOWED=true`
-      only after its written yes. Until then AI never sees a Garmin run.
+      `https://<site>/api/webhooks/garmin/<GARMIN_WEBHOOK_SECRET>`. Check the field names against its documents.
 
 ## 6. Last checks before inviting anyone
 

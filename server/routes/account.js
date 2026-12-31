@@ -99,15 +99,15 @@ const updateProfile = async ({ ctx, user, readBody }) => {
 const updateConsents = async ({ ctx, user, readBody }) => {
   const body = await readBody()
   const answers = Object.entries(body)
-  const isValid = ([kind, granted]) => (kind === 'ai' && typeof granted === 'boolean') || (kind === 'storage' && granted === true)
+  // The only consent that can be given again is the one to storage. It cannot be taken back here.
+  const isValid = ([kind, granted]) => kind === 'storage' && granted === true
   if (!answers.length || !answers.every(isValid)) {
-    throw badRequest('Say yes or no to AI wording. To stop storage, unlink your watch or delete your account.')
+    throw badRequest('You can only agree to storage here. To stop storage, unlink your watch or delete your account.')
   }
   const records = await ctx.store.listConsents(user.id)
   const changed = answers.filter(([kind, granted]) => isNewAnswer(records, kind, granted))
-  // Saying yes is limited. Saying no never is, so it is saved first.
-  for (const [kind, granted] of changed.sort(([, a], [, b]) => a - b)) {
-    if (granted && !(await ctx.limiter.allow('consent', user.id))) throw tooMany('You have changed this many times today. Try again tomorrow.')
+  for (const [kind, granted] of changed) {
+    if (!(await ctx.limiter.allow('consent', user.id))) throw tooMany('You have changed this many times today. Try again tomorrow.')
     records.push(await ctx.store.addConsent({ userId: user.id, kind, granted, version: CONSENT_VERSION, at: ctx.nowIso() }))
   }
   return json({ consents: currentConsents(records), needsConsent: needsConsent(records) })
@@ -214,7 +214,7 @@ async function* exportParts({ ctx, user }, nowIso) {
     predictions,
     visits,
     notices: notices.map(({ title, body, at, readAt }) => ({ title, body, at, readAt })),
-    receivers: listReceivers({ env: ctx.env, connections, consents }),
+    receivers: listReceivers({ env: ctx.env, connections }),
   }
   // `runs` goes last, so the object can be closed after the last page.
   yield `${JSON.stringify(head).slice(0, -1)},"runs":[`

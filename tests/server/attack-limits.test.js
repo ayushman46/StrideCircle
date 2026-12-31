@@ -136,16 +136,6 @@ describe('replies with no end', () => {
     assert.ok(counter.sent <= 3 * 1024 * 1024, `${counter.sent} bytes read`)
   })
 
-  it('from the AI are cut off, and the runner gets the text written by code', async () => {
-    const { counter, response } = endless('{"choices":[{"message":{"content":"')
-    const app = createTestApp({ env: { GROQ_API_KEY: 'key' }, fetchImpl: async (url) => (url.includes('groq') ? response : new Response('', { status: 503 })) })
-    const runner = await signedIn(app)
-    await runner.put('/consents', { ai: true })
-    const [{ id }] = (await runner.get('/runs')).json.runs
-    const { json } = await runner.post(`/runs/${id}/wording`)
-    assert.deepEqual([json.source, json.reason], ['code', 'failed'])
-    assert.ok(counter.sent <= 1024 * 1024, `${counter.sent} bytes read`)
-  })
 })
 
 describe('the mark of the Runs list', () => {

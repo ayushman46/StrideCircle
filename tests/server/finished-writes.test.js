@@ -59,7 +59,7 @@ describe('an answer is sent only when everything is stored', () => {
     assert.equal((await browser.post('/sync')).status, 200)
     assert.equal((await browser.link()).status, 302)
     assert.equal((await browser.put('/profile', { utcOffsetMin: 330 })).status, 200)
-    assert.deepEqual((await browser.put('/consents', { ai: true })).json.consents.ai, true)
+    assert.deepEqual((await browser.put('/consents', { storage: true })).json.consents.storage, true)
     const start = await browser.get('/connect/coros/start?adult=1&storage=1&utcOffsetMin=60')
     const state = new URL(start.location).searchParams.get('state')
     assert.equal((await browser.get(`/connect/coros/callback?code=c&state=${state}`)).status, 302)

@@ -77,12 +77,14 @@ describe('limits across server instances', () => {
   })
 
   it('refuses when the database cannot count, except for a sync', async () => {
-    const [app] = createInstances(1, { GROQ_API_KEY: 'key' })
+    const [app] = createInstances(1)
     const browser = await signedIn(app)
-    await browser.put('/consents', { ai: true })
-    const { runs: [run] } = (await browser.get('/runs')).json
+    const { user } = await browser.me()
+    // A yes to an older text, so that agreeing again is a change and has to be counted.
+    await app.store.addConsent({ userId: user.id, kind: 'storage', granted: true, version: '2026-01-01', at: app.clock.now })
     const visitor = createBrowser(app)
     const state = await visitor.start()
+    const { countHit } = app.store
     app.store.countHit = down
 
     const calls = app.brands.coros.calls.length
@@ -92,9 +94,12 @@ describe('limits across server instances', () => {
     assert.equal(app.brands.coros.calls.length, calls)
     assert.equal((await createBrowser(app).post('/demo')).status, 500)
     assert.equal((await createBrowser(app).get('/accuracy')).status, 500)
-    const wording = (await browser.post(`/runs/${run.id}/wording`)).json
-    assert.deepEqual([wording.source, wording.reason], ['code', 'failed'])
-    assert.deepEqual(app.requests.filter(({ url }) => url.includes('groq')), [])
+    assert.equal((await browser.put('/consents', { storage: true })).status, 500)
+    assert.deepEqual((await browser.me()).needsConsent, ['storage'])
+    // Agreed while the database counted for a moment, so that the syncs below are about the limit alone.
+    app.store.countHit = countHit
+    assert.equal((await browser.put('/consents', { storage: true })).status, 200)
+    app.store.countHit = down
 
     // claimSync still guards the brand, so a runner is not held up. This instance keeps its own count.
     app.clock.now = '2026-12-30T12:00:00.000Z'
@@ -102,7 +107,7 @@ describe('limits across server instances', () => {
     for (let i = 1; i < 10; i += 1) assert.equal((await browser.post('/sync')).status, 200)
     assert.equal((await browser.post('/sync')).status, 429)
     assert.deepEqual([...new Set(app.logs.map((entry) => entry.where))].sort(), [
-      'GET /accuracy', 'POST /demo', 'limit connect', 'limit state', 'limit sync', 'limit wording', 'limit write',
+      'GET /accuracy', 'POST /demo', 'PUT /consents', 'limit connect', 'limit state', 'limit sync', 'limit write',
     ])
   })
 })
@@ -159,24 +164,27 @@ describe('limits on what one visitor can save', () => {
     assert.equal((await app.store.listCheckIns(user.id)).length, 2000)
   })
 
-  it('records a choice about AI only when it changes, and never refuses a no', async () => {
+  it('records a yes to storage only when it changes something, and at most 20 times a day', async () => {
     const app = createTestApp()
     const browser = await signedIn(app)
     const { user } = await browser.me()
-    const rows = async () => (await app.store.listConsents(user.id)).filter((item) => item.kind === 'ai').map((item) => item.granted)
-    await browser.put('/consents', { ai: false })
-    for (let i = 0; i < 10; i += 1) assert.equal((await browser.put('/consents', { ai: true })).json.consents.ai, true)
-    assert.deepEqual(await rows(), [true])
+    const rows = async () => (await app.store.listConsents(user.id)).filter((item) => item.kind === 'storage')
+    const before = (await rows()).length
+    for (let i = 0; i < 30; i += 1) assert.equal((await browser.put('/consents', { storage: true })).json.consents.storage, true)
+    assert.equal((await rows()).length, before) // the same yes again adds no record and is not counted
     let refused = 0
     for (let i = 0; i < 24; i += 1) {
       if (i % 12 === 0) app.clock.now = `2026-12-30T1${i / 12 + 1}:30:00.000Z`
-      assert.deepEqual((await browser.put('/consents', { ai: false })).json.consents.ai, false)
-      if ((await browser.put('/consents', { ai: true })).status === 429) refused += 1
+      // A yes to an older text: agreeing again is then a change.
+      await app.store.addConsent({ userId: user.id, kind: 'storage', granted: true, version: '2026-01-01', at: app.clock.now })
+      const answer = await browser.put('/consents', { storage: true })
+      if (answer.status === 429) refused += 1
+      else assert.deepEqual([answer.status, answer.json.needsConsent], [200, []])
     }
-    assert.equal(refused, 5)
-    assert.equal((await rows()).filter(Boolean).length, 20) // one yes per limit, and at most one no for each
-    assert.ok((await rows()).length <= 40)
-    assert.equal((await rows()).at(-1), false)
+    assert.equal(refused, 4)
+    assert.equal((await rows()).length, before + 24 + 20) // one record for each yes that was let through
+    assert.deepEqual((await browser.me()).needsConsent, ['storage'])
+    for (const bad of [{ storage: false }, { ai: true }, { storage: true, ai: false }, {}]) assert.equal((await browser.put('/consents', bad)).status, 400)
   })
 })
 

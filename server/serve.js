@@ -379,7 +379,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     return [
       `Nightly sync: ${night}.`,
       env.STORE === 'sample' ? 'Sample runner only: no watch can be linked.' : `Brands that can be linked: ${brands.join(', ') || 'none'}.`,
-      `AI wording: ${given.GROQ_API_KEY ? 'on' : 'off'}. Visitor addresses: ${(given.TRUST_PROXY ?? '').trim() ? 'read as TRUST_PROXY says' : 'TRUST_PROXY is empty, so everybody behind a proxy counts as one'}.`,
+      `Visitor addresses: ${(given.TRUST_PROXY ?? '').trim() ? 'read as TRUST_PROXY says' : 'TRUST_PROXY is empty, so everybody behind a proxy counts as one'}.`,
     ]
   }
 

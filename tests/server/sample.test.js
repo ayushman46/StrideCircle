@@ -122,8 +122,7 @@ describe('STORE=sample', () => {
       assert.deepEqual((await other.delete(`/checkins/${added.json.checkIn.id}`)).json, { ok: true })
       assert.equal((await browser.put(`/runs/${run.id}`, { isRace: true, raceDistanceM: 5000 })).status, 200)
       assert.equal((await browser.put('/profile', { goalDistanceM: 21097.5 })).status, 200)
-      assert.equal((await browser.put('/consents', { ai: true })).status, 200)
-      assert.equal((await browser.post(`/runs/${run.id}/wording`)).json.reason, 'demo')
+      assert.equal((await browser.put('/consents', { storage: true })).status, 200)
       assert.deepEqual((await browser.post('/sync')).json, { results: [] })
     }
     assert.deepEqual((await second.post('/logout')).json, { ok: true, everywhere: false })
@@ -420,7 +419,7 @@ describe('STORE=sample', () => {
     for (let i = 0; i < 100; i += 1) {
       if (i % 20 === 0) app.clock.now = later(i / 20) // stays under the limit on writing
       assert.equal((await browser.post('/checkins', { pain: 1, area: 'knee', note: 'x'.repeat(500) })).status, 201)
-      assert.ok([200, 429].includes((await browser.put('/consents', { ai: i % 2 === 0 })).status))
+      assert.ok([200, 429].includes((await browser.put('/consents', { storage: true })).status))
     }
     const { checkIns } = (await browser.get('/checkins')).json
     assert.ok(checkIns.length >= before && checkIns.length <= 30)

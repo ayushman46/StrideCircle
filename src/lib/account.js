@@ -5,7 +5,7 @@ import { brandName, BRANDS } from './constants.js'
 const isReal = (me) => Boolean(me?.user) && !me.user.isDemo && me.sampleOnly !== true
 const list = (value) => (Array.isArray(value) ? value : [])
 
-/** The kinds of consent whose text changed since the runner agreed: 'storage', 'ai', both or none. */
+/** The kinds of consent whose text changed since the runner agreed: 'storage' or none. */
 export const renewals = (me) => (isReal(me) ? list(me.needsConsent) : [])
 
 /** Messages the runner has not marked as read, such as one about a leak. */

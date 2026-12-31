@@ -72,18 +72,8 @@ describe('the status address', () => {
     assert.equal(answer.json.errors['sync coros'], 3)
   })
 
-  it('says when the AI fails, which a runner never sees', async () => {
-    const app = createTestApp({ env: { CRON_SECRET: CRON, GROQ_API_KEY: 'groq-key-value' }, fetchImpl: async () => new Response('model gone', { status: 404 }) })
-    const browser = await signedIn(app)
-    await browser.put('/consents', { ai: true })
-    const { runs: [run] } = (await browser.get('/runs')).json
-    const wording = (await browser.post(`/runs/${run.id}/wording`)).json
-    assert.deepEqual([wording.source, wording.reason], ['code', 'failed'])
-    assert.deepEqual(app.logs.filter((entry) => entry.where === 'ai'), [{ where: 'ai', name: 'AiError', code: 'http_404' }])
-    assert.equal((await status(app)).json.errors.ai, 1)
-  })
-
   it('holds no runner, token or health value', async () => {
+    // The key is left over from the old app. Nothing reads it, and nothing may show it.
     const app = createTestApp({ env: { CRON_SECRET: CRON, GROQ_API_KEY: 'groq-key-value' } })
     const browser = await signedIn(app)
     const { user } = await browser.me()
@@ -93,9 +83,8 @@ describe('the status address', () => {
       assert.equal(text.includes(secret), false, secret)
     }
     assert.deepEqual(Object.keys(json).sort(), [
-      'ai', 'brandsReady', 'database', 'errors', 'links', 'mode', 'nightly', 'now', 'ok', 'problems', 'replacingKey', 'since',
+      'brandsReady', 'database', 'errors', 'links', 'mode', 'nightly', 'now', 'ok', 'problems', 'replacingKey', 'since',
     ])
-    assert.equal(json.ai, 'on')
   })
 
   it('has nothing to watch on the sample-only site', async () => {

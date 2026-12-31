@@ -239,7 +239,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
           <ul className="plain-list not">
             <li>It does not replace your plan or your coach.</li>
             <li>It does not diagnose pain, and it cannot promise you will not get hurt.</li>
-            <li>It does not let AI work out a number. Code does that, and every answer shows its numbers.</li>
+            <li>It does not use AI. Code works out every number and writes every sentence, and none of your data is sent to an AI service.</li>
             <li>It does not keep your GPS route.</li>
           </ul>
         </section>

@@ -21,7 +21,7 @@ import { renewals } from '../lib/account.js'
 import { brandName } from '../lib/constants.js'
 import { formatDay, formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
 import { useDebounced, useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
-import { readPlan } from '../lib/plan.js'
+import { agree, readPlan } from '../lib/plan.js'
 import { useKeepTimeZone, useMe, useStop, useToday } from '../lib/queries.js'
 import { blamesWeather } from '../lib/sources.js'
 import { flagLabel, glue, isPlanOver, layOut } from '../lib/words.js'
@@ -141,11 +141,6 @@ const Today = ({ plan: startPlan = '' }) => {
           We fetch no new runs until you agree to the new text. <Link to="/settings">Read it in Settings</Link>
         </p>
       )}
-      {asked.includes('ai') && (
-        <p className="notice span">
-          The text about AI wording changed, so it is off for now. <Link to="/settings">Read it in Settings</Link>
-        </p>
-      )}
       {broken.map((connection) => (
         <p className="notice warn span" key={connection.id}>
           {brandName(connection.provider)} stopped sending runs. <Link to="/connect">Link it again</Link>
@@ -156,24 +151,27 @@ const Today = ({ plan: startPlan = '' }) => {
   )
 
   // The answer for a typed distance is asked for later than the one at the top, so it can know more: a check-in made
-  // in another tab or on a phone. When the two differ in kind, the newer one is the answer, for the whole page, and
-  // the one at the top is asked for again. So a typed distance is never checked against advice that has gone.
-  const newer =
-    plannedKm !== null && checked.data && !checked.isPlaceholderData && today.data &&
-    checked.dataUpdatedAt > today.dataUpdatedAt && checked.data.safe.status !== today.data.safe.status
+  // in another tab or on a phone. When the two differ about the day, the newer one is the answer, for the whole page,
+  // and the older one is asked for again. So a typed distance is never checked against advice that has gone.
+  const apart = plannedKm !== null && checked.data && today.data && !agree(checked.data.safe, today.data.safe)
+  const newer = apart && !checked.isPlaceholderData && checked.dataUpdatedAt > today.dataUpdatedAt
   const { refetch } = today
+  const { refetch: recheck } = checked
   useEffect(() => {
     if (newer) refetch()
-  }, [newer, refetch])
+    else if (apart) recheck({ cancelRefetch: false })
+  }, [newer, apart, refetch, recheck])
   if (today.isPending) return <Loading question={QUESTION} lane wide head={head} />
   if (!today.data) return <ErrorState error={today.error} onRetry={today.refetch} />
 
   const { safe, weekly, pain, sync } = newer ? checked.data : today.data
   const lastRun = held ?? (newer ? checked.data : today.data).lastRun
-  const plan = readPlan({ typed, settled, safe: checked.data?.safe })
+  // An older answer for the typed distance is not used at all: the box says that it is checking.
+  const check = apart && !newer ? null : checked.data?.safe
+  const plan = readPlan({ typed, settled, safe: check })
   const failed = plan.waiting && plannedKm !== null && checked.isError
   // The marker may trail the box by a moment, because it carries its own distance. The words may not.
-  const planned = plan.km === null ? null : (checked.data?.safe.planned ?? null)
+  const planned = plan.km === null ? null : (check?.planned ?? null)
   // While something hurts, today's figure is a short run. The drawing then shows that one, not the limit it lies below.
   const isShort = safe.shortKm > 0
   const over = isPlanOver(planned)
