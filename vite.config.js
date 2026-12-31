@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createServer, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { builtOrigin } from './src/lib/site.js'
@@ -71,8 +74,10 @@ async function drawInto(empty, bundle, { root, mode, envDir }) {
   // The pages as they are written, loaded the way tests/web/draw-page.js does it. Vite only turns the JSX into JavaScript.
   // React is loaded into this process for it. Its two builds, for visitors and for development, cannot be mixed, so a
   // process that builds twice with different NODE_ENV fails here ("dispatcher.getOwner is not a function").
+  // It keeps its files in a folder of its own: two builds at once would otherwise write to the same one, and one fails.
+  const cacheDir = await mkdtemp(join(tmpdir(), 'stride-front-'))
   const vite = await createServer({
-    root, mode, envDir, logLevel: 'silent', appType: 'custom',
+    root, mode, envDir, cacheDir, logLevel: 'silent', appType: 'custom',
     server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
   })
   let drawn
@@ -80,6 +85,7 @@ async function drawInto(empty, bundle, { root, mode, envDir }) {
     drawn = await (await vite.ssrLoadModule('/src/front.jsx')).drawFront()
   } finally {
     await vite.close()
+    await rm(cacheDir, { recursive: true, force: true })
   }
   // What the page needs is asked for in the HTML: its styles before it is shown, and its scripts together with the
   // main one instead of after it.
