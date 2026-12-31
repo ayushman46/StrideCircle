@@ -15,10 +15,12 @@ const TYPE_KEYS = new Set(['sporttype', 'sporttypecode', 'sportcode'])
 const NAME_KEYS = new Set(['sport', 'sportname', 'sporttypename'])
 const START_KEYS = new Set(['starttimestamp', 'starttime'])
 
+/** The parts of a reply. A reply in a shape nobody promised has none. */
+const partsOf = (result) => (Array.isArray(result?.content) ? result.content : [])
+const textOf = (part) => [part?.text, part?.resource?.text].find((text) => typeof text === 'string') ?? ''
+
 export function replyText(result) {
-  return (result?.content ?? [])
-    .map((part) => (typeof part?.text === 'string' ? part.text : part?.resource?.text ?? ''))
-    .join('\n')
+  return partsOf(result).map(textOf).join('\n')
 }
 
 function tryJson(text) {
@@ -35,8 +37,8 @@ function tryJson(text) {
 export function replyJson(result) {
   const found = []
   if (result?.structuredContent) found.push(result.structuredContent)
-  for (const part of result?.content ?? []) {
-    const text = (part?.text ?? part?.resource?.text ?? '').trim()
+  for (const part of partsOf(result)) {
+    const text = textOf(part).trim()
     if (!text) continue
     const whole = tryJson(text)
     if (whole) {
@@ -196,7 +198,7 @@ export function readLinks(result) {
       }
     })
   }
-  for (const part of result?.content ?? []) if (part?.type === 'resource_link' && part.uri) links.add(part.uri)
+  for (const part of partsOf(result)) if (part?.type === 'resource_link' && typeof part.uri === 'string') links.add(part.uri)
   for (const match of replyText(result).matchAll(/https:\/\/[^\s<>"'`|\\]+/gi)) {
     links.add(trimLink(match[0]))
   }
@@ -219,11 +221,11 @@ function decodeFile(value) {
  * base64 string is also accepted as plain text or as any value in JSON, once its bytes show it is a file.
  */
 export function readInlineFile(result) {
-  for (const part of result?.content ?? []) {
+  for (const part of partsOf(result)) {
     const blob = part?.resource?.blob ?? (part?.type === 'resource' ? part.blob : null)
     if (typeof blob === 'string' && blob.length > 16) return Buffer.from(blob, 'base64')
   }
-  for (const part of result?.content ?? []) {
+  for (const part of partsOf(result)) {
     const file = typeof part?.text === 'string' ? decodeFile(part.text) : null
     if (file) return file
   }
@@ -257,11 +259,18 @@ function valueAfter(lines, label) {
   return null
 }
 
+function isRealDay(date) {
+  const time = Date.parse(`${date}T00:00:00Z`)
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(date)
+}
+
 /** Nights from querySleepOverview: [{ date, minutes }], date being the wake-up date. */
 export function readSleep(result) {
   const nights = new Map()
+  // A long number such as an activity id can look like a date without dashes. Only a day of the calendar counts.
   const add = (date, minutes) => {
-    if (date && minutes > 0 && minutes < 24 * 60 && !nights.has(date)) nights.set(date, Math.round(minutes))
+    const whole = Math.round(minutes)
+    if (date && whole > 0 && whole < 24 * 60 && !nights.has(date) && isRealDay(date)) nights.set(date, whole)
   }
   for (const json of replyJson(result)) {
     walk(json, (object) => {

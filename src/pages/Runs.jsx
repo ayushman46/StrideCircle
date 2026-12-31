@@ -1,16 +1,17 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import Button from '../components/Button.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
+import Stale from '../components/Stale.jsx'
+import Waiting from '../components/Waiting.jsx'
 import { raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDayShort, formatRunMonth } from '../lib/format.js'
 import { useNow, useTitle } from '../lib/hooks.js'
 import { useRuns } from '../lib/queries.js'
+import { listOf, listTrouble, pastMonth } from '../lib/runs.js'
 import { sourcesOf } from '../lib/sources.js'
 import '../styles/pages/runs.css'
 
-const PAGE = 50
-const MOST = 500
 const QUESTION = 'What have you run lately?'
 
 const times = (count) => (count === 1 ? 'once' : `${count} times`)
@@ -60,9 +61,8 @@ const Row = ({ run }) => {
 
 const Runs = () => {
   useTitle('Runs')
-  const [limit, setLimit] = useState(PAGE)
   const now = useNow()
-  const runs = useRuns(limit)
+  const runs = useRuns()
 
   // The page as it will be, with the sentence still to come: the question is already in its place, so nothing moves.
   if (runs.isPending) {
@@ -85,36 +85,48 @@ const Runs = () => {
   }
   if (!runs.data) return <ErrorState error={runs.error} onRetry={runs.refetch} />
 
-  const list = runs.data.runs
+  const list = listOf(runs.data.pages)
   if (!list.length) {
     return (
       <div className="page runs-page">
-        <div className="card">
-          <h1 className="title big">No runs here yet</h1>
-          <p>
-            Run with your watch as usual and let it sync to its own app. Then open Today and press Check for new runs.
-            Some brands only send runs recorded after you linked them.
-          </p>
+        <Waiting />
+        <section className="card answer">
+          <div className="answer-head">
+            <p className="eyebrow">{QUESTION}</p>
+            <h1>No runs here yet</h1>
+          </div>
+          <div className="answer-body">
+            <p>
+              Run with your watch as usual and wait until the run shows in your watch brand’s own app. Then open Today and
+              press Check for new runs. Some brands only send runs recorded after you linked them.
+            </p>
+          </div>
           <div className="actions">
             <Link className="button" to="/today">
               Open Today
             </Link>
           </div>
-        </div>
+        </section>
       </div>
     )
   }
 
-  const recent = list.filter((run) => now - Date.parse(run.startAt) <= 30 * 86_400_000).length
+  // With older runs still to read, a count that takes in every run read so far is not yet the whole count.
+  const { count: recent, orMore } = pastMonth(list, runs.hasNextPage, now)
+
+  // A next page that did not come is said where it was asked for, not as a list that may be out of date.
+  const trouble = listTrouble(runs)
 
   return (
     <div className="page runs-page list">
+      <Stale query={{ data: runs.data, isError: trouble === 'refresh', isFetching: runs.isFetching, refetch: runs.refetch }} />
+      <Waiting />
       <div className="page-intro">
         <p className="eyebrow">{QUESTION}</p>
         <h1>
           {recent ? (
             <>
-              You ran <mark>{times(recent)}</mark> in the past 30 days
+              You ran <mark role="none">{times(recent)}{orMore && ' or more'}</mark> in the past 30 days
             </>
           ) : (
             'We have no runs from the past 30 days'
@@ -132,16 +144,18 @@ const Runs = () => {
           </ul>
         </section>
       ))}
-      {list.length === limit && limit < MOST && (
-        <div className="more">
-          <button
-            type="button"
-            className="link-button"
-            disabled={runs.isFetching}
-            onClick={() => setLimit((current) => Math.min(MOST, current + PAGE))}
-          >
-            Show more runs
-          </button>
+      {/* The next page is added under the list. However long the history, the button is there until its first run. */}
+      {runs.hasNextPage && (
+        <div className="more" role="status">
+          {trouble === 'more' && (
+            <div className="notice warn">
+              <p>We could not load more runs. The ones above are still right.</p>
+            </div>
+          )}
+          {/* One button for both, so the focus stays on it when the runs arrive after all. */}
+          <Button className="link-button" busy={runs.isFetching} onClick={() => runs.fetchNextPage()}>
+            {trouble === 'more' ? 'Try again' : 'Show more runs'}
+          </Button>
         </div>
       )}
     </div>

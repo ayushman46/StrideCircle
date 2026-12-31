@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { checkDeploy, tablesIn } from '../../scripts/check-deploy.js'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { addedColumnsIn, checkDeploy, deployWarnings, tablesIn } from '../../scripts/check-deploy.js'
 
 const sql = fs.readFileSync(new URL('../../sql/001_stride_circle.sql', import.meta.url), 'utf8')
 const SECRET = 'invented-service-key'
@@ -35,6 +37,12 @@ test('stops a build with settings missing, and names each one', async () => {
   for (const name of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'TOKEN_ENCRYPTION_KEY', 'CRON_SECRET', 'VITE_CONTACT_EMAIL']) assert.match(noDatabase, new RegExp(name))
 })
 
+test('asks for a long CRON_SECRET, and only where there is a nightly job', async () => {
+  assert.match((await checkDeploy({ ...full, CRON_SECRET: 'c'.repeat(31) }, { sql, fetcher: answering(200) })).join(' '), /CRON_SECRET is missing or shorter than 32/)
+  assert.doesNotMatch((await checkDeploy({ ...full }, { sql, fetcher: answering(200) })).join(' '), /CRON_SECRET/)
+  assert.doesNotMatch((await checkDeploy({ ...sample, CRON_SECRET: 'short' }, { sql, fetcher: answering(200) })).join(' '), /CRON_SECRET/)
+})
+
 test('memory is never allowed in production', async () => {
   assert.equal((await checkDeploy({ ...sample, STORE: 'memory' }, { sql })).length, 1)
 })
@@ -44,11 +52,87 @@ test('sample mode passes without a database and never calls one', async () => {
   assert.deepEqual(await checkDeploy(sample, { sql, fetcher }), [])
 })
 
-test('asks for every table, and passes only when all answer', async () => {
+test('asks for every table, every added column and one function, and passes only when all answer', async () => {
   const asked = []
-  const fetcher = async (url) => (asked.push(url.pathname), new Response('[]'))
+  const fetcher = async (url, init) => {
+    assert.ok(['GET', undefined].includes(init.method))
+    asked.push(`${url.pathname}${url.search}`.replace('/rest/v1/', ''))
+    return new Response('[]')
+  }
   assert.deepEqual(await checkDeploy(full, { sql, fetcher }), [])
-  assert.equal(asked.length, tablesIn(sql).length)
+  assert.deepEqual(asked, [
+    ...tablesIn(sql).map((table) => `${table}?select=*&limit=0`),
+    ...addedColumnsIn(sql).map(([table, column]) => `${table}?select=${column}&limit=0`),
+    'rpc/sc_fastest_sec?p_m=5000',
+  ])
+  // Each of them alone is enough to stop the build, and is named.
+  for (const part of asked) {
+    const without = async (url) => new Response('', { status: `${url.pathname}${url.search}`.endsWith(`/${part}`) ? 400 : 200 })
+    const [problem, ...others] = await checkDeploy(full, { sql, fetcher: without })
+    assert.deepEqual(others, [])
+    const [, name, column] = part.match(/^(?:rpc\/)?(\w+)\?(?:select=(\w+))?/)
+    assert.ok(problem.includes(column ? `${name}.${column} ` : `${name} `), problem)
+    assert.match(problem, /sql\/001_stride_circle\.sql/)
+  }
+})
+
+test('finds the columns that came later, one by one', () => {
+  const columns = addedColumnsIn(sql).map((parts) => parts.join('.'))
+  for (const name of ['sc_connections.sync_free_at', 'sc_connections.caught_up_at', 'sc_runs.fast_splits']) assert.ok(columns.includes(name), name)
+  assert.equal(columns.length, sql.replace(/--.*$/gm, '').match(/add column/gi).length)
+})
+
+test('the function it asks for is in the setup script, takes that parameter and only calculates', () => {
+  assert.match(sql, /create or replace function sc_fastest_sec\(p_m double precision\) returns double precision\s+language sql immutable/)
+})
+
+// Vercel says where the site really is, as a bare host name.
+const moved = { VERCEL_PROJECT_PRODUCTION_URL: 'my-site.example.com' }
+const hostOnly = (answer) => async (url) => {
+  if (url.host === 'db.example.com') return new Response('[]')
+  assert.equal(url.href, 'https://example.com/api/me')
+  return answer()
+}
+
+test('with real runners, stops when APP_BASE_URL is not where the site is, and names both hosts and the setting', async () => {
+  const lost = () => {
+    throw new TypeError(`fetch failed ${SECRET}`)
+  }
+  const elsewhere = () => new Response(null, { status: 308, headers: { location: 'https://my-site.example.com/api/me' } })
+  for (const answer of [lost, elsewhere, () => new Response('', { status: 404 })]) {
+    const problems = await checkDeploy({ ...full, ...moved }, { sql, fetcher: hostOnly(answer) })
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /names example\.com, .* at my-site\.example\.com/)
+    assert.match(problems[0], /Change APP_BASE_URL to https:\/\/my-site\.example\.com\./)
+    assert.doesNotMatch(problems[0], new RegExp(SECRET))
+  }
+})
+
+test('accepts a second domain where the site answers, the same host, and a Vercel that says nothing', async () => {
+  assert.deepEqual(await checkDeploy({ ...full, ...moved }, { sql, fetcher: hostOnly(() => new Response('{}')) }), [])
+  const never = hostOnly(() => assert.fail('no request expected'))
+  for (const said of ['example.com', 'EXAMPLE.com', 'https://example.com/', '', ' ', 'not a host', undefined]) {
+    assert.deepEqual(await checkDeploy({ ...full, VERCEL_PROJECT_PRODUCTION_URL: said }, { sql, fetcher: never }), [], String(said))
+  }
+})
+
+test('in sample mode the same mismatch is a warning: nobody is asked and the build goes on', async () => {
+  const fetcher = async () => assert.fail('no request expected')
+  assert.deepEqual(await checkDeploy({ ...sample, ...moved }, { sql, fetcher }), [])
+  assert.match(deployWarnings({ ...sample, ...moved }).join(), /example\.com, .*my-site\.example\.com.*APP_BASE_URL/)
+  for (const env of [sample, { ...full, ...moved }, { ...sample, ...moved, VERCEL_ENV: 'preview' }, {}]) assert.deepEqual(deployWarnings(env), [])
+
+  // As Vercel runs it. A mistake here would stop every deployment.
+  const script = fileURLToPath(new URL('../../scripts/check-deploy.js', import.meta.url))
+  const run = (env) => spawnSync(process.execPath, [script], { env, encoding: 'utf8' })
+  const withWarning = run({ ...sample, ...moved })
+  assert.deepEqual([withWarning.status, withWarning.stdout], [0, 'Deploy check passed.\n'])
+  assert.match(withWarning.stderr, /^Warning: APP_BASE_URL/)
+  const plain = run(sample)
+  assert.deepEqual([plain.status, plain.stdout, plain.stderr], [0, 'Deploy check passed.\n', ''])
+  const broken = run({ ...sample, SESSION_SECRET: 'short' })
+  assert.equal(broken.status, 1)
+  assert.match(broken.stderr, /SESSION_SECRET/)
 })
 
 test('explains a missing table, a refused key and a lost project without showing the key', async () => {

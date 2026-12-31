@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AiFacts from '../components/AiFacts.jsx'
+import Button from '../components/Button.jsx'
 import FormError from '../components/FormError.jsx'
 import { Arrow, GlyphTick } from '../components/icons.jsx'
 import InjuriesForm from '../components/InjuriesForm.jsx'
@@ -24,17 +25,16 @@ const AiStep = ({ on, onDone }) => {
       <AiFacts />
       <FormError error={save.error} />
       <div className="actions">
-        <button type="button" className="button" disabled={save.isPending} onClick={onDone}>
+        <Button className="button" busy={save.isPending} onClick={onDone}>
           {on ? 'Leave it on and finish' : 'Leave it off and finish'}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           className="button tonal"
-          disabled={save.isPending}
+          busy={save.isPending}
           onClick={() => save.mutate(!on, { onSuccess: onDone })}
         >
           {on ? 'Turn off AI wording' : 'Turn on AI wording'}
-        </button>
+        </Button>
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from './support/fixtures.js'
 import { arrive, givePast, heading, link, nav, openBrand } from './support/steps.js'
-import { run } from './support/runner.js'
+import { HOUR, run } from './support/runner.js'
 
 const runs = (page) => page.getByRole('main').getByRole('listitem')
 const userId = async (page) => (await (await page.request.get('/api/me')).json()).user?.id ?? null
@@ -35,7 +35,8 @@ test('unlinking and keeping runs: they stay, the brand is told, and linking agai
   await expect(runs(page)).toHaveCount(11)
 })
 
-test('unlinking and deleting runs: they are gone, and the same watch still opens the account', async ({ page, brands, site }) => {
+test('unlinking and deleting runs: they are gone, and the same watch still opens the account', async ({ page, brands, site, skip }) => {
+  test.setTimeout(60_000) // the page itself waits a quarter of a minute before it checks
   await arrive(page, brands)
   const id = await userId(page)
   await unlink(page, 'delete')
@@ -52,8 +53,24 @@ test('unlinking and deleting runs: they are gone, and the same watch still opens
   await page.waitForURL(/\/$/)
   await link(page, 'COROS', /\/today$/)
   expect(await userId(page)).toBe(id)
+
+  // COROS answers one poll an hour, so the runs cannot come back yet. Every page says so, with the time in Madrid.
+  const why = page.getByRole('main').getByText(/^COROS lets us check once an hour\. Your runs should arrive after 11:0\d\.$/)
+  await expect(why.first()).toBeVisible()
+  await page.getByRole('button', { name: 'Check for new runs' }).click()
+  await expect(page.locator('.sync').getByText(/^COROS lets us check once an hour\. Your runs should arrive after 11:0\d\.\s*$/)).toBeVisible()
+  await page.goto('/settings')
+  await expect(why).toHaveCount(1)
   await nav(page, 'Runs').click()
-  await expect(runs(page)).toHaveCount(11)
+  await expect(heading(page)).toHaveText('No runs here yet')
+  await expect(why).toHaveCount(1)
+  expect(await site.store.listRuns(id)).toEqual([])
+
+  // The runner leaves the page open and does nothing. Once the hour is over it checks by itself.
+  await skip(HOUR + 60_000)
+  await expect(runs(page)).toHaveCount(11, { timeout: 40_000 })
+  await expect(why).toHaveCount(0)
+  expect(await site.store.listRuns(id)).toHaveLength(11)
 })
 
 test('logging out hides everything, and the same watch logs back in to the same account', async ({ page, brands, context }) => {

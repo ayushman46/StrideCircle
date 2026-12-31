@@ -1,9 +1,36 @@
+import { fastestKm, feelsLike } from './explain.js'
 import { formatDay, formatKm, formatKmExact } from './format.js'
-import { jumpWords, recentBreak, recentJumps } from './jumps.js'
-import { areaName, patternFrom, recentPain } from './pain.js'
+import { BUILD_MS, jumpWords, recentBreak, recentJumps } from './jumps.js'
+import { areaName, patternFrom, recentPain, whoToSee } from './pain.js'
 import { bestEffort } from './race.js'
 import { safeFrom } from './safe.js'
-import { credibleRuns, DAY_MS, floor1, latestOffset, list, localDay, median, positive, toMs } from './util.js'
+import {
+  credibleRuns, DAY_MS, floor1, latestOffset, list, localDay, longestBetween, median, paceOf, positive, toMs,
+} from './util.js'
+
+// Slower than 8:30 per km over a whole run is, for most adults, running with walking in it. Asking for "strong" or
+// "faster" there asks for something else than it does of a steady runner, so we do not ask.
+const RUN_WALK_KM_SEC = 510
+// Usual runs that feel like 28 C or more are hard work at any pace.
+const VERY_HOT_C = 28
+const HARD_WEEKS_MS = 42 * DAY_MS
+
+/**
+ * Whether a harder run may be suggested at all. Only to somebody whose own last six weeks already hold harder running,
+ * twice at least: a race, a run clearly quicker than their usual, or one with a clearly quicker kilometre in it. So we
+ * never introduce it. And never with pain in the last three weeks, on the way back from a break, at run-walk paces, or
+ * when their usual runs are very hot.
+ */
+function mayGoHard({ usable, nowMs, pattern, gap, lastFourWeeks }) {
+  if (pattern.status !== 'none' || gap) return false
+  const recent = usable.filter((r) => r.startMs >= nowMs - HARD_WEEKS_MS).map((r) => r.run)
+  const usual = median(recent.map(paceOf))
+  if (usual === null || usual >= RUN_WALK_KM_SEC) return false
+  const feels = median(lastFourWeeks.map((r) => feelsLike(r.run)))
+  if (feels !== null && feels >= VERY_HOT_C) return false
+  const isHarder = (run) => run.isRace === true || paceOf(run) <= usual * 0.93 || (fastestKm(run) ?? Infinity) <= usual * 0.88
+  return recent.filter(isHarder).length >= 2
+}
 
 /** How far a long run should reach to feel comfortable at the goal distance. */
 function longRunGoalKm(goalDistanceM) {
@@ -22,6 +49,7 @@ function lookAt({ runs, profile, checkIns, nowIso }) {
     safe: safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs }),
     pattern,
     pain: recentPain({ checkIns, nowMs, days: 7 }),
+    whom: whoToSee({ checkIns, nowMs }),
     // Resting for a week is not the same as being free of pain, so hard work waits for two.
     painTwoWeeks: recentPain({ checkIns, nowMs, days: 14 }),
     gap: nowMs === null ? null : recentBreak(usable, nowMs),
@@ -47,7 +75,8 @@ export function weeklyAction({ runs, profile, checkIns, nowIso } = {}) {
 }
 
 /** The plan is built on the same choice, so the two never say different things. */
-function chooseAction({ nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, jump, lastFourWeeks }, profile) {
+function chooseAction({ nowMs, usable, safe, pattern, pain, whom, painTwoWeeks, gap, jump, lastFourWeeks }, profile) {
+  if (pattern.status === 'stop') return { kind: 'medical_stop', headline: pattern.headline, detail: pattern.detail }
   if (pattern.status === 'see_physio') {
     return { kind: 'see_physio', headline: pattern.headline, detail: pattern.detail }
   }
@@ -56,7 +85,7 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, j
     return {
       kind: 'ease_pain',
       headline: pain.max >= 2 ? 'Rest until the pain settles.' : 'Keep every run short and easy this week.',
-      detail: `You reported ${name ? `${name} pain` : 'pain'} in the last 7 days. Leave out long and fast runs until it has gone, and see a physiotherapist if it stays or gets worse.`,
+      detail: `You reported ${name ? `${name} pain` : 'pain'} in the last 7 days. Leave out long and fast runs until it has gone, and see ${whom} if it stays or gets worse.`,
     }
   }
   if (jump) {
@@ -82,7 +111,7 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, j
     return {
       kind: 'ease_pain',
       headline: 'Keep every run easy for another week.',
-      detail: `You reported ${name ? `${name} pain` : 'pain'} in the last 14 days. Leave long and fast runs until you have had two weeks without it, and see a physiotherapist if it comes back.`,
+      detail: `You reported ${name ? `${name} pain` : 'pain'} in the last 14 days. Leave long and fast runs until you have had two weeks without it, and see ${whom} if it comes back.`,
     }
   }
   if (gap) {
@@ -101,6 +130,20 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, j
       kind: 'add_easy_run',
       headline: 'Record one short, easy run this week.',
       detail: 'We have no recorded runs from you in the last 4 weeks. One recorded run gives us more to go on.',
+    }
+  }
+
+  // Three or more runs in the past 16 weeks that were clearly longer than anything in the last 30 days, while the
+  // running went on: that looks like easing off before a race. One long day out does not. We cannot know that it is a
+  // race, so we say what we see, and suggest nothing longer or harder.
+  const longer = usable.filter((r) => r.startMs >= nowMs - BUILD_MS && r.distanceM >= safe.longestKm * 1300)
+  if (longer.length >= 3) {
+    const peak = longestBetween(longer, 0, nowMs)
+    return {
+      kind: 'keep_going',
+      easedOff: true,
+      headline: 'Keep to your own plan this week.',
+      detail: `Your longest run in the last 30 days is ${formatKmExact(safe.longestKm * 1000)}, well short of your ${formatKm(peak.distanceM)} on ${formatDay(peak.run.startAt, peak.run.utcOffsetMin)}. If you are easing off before a race, keep to your plan. If not, build back up in small steps.`,
     }
   }
 
@@ -138,7 +181,7 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, j
   const testM = safe.limitKm >= 6 ? 5000 : 1609.34
   const targetM = Math.min(positive(profile?.goalDistanceM) ?? 5000, testM * 4.5)
   const test = testState({ usable, profile, nowMs, target: targetM })
-  if (!painTwoWeeks.max && safe.limitKm >= 2.5 && usable.length && !test.isFresh) {
+  if (mayGoHard({ nowMs, usable, pattern, gap, lastFourWeeks }) && safe.limitKm >= 2.5 && !test.isFresh) {
     const distance = testM === 5000 ? '5 km' : 'mile'
     return {
       kind: 'test_effort',
@@ -146,7 +189,7 @@ function chooseAction({ nowMs, usable, safe, pattern, pain, painTwoWeeks, gap, j
       headline: `Run one strong ${distance} without stopping this week.`,
       detail: `${
         test.hasAny ? 'Your race estimate rests on an effort from more than 6 weeks ago.' : 'We have no recent effort to base a race estimate on.'
-      } Pick a day you feel fresh, warm up first, and hold a pace you can keep to the end.`,
+      } Pick a day you feel fresh, warm up first, and hold a pace you can keep to the end. If you have a heart condition, or have been told to be careful with exercise, ask a doctor first.`,
     }
   }
   return {
@@ -186,8 +229,9 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
     week[index] = { dateIso: dayOf(index), kind, km, note }
   }
 
+  if (pattern.status === 'stop') return { status: 'stop', days: [], note: `${pattern.headline} ${pattern.detail}` }
   if (pattern.status === 'see_physio' || (pain.active && pain.max >= 3)) {
-    return { days: week, note: 'No runs planned. See a physiotherapist first, then build back slowly.' }
+    return { days: week, note: `No runs planned. See ${state.whom} first, then build back slowly.` }
   }
 
   if (safe.status !== 'ok') {
@@ -223,7 +267,7 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   // longer than all the others is not a weekly habit either.
   const secondKm = lastFourWeeks.map((r) => r.distanceM / 1000).sort((a, b) => b - a)[1] ?? safe.longestKm
   const enoughKm = goalKm === null ? Math.max(secondKm, recentKm * 1.5) : Math.max(goalKm, recentKm * 1.3)
-  const isShort = goalKm !== null && safe.longestKm < goalKm
+  const isShort = goalKm !== null && safe.longestKm < goalKm && !action.easedOff
   const longKm = fit(isShort ? Math.min(limitKm, goalKm) : Math.min(safe.longestKm, enoughKm))
   const backKm = gap ? Math.max(3, (gap.usualBeforeM / 1000) * 0.5) : Infinity
   const easyKm = fit(Math.min(recentKm, longKm * 0.75, backKm))
@@ -250,7 +294,7 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
     const isMile = action.testM < 5000
     const km = fit(Math.max(easyKm, isMile ? 2.5 : 6))
     put(indexes[1], 'quality', km, `Warm up, then run one strong ${isMile ? 'mile' : '5 km'} without stopping.`)
-  } else if (!action.runCount && perWeek >= 3 && easyKm >= 3 && !painTwoWeeks.max) {
+  } else if (!action.runCount && !action.easedOff && perWeek >= 3 && easyKm >= 3 && mayGoHard(state)) {
     // Faster running is for a habit of three runs a week, not for a week that adds a run or has only just reached three.
     put(indexes[1], 'quality', easyKm, 'Warm up, run a few short faster stretches, then finish easy.')
   }

@@ -14,7 +14,8 @@ const AiFacts = () => (
         <strong>Not sent:</strong> your name, your account, your location, your notes, your route or the date.
       </li>
       <li>
-        <strong>Garmin runs:</strong> AI wording is not available for them yet. An explanation that uses a Garmin run is not sent.
+        <strong>Garmin and Fitbit:</strong> AI wording is not available for their runs, heart rate or sleep yet. An
+        explanation that uses any of these is not sent.
       </li>
     </ul>
   </>

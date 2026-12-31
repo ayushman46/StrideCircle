@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createSupabaseStore } from '../../server/store/supabase.js'
+import { runDay } from '../../shared/engine/format.js'
 import { createBrowser, createTestApp, NOW, providerError, send, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
@@ -228,6 +229,8 @@ describe('runs', () => {
       { isRace: 'yes' }, { isRace: true }, { isRace: true, raceDistanceM: 10 }, { isRace: true, raceDistanceM: '5000' },
       { isRace: true, raceDistanceM: 5000, officialTimeSec: 100 }, { isRace: true, raceDistanceM: 5000, officialTimeSec: 1500.5 },
       { isRace: true, raceDistanceM: 5000, officialTimeSec: -5 },
+      // Two minutes a kilometre: the estimate would leave this out without a word, so it is refused here, where it is typed.
+      { isRace: true, raceDistanceM: 5000, officialTimeSec: 600 }, { isRace: true, raceDistanceM: 21097.5, officialTimeSec: 2789 },
     ]) {
       const response = await put(body)
       assert.equal(response.status, 400, JSON.stringify(body))
@@ -426,7 +429,7 @@ describe('profile', () => {
     for (const body of [
       { declaredLongestKm: 0 }, { declaredLongestKm: 300 }, { declaredLongestKm: '10' }, { declaredLongestAt: '2027-05-01' },
       { declaredLongestAt: '31/12/2026' }, { declaredRace: 5 }, { declaredRace: { distanceM: 5000 } },
-      { declaredRace: { distanceM: 5000, timeSec: 300, date: '2026-12-01' } }, { declaredRace: { distanceM: 5000, timeSec: 1500, date: null } },
+      { declaredRace: { distanceM: 5000, timeSec: 300, date: '2026-12-01' } }, { declaredRace: { distanceM: 21097.5, timeSec: 2789, date: '2026-12-01' } }, { declaredRace: { distanceM: 5000, timeSec: 1500, date: null } },
       { pastInjuries: ['elbow'] }, { pastInjuries: 'knee' }, { goalDistanceM: 5 }, { planWanted: 'yes' }, { isAdmin: true },
       { utcOffsetMin: 841 }, { utcOffsetMin: -721 }, { utcOffsetMin: 5.5 }, { utcOffsetMin: '330' }, { utcOffsetMin: null },
       { declaredLongestKm: 10, declaredLongestAt: '2026-12-01Tanything' }, { declaredLongestKm: 10, declaredLongestAt: '2026-12-01T25:00' },
@@ -439,7 +442,72 @@ describe('profile', () => {
   })
 })
 
+describe('chest, breathing, dizziness', () => {
+  const STOP = 'Stop running and get medical help now.'
+  const stores = () => [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]
+
+  it('stops every piece of running advice in both stores, for somebody who never agreed to AI, until the check-in is removed', async () => {
+    for (const store of stores()) {
+      const app = createTestApp({ store })
+      const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(5), daysAgo(8)] })
+      await browser.put('/profile', { goalDistanceM: 5000, planWanted: true })
+      assert.equal((await browser.get('/today')).json.safe.status, 'ok')
+      // The mildest level, a side that means nothing for a chest, and 200 days ago: outside the 150 days the pages
+      // read, because it does not wear off.
+      const at = new Date(Date.parse(NOW) - 200 * 86_400_000).toISOString()
+      const added = await browser.post('/checkins', { pain: 1, area: 'chest', side: 'left', at })
+      assert.deepEqual([added.status, added.json.checkIn.area, added.json.checkIn.side], [201, 'chest', null])
+      assert.deepEqual([added.json.pain.status, added.json.pain.headline], ['stop', STOP])
+      assert.deepEqual(added.json.pain.checkInIds, [added.json.checkIn.id])
+
+      const stopped = async () => {
+        const today = (await browser.get('/today?plannedKm=5')).json
+        const { plan } = (await browser.get('/plan')).json
+        const { race } = (await browser.get('/race?distanceM=5000')).json
+        assert.deepEqual([today.safe.status, today.safe.headline, today.safe.limitKm, today.safe.numbers.length], ['stop', STOP, null, 0])
+        assert.deepEqual([today.weekly.kind, today.weekly.headline], ['medical_stop', STOP])
+        assert.deepEqual([plan.status, plan.days.length], ['stop', 0])
+        assert.deepEqual([race.status, race.headline], ['stop', STOP])
+        const said = JSON.stringify([today.safe, today.weekly, today.pain, plan, race])
+        assert.match(said, /call your local emergency number/)
+        assert.doesNotMatch(said, /physiotherapist|\d km\b|sensible limit/)
+      }
+      await stopped()
+      // A later check-in without pain does not clear it either. Only removing it does.
+      await browser.post('/checkins', { pain: 0 })
+      await stopped()
+      const exported = (await browser.get('/export')).json
+      assert.equal(exported.checkIns.find((item) => item.id === added.json.checkIn.id).area, 'chest')
+
+      assert.deepEqual((await browser.delete(`/checkins/${added.json.checkIn.id}`)).json, { ok: true })
+      assert.notEqual((await browser.get('/today')).json.safe.status, 'stop')
+      assert.notEqual((await browser.get('/plan')).json.plan.status, 'stop')
+    }
+  })
+
+  it('is a place for a check-in only: a past injury cannot be "chest", and no health condition is kept', async () => {
+    const browser = await signedIn(createTestApp())
+    assert.equal((await browser.put('/profile', { pastInjuries: ['chest'] })).status, 400)
+    const saved = (await browser.put('/profile', { pastInjuries: ['knee'], heartCondition: true })).json
+    assert.doesNotMatch(JSON.stringify(saved), /heart/i)
+  })
+})
+
 describe('AI wording', () => {
+  it('leaves an explanation that names a doctor in our own words, and sends nothing', async () => {
+    const steady = [3, 5, 8, 10, 12, 15].map((days) => daysAgo(days, { avgHr: 130 }))
+    const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: async () => Response.json({ choices: [{ message: { content: 'Fine.' } }] }) })
+    const browser = await signedIn(app, { runs: [daysAgo(1, { avgHr: 160 }), ...steady] })
+    await browser.put('/consents', { ai: true })
+    const [{ id }] = (await browser.get('/runs')).json.runs
+    const { explanation } = (await browser.get(`/runs/${id}`)).json
+    assert.match(explanation.detail, /If you felt unwell during or after this run, talk to a doctor\./)
+    assert.deepEqual((await browser.post(`/runs/${id}/wording`)).json, {
+      text: `${explanation.headline} ${explanation.detail}`, source: 'code', reason: 'health',
+    })
+    assert.equal(app.requests.filter((item) => item.url.includes('groq')).length, 0)
+  })
+
   const reply = (content) => async (url) =>
     url.includes('groq') ? Response.json({ choices: [{ message: { content } }] }) : new Response('', { status: 503 })
   const setup = async (content, options = {}) => {
@@ -477,15 +545,53 @@ describe('AI wording', () => {
     }
     // The run itself, then only one of the runs it is compared with.
     for (const providers of [['garmin', 'coros', 'coros', 'coros'], ['coros', 'coros', 'garmin', 'coros']]) {
-      for (const GARMIN_AI_ALLOWED of [undefined, 'false', 'TRUE', '1']) {
+      for (const GARMIN_AI_ALLOWED of [undefined, '', 'false', 'FALSE', '0', 'no']) {
         const { json, asked } = await compared(providers, { GARMIN_AI_ALLOWED })
         assert.deepEqual([json.source, json.reason, asked], ['code', 'brand_rules', 0])
         assert.ok(json.text)
       }
-      const allowed = await compared(providers, { GARMIN_AI_ALLOWED: 'true' })
-      assert.deepEqual([allowed.json.source, allowed.asked], ['ai', 1])
+      // However the owner writes yes. Anything that is neither yes nor no stops the server at the start (support.test.js).
+      for (const GARMIN_AI_ALLOWED of ['true', 'TRUE', '1']) {
+        const allowed = await compared(providers, { GARMIN_AI_ALLOWED })
+        assert.deepEqual([allowed.json.source, allowed.asked], ['ai', 1])
+      }
     }
     assert.equal((await compared(['coros', 'coros', 'coros', 'coros'])).json.source, 'ai')
+  })
+
+  it('treats Fitbit like Garmin: nothing that rests on its data is sent until the owner has a written yes', async () => {
+    const ask = async (runs, env = {}, sleep = []) => {
+      const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key', ...env }, fetchImpl: reply('Fine.') })
+      const browser = await signedIn(app, { runs: [] })
+      const { user } = await browser.me()
+      await app.store.upsertRuns(user.id, runs)
+      if (sleep.length) await app.store.upsertSleep(user.id, 'fitbit', sleep)
+      await browser.put('/consents', { ai: true })
+      const [{ id }] = (await browser.get('/runs')).json.runs
+      const { json } = await browser.post(`/runs/${id}/wording`)
+      return [json.source, json.reason, app.requests.filter((item) => item.url.includes('groq')).length]
+    }
+    const from = (providers) => providers.map((provider, i) => daysAgo(1 + i * 2, { provider }))
+    const refused = ['code', 'brand_rules', 0]
+    for (const providers of [['fitbit', 'coros', 'coros', 'coros'], ['coros', 'coros', 'fitbit', 'coros']]) {
+      for (const env of [{}, { FITBIT_AI_ALLOWED: 'false' }, { FITBIT_AI_ALLOWED: 'NO' }, { GARMIN_AI_ALLOWED: 'true' }]) {
+        assert.deepEqual(await ask(from(providers), env), refused, JSON.stringify({ providers, env }))
+      }
+      assert.deepEqual(await ask(from(providers), { FITBIT_AI_ALLOWED: 'true' }), ['ai', null, 1])
+    }
+    // One run recorded by two watches is stored once. A copy from a brand that has not said yes forbids the whole run.
+    const second = (provider) => ({ ...daysAgo(1, { provider }), startAt: new Date(Date.parse(NOW) - 86_400_000 + 60_000).toISOString() })
+    for (const [copy, env] of [['fitbit', {}], ['fitbit', { GARMIN_AI_ALLOWED: 'true' }], ['garmin', { FITBIT_AI_ALLOWED: 'true' }]]) {
+      assert.deepEqual(await ask([...from(['coros', 'coros', 'coros', 'coros']), second(copy)], env), refused, copy)
+    }
+    assert.deepEqual(
+      await ask([...from(['garmin', 'coros', 'coros', 'coros']), second('fitbit')], { GARMIN_AI_ALLOWED: 'true', FITBIT_AI_ALLOWED: 'true' }),
+      ['ai', null, 1],
+    )
+    // A night Fitbit sent counts too, even when every run came from another brand.
+    const night = [{ date: new Date(Date.parse(NOW) - 86_400_000).toISOString().slice(0, 10), minutes: 420 }]
+    assert.deepEqual(await ask(from(['coros', 'coros', 'coros', 'coros']), {}, night), refused)
+    assert.deepEqual(await ask(from(['coros', 'coros', 'coros', 'coros']), { FITBIT_AI_ALLOWED: 'true' }, night), ['ai', null, 1])
   })
 
   it('counts sleep as Garmin data once Garmin was linked', async () => {
@@ -867,7 +973,8 @@ describe('export and delete', () => {
     assert.equal(response.headers['cache-control'], 'no-store')
     const { runs, ...rest } = response.json
     assert.deepEqual(runs.map((run) => run.id).sort(), all.map((run) => run.id).sort())
-    assert.deepEqual(runs.find((run) => run.id === edge.id), JSON.parse(JSON.stringify(edge)))
+    // Each run as it is stored, with the day it had on the runner's clock written out beside the start in UTC.
+    assert.deepEqual(runs.find((run) => run.id === edge.id), JSON.parse(JSON.stringify({ ...edge, localDay: runDay(edge.startAt, edge.utcOffsetMin) })))
     assert.deepEqual(Object.keys(rest), ['exportedAt', 'user', 'connections', 'consents', 'checkIns', 'sleep', 'predictions', 'visits', 'notices', 'receivers'])
     assert.equal(rest.checkIns.length, (await app.store.listCheckIns(id)).length)
 

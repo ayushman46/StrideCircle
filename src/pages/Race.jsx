@@ -5,12 +5,14 @@ import Choices from '../components/Choices.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
+import { RunAgain } from '../components/PainAnswer.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import ResultLane from '../components/ResultLane.jsx'
 import RunCredit from '../components/RunCredit.jsx'
+import Stale from '../components/Stale.jsx'
 import { RACES, raceName } from '../lib/constants.js'
-import { formatClock, formatDay, formatDuration } from '../lib/format.js'
+import { formatClock, formatDuration, formatRunDate } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useRace } from '../lib/queries.js'
 import '../styles/pages/race.css'
@@ -41,7 +43,7 @@ const History = ({ history }) => {
                 <Link className="run-row plain" to={`/runs/${item.raceRunId}`}>
                   <span className="when">
                     <b>
-                      {raceName(item.distanceM)}, {formatDay(item.date)}
+                      {raceName(item.distanceM)}, {formatRunDate({ startAt: item.date, utcOffsetMin: item.utcOffsetMin })}
                     </b>
                   </span>
                   <span className="dist">
@@ -103,6 +105,8 @@ const Race = () => {
 
   const race = query.data?.race
   const ready = race?.status === 'ok'
+  // A chest check-in: no estimate for any distance, and no invitation to add a race.
+  const stopped = race?.status === 'stop'
   const box = useFocusOnChange(`${editing} ${saves}`)
 
   if (query.isPending) return <Loading question={QUESTION} lane wide />
@@ -167,17 +171,25 @@ const Race = () => {
 
   return (
     <div className="page wide race-page">
+      <Stale query={query} />
       {/* The words of an answer that is about to be replaced fade. The choice of distance in it does not. */}
       <div className="column" aria-busy={query.isPlaceholderData}>
         <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>
           {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
-          {distance}
+          {!stopped && distance}
         </Answer>
         {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
         <p className="visually-hidden" role="status">
           {picked && !query.isPlaceholderData ? race.headline : ''}
         </p>
-        {add}
+        {stopped ? (
+          <section className="card">
+            <h2 className="title">When a doctor has cleared you</h2>
+            <RunAgain />
+          </section>
+        ) : (
+          add
+        )}
       </div>
       <div className="column aside">
         <History history={query.data.history} />

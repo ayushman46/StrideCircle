@@ -228,11 +228,12 @@ export const createFakeSupabase = ({ now = () => new Date() } = {}) => {
       for (const name of Object.keys(values)) this.column(name)
       const problem = this.write(row, complete)
       if (problem) return { problem }
-      for (const { column, table } of this.table.references) {
-        if (row[column] !== null && !data[table].some((parent) => parent.id === row[column])) return { problem: '23503' }
-      }
+      // In this order, as Postgres: a key that is taken is noticed when the row goes in, a missing parent at the end.
       if (this.table.uniques.some((key) => data[this.name].some((other) => key.every((name) => other[name] === row[name])))) {
         return { problem: '23505' }
+      }
+      for (const { column, table } of this.table.references) {
+        if (row[column] !== null && !data[table].some((parent) => parent.id === row[column])) return { problem: '23503' }
       }
       data[this.name].push(row)
       return { row }
@@ -273,8 +274,13 @@ export const createFakeSupabase = ({ now = () => new Date() } = {}) => {
       return written
     }
     answer() {
+      // One request is one transaction: when a row of it is refused, none of it stays.
+      const before = this.action === 'select' || this.action === 'delete' ? null : structuredClone(data[this.name])
       const outcome = this.execute()
-      if (typeof outcome === 'string') return failure(outcome)
+      if (typeof outcome === 'string') {
+        if (before) data[this.name] = before
+        return failure(outcome)
+      }
       let rows = outcome
       if (this.orders.length) rows = sortRows(rows, this.orders)
       if (this.window) rows = rows.slice(this.window[0], this.window[1] + 1)

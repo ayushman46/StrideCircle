@@ -75,8 +75,14 @@ describe('what the answer says', () => {
 
   test('about a harder run', () => {
     const text = (run, runs = past(6, { avgHr: 150 }), checkIns = []) => explain({ pace: 300, ...run }, runs, checkIns).reasons[0]
-    assert.equal(explain({ pace: 300, avgHr: 156 }, past(6, { avgHr: 150 })).headline, '31 s per km faster than usual, most likely because you worked harder.')
-    assert.equal(text({ avgHr: 156 }).text, 'You worked harder on this one. Your heart rate averaged 156, about 6 beats above your usual 150.')
+    // A watch can say that the heart beat faster. Only the runner can say that they worked harder.
+    assert.equal(explain({ pace: 300, avgHr: 156 }, past(6, { avgHr: 150 })).headline, '31 s per km faster than usual, and a harder effort may be part of it.')
+    const HEART = 'Your heart rate averaged 156, about 6 beats above your usual 150. That can mean a harder effort, but heat, illness or a loose watch can do it too.'
+    assert.equal(text({ avgHr: 156 }).text, HEART)
+    assert.equal(text({ avgHr: 156 }).strength, 'possible')
+    assert.equal(text({ avgHr: 170 }).text, `${HEART.replace('156, about 6', '170, about 20')} If you felt unwell during or after this run, talk to a doctor.`)
+    assert.doesNotMatch(text({ avgHr: 169 }).text, /doctor/)
+    assert.equal(explain({ pace: 300, isRace: true }, past(6)).headline, '31 s per km faster than usual, most likely because you worked harder.')
     assert.equal(text({ avgHr: 155 }), undefined)
     const felt = text({}, past(6), [{ runId: 'me', at: ago(1), effort: 8 }])
     assert.equal(felt.text, 'You worked harder on this one. You rated it 8 out of 10.')
@@ -88,10 +94,10 @@ describe('what the answer says', () => {
 
   test('about weather, hills and sleep', () => {
     for (const [run, history, kind, headline, reason, numbers] of [
-      [{ pace: 360, weather: weather(30) }, { weather: weather(15) }, 'heat likely', '29 s per km slower than usual, with the heat the most likely reason.',
-        'It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs. Heat slows most runners.', ['Felt like: 30 \u00b0C', 'Usual for similar runs: 15 \u00b0C']],
+      [{ pace: 360, weather: weather(30) }, { weather: weather(15) }, 'heat possible', '29 s per km slower than usual, and the heat may be part of it.',
+        'It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs. You have fewer than 3 earlier hot runs of this length, so we cannot say how much heat slows you.', ['Felt like: 30 \u00b0C', 'Usual for similar runs: 15 \u00b0C']],
       [{ pace: 348, weather: weather(22) }, { weather: weather(18) }, 'heat possible', '17 s per km slower than usual, and the heat may be part of it.',
-        'It felt like 22 \u00b0C, against 18 \u00b0C on your similar runs. Heat slows most runners.', ['Felt like: 22 \u00b0C', 'Usual for similar runs: 18 \u00b0C']],
+        'It felt like 22 \u00b0C, against 18 \u00b0C on your similar runs. You have fewer than 3 earlier hot runs of this length, so we cannot say how much heat slows you.', ['Felt like: 22 \u00b0C', 'Usual for similar runs: 18 \u00b0C']],
       [{ pace: 345, elevationGainM: 80 }, { elevationGainM: 10 }, 'hills likely', '14 s per km slower than usual, with more climbing than usual.',
         'This route was hillier than your similar runs: 16 m of climbing per km, against 2 m.', ['Climb per km: 16 m', 'Your usual: 2 m']],
       [{ pace: 380, elevationGainM: 80 }, { elevationGainM: 10 }, 'hills possible', '49 s per km slower than usual, and the hillier route may be part of it.',
@@ -122,7 +128,9 @@ describe('what the answer says', () => {
     assert.equal(middle({ avgHr: 150 }), 'Heart rate does not explain the difference, as far as we can see. We do not have enough weather, climbing or sleep data to compare.')
     assert.equal(middle({ elevationGainM: 10 }), 'Hills do not explain the difference, as far as we can see. We do not have enough heart rate, weather or sleep data to compare.')
     assert.equal(middle({ ...known, sleepMin: null }), 'Heart rate, heat and hills do not explain the difference, as far as we can see. We do not have enough sleep data to compare.')
-    assert.equal(middle({ ...known, avgHr: 160 }), 'Heat, hills and sleep do not explain the difference, as far as we can see. Your heart rate was higher than usual, so this was not an easy day.')
+    assert.equal(middle({ ...known, avgHr: 160 }), 'Heat, hills and sleep do not explain the difference, as far as we can see. Your heart rate averaged 160, about 10 beats above your usual 150. That can mean a harder effort, but heat, illness or a loose watch can do it too.')
+    // Runs that are all hot: the heat is in the usual pace, which is not the same as heat not mattering.
+    assert.equal(middle({ ...known, weather: weather(31) }, { ...known, weather: weather(30) }), 'It felt like 31 \u00b0C, against 30 \u00b0C on your similar runs, which were hot too. Your usual pace already has that heat in it. Many runners are quicker when it is cooler. Heart rate, hills and sleep do not explain the difference, as far as we can see.')
     // Outdoor weather and hills say nothing about a treadmill, so they are not called missing either.
     assert.equal(middle({ sport: 'treadmill', ...known }, { sport: 'treadmill', ...known }), 'Heart rate and sleep do not explain the difference, as far as we can see.')
     const answer = explain({ pace: 380 })
@@ -180,12 +188,12 @@ describe('what counts as easy', () => {
     const low = (avgHr) => kinds(explain({ pace: 380, avgHr }, jumpy))
     assert.deepEqual([low(130), low(131)], [['easier_effort likely'], []])
     const high = (avgHr) => kinds(explain({ pace: 300, avgHr }, jumpy))
-    assert.deepEqual([high(170), high(169)], [['harder_effort likely'], []])
+    assert.deepEqual([high(170), high(169)], [['harder_effort possible'], []])
   })
   test('a higher heart rate on a hot day needs a bigger gap', () => {
     const hard = (avgHr, here) => kinds(explain({ pace: 300, avgHr, weather: weather(here) }, past(6, { avgHr: 150, weather: weather(10) })))
     // 0.6 of a beat for each degree above 16: at 26 degrees that is 6 more beats.
-    assert.deepEqual([hard(156, 16), hard(161, 26), hard(162, 26)], [['harder_effort likely'], [], ['harder_effort likely']])
+    assert.deepEqual([hard(156, 16), hard(161, 26), hard(162, 26)], [['harder_effort possible'], [], ['harder_effort possible']])
   })
   test('never when anything says it was hard', () => {
     const low = { avgHr: 130 }
@@ -213,14 +221,16 @@ describe('what counts as easy', () => {
 describe('the runner\'s own hot runs', () => {
   const hot = (count, pace, fields = {}) => Array.from({ length: count }, (_, i) => makeRun({ startAt: ago(60 + i), pace, weather: weather(28), ...fields }))
   const answer = (...more) => explain({ pace: 360, weather: weather(24) }, [...past(9, { pace: 330, weather: weather(15) }), ...more]).reasons[0]
-  const alone = 'It felt like 24 \u00b0C, against 15 \u00b0C on your similar runs. Heat slows most runners.'
+  const felt = 'It felt like 24 \u00b0C, against 15 \u00b0C on your similar runs.'
+  const alone = `${felt} You have fewer than 3 earlier hot runs of this length, so we cannot say how much heat slows you.`
 
   test('give a number from three on, and make it likely', () => {
     const reason = answer(...hot(3, 350))
-    assert.equal(reason.text, `${alone} On your 3 earlier hot runs of this length you were about 20 s per km slower.`)
+    assert.equal(reason.text, `${felt} On your 3 earlier hot runs of this length you were about 20 s per km slower.`)
     assert.equal(rows(reason.numbers)[2], 'Your earlier hot runs: 20 s per km slower')
     assert.equal(reason.strength, 'likely')
     assert.equal(answer(...hot(2, 350)).text, alone)
+    assert.equal(answer(...hot(2, 350)).strength, 'possible')
   })
   test('turn a possible cause into a likely one', () => {
     const mild = (...more) => explain({ pace: 360, weather: weather(24) }, [...past(9, { pace: 330, weather: weather(18) }), ...more]).reasons[0].strength
@@ -228,11 +238,11 @@ describe('the runner\'s own hot runs', () => {
   })
   test('weaken it when they were not slower', () => {
     const reason = answer(...hot(3, 330))
-    assert.equal(reason.text, `${alone} Your earlier hot runs were not slower, though, so it may be something else.`)
+    assert.equal(reason.text, `${felt} Your earlier hot runs were not slower, though, so it may be something else.`)
     assert.deepEqual([reason.strength, reason.numbers.length], ['possible', 2])
-    // Even heat that would be a likely reason on its own.
+    // However hot it was: without the runner's own hot runs to show it, heat is never more than possible.
     const hotter = (...more) => explain({ pace: 360, weather: weather(30) }, [...past(9, { pace: 330, weather: weather(15) }), ...more]).reasons[0].strength
-    assert.deepEqual([hotter(), hotter(...hot(3, 330))], ['likely', 'possible'])
+    assert.deepEqual([hotter(), hotter(...hot(3, 330)), hotter(...hot(3, 350))], ['possible', 'possible', 'likely'])
   })
   test('must be hot, of this length, and have weather', () => {
     assert.equal(answer(...hot(3, 350, { distanceM: 9000 })).text, alone)
@@ -246,17 +256,17 @@ describe('the runner\'s own hot runs', () => {
     const windy = { tempC: 30, apparentC: 15 }
     assert.deepEqual(explain({ pace: 360, weather: windy }, past(6, { weather: weather(15) })).reasons, [])
   })
-  test('are likely when the heat could explain a third of the change, and left out under a fifth', () => {
+  test('without them heat is only ever possible, and left out when it could explain under a fifth of the change', () => {
     // Earlier runs at 5:00 per km and this one at 5:30: 10% slower. A third of a percent for each degree above the usual.
     const strength = (here, usual, pace = 330) =>
       explain({ pace, weather: weather(here) }, past(6, { pace: 300, weather: weather(usual) })).reasons[0]?.strength ?? 'none'
-    assert.deepEqual([strength(25, 15), strength(24, 15), strength(22, 16), strength(22, 17)], ['likely', 'possible', 'possible', 'none'])
+    assert.deepEqual([strength(25, 15), strength(24, 15), strength(22, 16), strength(22, 17)], ['possible', 'possible', 'possible', 'none'])
     // Below 15 degrees it is not heat yet, so the count starts there.
-    assert.deepEqual([strength(25, 5), strength(24, 5)], ['likely', 'possible'])
+    assert.deepEqual([strength(25, 5), strength(24, 5)], ['possible', 'possible'])
     // The same heat explains less of a bigger change.
     assert.deepEqual([strength(25, 15, 345), strength(25, 15, 360)], ['possible', 'none'])
     // Not hot, or not much hotter than usual, is no reason at all.
-    assert.deepEqual([strength(21, 5), strength(22, 5), strength(30, 27), strength(31, 27, 306)], ['none', 'possible', 'none', 'likely'])
+    assert.deepEqual([strength(21, 5), strength(22, 5), strength(30, 27), strength(31, 27, 306)], ['none', 'possible', 'none', 'possible'])
   })
   test('a runner slowed more by heat than most has a likely reason from their own runs', () => {
     const strength = (...more) => explain({ pace: 330, weather: weather(22) }, [...past(9, { pace: 300, weather: weather(18) }), ...more]).reasons[0]?.strength ?? 'none'
@@ -264,14 +274,26 @@ describe('the runner\'s own hot runs', () => {
   })
 })
 
+describe('a walk', () => {
+  test('is offered as an easy day, except where the same answer says that the day was not easy', () => {
+    const easy = explain({ pace: 720 })
+    assert.equal(easy.headline, '6 min 29 s per km slower than usual, so this may have been a walk or a very easy day.')
+    assert.doesNotMatch(easy.detail, /not an easy day/)
+    for (const hard of [explain({ pace: 720, avgHr: 165 }, past(6, { avgHr: 150 })), explain({ pace: 720 }, past(6), [{ at: ago(1), runId: 'me', effort: 9 }])]) {
+      assert.match(hard.detail, /, so this was not an easy day\.|about 15 beats above your usual 150\./, hard.detail)
+      assert.equal(hard.headline, '6 min 29 s per km slower than usual, so this may have been a walk.')
+    }
+  })
+})
+
 describe('order and edges', () => {
   test('the likely reason leads, then the more specific one', () => {
     const history = past(6, { avgHr: 150, weather: weather(15), elevationGainM: 10, sleepMin: 450 })
     assert.deepEqual(kinds(explain({ pace: 380, avgHr: 130, weather: weather(30), elevationGainM: 80, sleepMin: 300, pausedSec: 90 }, history)),
-      ['easier_effort likely', 'heat likely', 'hills possible', 'sleep possible', 'stops likely'])
+      ['easier_effort likely', 'heat possible', 'hills possible', 'sleep possible', 'stops likely'])
     const both = (usual) => kinds(explain({ pace: 345, weather: weather(22), elevationGainM: 80 }, past(6, { weather: weather(usual), elevationGainM: 10 })))
     assert.deepEqual(both(18), ['hills likely', 'heat possible'])
-    assert.deepEqual(both(17), ['heat likely', 'hills likely'])
+    assert.deepEqual(both(17), ['hills likely', 'heat possible'])
   })
   test('5 m per km more is hillier, 8 m can be a likely reason', () => {
     const hills = (elevationGainM) => kinds(explain({ pace: 342, elevationGainM }, past(6, { elevationGainM: 0 })))

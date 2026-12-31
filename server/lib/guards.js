@@ -28,19 +28,20 @@ export const assertSameOrigin = (req, baseUrl) => {
 export const createRateLimiter = (nowMs) => {
   const windows = new Map()
   return {
-    /** True while the caller is within `max` calls per `windowMs`. */
-    allow(key, max, windowMs) {
+    /** Counts one call. Returns the caller's window: `count` so far, and `unsent`, which the caller may use. */
+    hit(key, windowMs) {
       const now = nowMs()
       if (windows.size > 5000) {
         for (const [name, entry] of windows) if (entry.resetAt <= now) windows.delete(name)
       }
-      const entry = windows.get(key)
-      if (!entry || entry.resetAt <= now) {
-        windows.set(key, { count: 1, resetAt: now + windowMs })
-        return true
-      }
+      let entry = windows.get(key)
+      if (!entry || entry.resetAt <= now) windows.set(key, (entry = { count: 0, unsent: 0, resetAt: now + windowMs }))
       entry.count += 1
-      return entry.count <= max
+      return entry
+    },
+    /** True while the caller is within `max` calls per `windowMs`. */
+    allow(key, max, windowMs) {
+      return this.hit(key, windowMs).count <= max
     },
   }
 }
@@ -62,6 +63,11 @@ const LIMITS = {
   write: { max: 60, windowSec: 10 * MINUTE, openWhenDown: true }, // per runner, everything that saves
   consent: { max: 20, windowSec: 24 * 60 * MINUTE }, // per runner, turning AI on
   sync: { max: 10, windowSec: 10 * MINUTE, openWhenDown: true }, // per runner
+  // Per runner, every page and answer read while signed in. One a second for ten minutes: the site's own refreshing
+  // and three tries of every page stay far below. Told to the database only every `batch` reads, so a read does
+  // not cost a write: each server instance may let up to one batch more through.
+  read: { max: 600, windowSec: 10 * MINUTE, openWhenDown: true, batch: 20 },
+  export: { max: 10, windowSec: 60 * MINUTE, openWhenDown: true }, // per runner, the download of everything
 }
 
 /**
@@ -72,12 +78,20 @@ export const createLimiter = ({ store, secret, nowMs, logError }) => {
   const here = createRateLimiter(nowMs)
   return {
     async allow(name, who) {
-      const { max, windowSec, openWhenDown = false } = LIMITS[name]
+      const { max, windowSec, openWhenDown = false, batch = 1 } = LIMITS[name]
       const key = hmac(`limit:${name}:${who}`, secret)
+      const mine = here.hit(key, windowSec * 1000)
       // Someone this process has already refused is not worth another database write.
-      if (!here.allow(key, max, windowSec * 1000)) return false
+      if (mine.count > max) return false
+      mine.unsent += 1
+      if (mine.unsent < batch) return true
+      const by = mine.unsent
+      mine.unsent = 0
       try {
-        return (await store.countHit(key, windowSec)) <= max
+        const total = await store.countHit(key, windowSec, by)
+        // What other instances counted is remembered here, so the calls up to the next batch are refused too.
+        mine.count = Math.max(mine.count, total)
+        return total <= max
       } catch (error) {
         if (!openWhenDown) throw error
         logError(`limit ${name}`, error)

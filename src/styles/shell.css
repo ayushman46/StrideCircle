@@ -13,6 +13,9 @@
   flex-direction: column;
   /* Drawings may bleed past the edge of the page (the sun on the front page). The page must not scroll to them. */
   overflow-x: clip;
+  /* The page reaches under the edges of the screen (viewport-fit=cover). On its side, an iPhone has its camera there. */
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .skip-link {
@@ -32,8 +35,10 @@
   transform: translateY(-200%);
 }
 
-.skip-link:hover {
-  color: var(--surface);
+@media (hover: hover) {
+  .skip-link:hover {
+    color: var(--surface);
+  }
 }
 
 .skip-link:focus {
@@ -46,7 +51,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: min(var(--space-4), 4vw);
   width: 100%;
   min-height: var(--top-height);
   padding: var(--space-3) var(--gutter) var(--space-2);
@@ -63,17 +68,20 @@
   line-height: 1.25rem;
   letter-spacing: var(--tracking-tight);
   text-decoration: none;
-  white-space: nowrap;
+  /* On two lines where one would push the button beside it off the screen: a narrow phone, very large text. */
+  min-width: 0;
 }
 
-.wordmark:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .wordmark:hover {
+    color: var(--ink);
+  }
 }
 
 .wordmark svg {
   flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: min(1.75rem, 9vw);
+  height: min(1.75rem, 9vw);
 }
 
 .mark-arc {
@@ -94,6 +102,14 @@
   min-width: 0;
 }
 
+/*
+  The header's button arrives once the account is known. On the narrowest phones its words take two lines, and
+  those fit inside the height it already has: so the header, and the page under it, hold still when it arrives.
+*/
+.top-links .button.compact {
+  padding-block: calc(var(--space-1) / 2);
+}
+
 /* Our accuracy, Privacy: in the header only where there is room. They are always in the footer. */
 .quiet-link {
   display: none;
@@ -111,8 +127,10 @@
   color: var(--ink);
 }
 
-.icon-button:hover {
-  color: var(--accent);
+@media (hover: hover) {
+  .icon-button:hover {
+    color: var(--accent);
+  }
 }
 
 .icon-button:active {
@@ -182,8 +200,10 @@ main {
   font-weight: var(--weight-medium);
 }
 
-.foot a:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .foot a:hover {
+    color: var(--ink);
+  }
 }
 
 /* ------------------------------------------------------------------ navigation: a bar under the thumb */
@@ -193,7 +213,8 @@ main {
   position: fixed;
   inset: auto 0 0;
   z-index: 5;
-  padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right, 0px))
+    calc(var(--space-3) + env(safe-area-inset-bottom, 0px)) max(var(--space-3), env(safe-area-inset-left, 0px));
   background: linear-gradient(to top, var(--ground) 55%, transparent);
   /* Only the bar itself takes a tap. The fade above it lets the page through. */
   pointer-events: none;
@@ -235,8 +256,10 @@ main {
   height: min(1.5rem, 7vw);
 }
 
-.tab:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--ink);
+  }
 }
 
 .tab:active {
@@ -260,7 +283,67 @@ main {
 
 @media (max-width: 64.99rem) {
   html:has(.has-tabs) {
-    scroll-padding-bottom: calc(min(3.5rem, 18vw) + var(--space-8));
+    scroll-padding-bottom: calc(min(3.5rem, 18vw) + var(--space-8) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ------------------------------------------------------------------ navigation: a low window */
+
+/*
+  A phone held sideways, or a desk zoomed to four times: the window is only a few lines tall, and the bar with the
+  fade above it would keep a third of it. In px, because this is about the height of the window and not the size
+  of the text. First, the bar is no taller than a thumb needs.
+*/
+@media (max-height: 448px) and (max-width: 64.99rem) {
+  .tabs {
+    --tab-height: var(--target);
+    padding: var(--space-1) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tab {
+    gap: 0;
+    line-height: 1.25;
+  }
+
+  .has-tabs .foot {
+    padding-bottom: calc(var(--target) + var(--space-7) + env(safe-area-inset-bottom, 0px));
+  }
+
+  html:has(.has-tabs) {
+    scroll-padding-bottom: calc(var(--target) + var(--space-6));
+  }
+}
+
+/*
+  Sideways there is room in the header itself, between the name and the settings button. The bar goes there, and
+  leaves with the header when the page scrolls, so the whole window is for the answer. It is laid over the header
+  and takes no room of its own: nothing moves when it arrives.
+*/
+@media (max-height: 448px) and (min-width: 35rem) and (max-width: 64.99rem) {
+  .shell {
+    position: relative;
+  }
+
+  .tabs {
+    position: absolute;
+    inset: var(--space-2) 0 auto;
+    /* Clear of the name on the left and the settings button on the right, and of a camera notch on either side. */
+    padding: 0 calc(var(--gutter) + var(--target) + var(--space-3) + env(safe-area-inset-right, 0px)) 0
+      calc(var(--gutter) + 10rem + env(safe-area-inset-left, 0px));
+    background: none;
+  }
+
+  .tabs ul {
+    max-width: 24rem;
+    box-shadow: var(--shadow-1);
+  }
+
+  .has-tabs .foot {
+    padding-bottom: var(--space-6);
+  }
+
+  html:has(.has-tabs) {
+    scroll-padding-bottom: 0;
   }
 }
 
@@ -302,6 +385,13 @@ main {
   padding: var(--space-2) var(--space-1) 0;
 }
 
+/* Above every page of the sample: whose runs these are. In line with the page under it. */
+.sample-note {
+  max-width: var(--page);
+  margin: 0 auto var(--space-2);
+  padding: var(--space-2) var(--space-1) 0;
+}
+
 /* A title and a few words on the bare page, before the cards start. */
 .page-intro {
   display: grid;
@@ -331,9 +421,11 @@ main {
     text-decoration: none;
   }
 
-  .quiet-link:hover {
-    color: var(--ink);
-    text-decoration: underline;
+  @media (hover: hover) {
+    .quiet-link:hover {
+      color: var(--ink);
+      text-decoration: underline;
+    }
   }
 }
 
@@ -446,12 +538,16 @@ main {
     height: 1.5rem;
   }
 
-  .tab:hover {
-    background: var(--sunken);
+  @media (hover: hover) {
+    .tab:hover {
+      background: var(--sunken);
+    }
   }
 
-  .tab[aria-current='page']:hover {
-    background: var(--accent-soft);
+  @media (hover: hover) {
+    .tab[aria-current='page']:hover {
+      background: var(--accent-soft);
+    }
   }
 
   .tab:focus-visible {
@@ -490,6 +586,19 @@ main {
 
   .page.wide > .page-head {
     padding-top: 0;
+  }
+
+  .sample-note:has(+ :is(.wide, .two-up)) {
+    max-width: var(--page-wide);
+  }
+
+  /*
+    Beside the rail a page of one column (nothing to show yet, something that did not load) starts on the same
+    left edge as a page of two, so a card does not change places when its answer arrives or fails to.
+  */
+  .has-tabs .page:not(.wide, .two-up),
+  .has-tabs .sample-note:not(:has(+ :is(.wide, .two-up))) {
+    margin-inline: max(0px, (100% - var(--page-wide)) / 2) auto;
   }
 
   .page.wide > .page-head,
@@ -539,5 +648,49 @@ main {
     .has-tabs .page.wide > .column.aside {
       grid-column: 1;
     }
+  }
+}
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/* Shadows and tints are gone there, so the bar and the chosen tab get an edge and the system's own highlight. */
+@media (forced-colors: active) {
+  .icon-button {
+    border: 1px solid CanvasText;
+  }
+
+  .tab[aria-current='page'],
+  .tab[aria-current='page']:hover {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* The bar floats over the page only under 65rem. On a desk the rail has its own line. */
+@media (forced-colors: active) and (max-width: 64.99rem) {
+  .tabs ul {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* The fade behind the bar is a picture, which this setting takes away: the page would show under the bar. */
+@media (forced-colors: active) and (max-width: 64.99rem) and (min-height: 449px) {
+  .tabs {
+    background: Canvas;
+  }
+}
+
+/* ------------------------------------------------------------------ a very wide screen */
+
+/*
+  Past what the rail and the widest page need, the two stay together in the middle of the screen. Otherwise the
+  rail holds on to the left edge while the page drifts to the centre, with half a screen between them.
+*/
+@media (min-width: 100rem) {
+  .has-tabs {
+    width: 100%;
+    max-width: calc(var(--rail-width) + var(--page-wide) + 2 * var(--gutter) + var(--space-10));
+    margin-inline: auto;
   }
 }

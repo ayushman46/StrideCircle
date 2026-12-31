@@ -1,6 +1,7 @@
 import { mergeRuns } from '../../shared/engine/index.js'
+import { cursorOf, newestFirst } from '../../shared/runs-page.js'
 import { DAY_MS, isoMinusDays } from './time.js'
-import { emptyProfile } from './validate.js'
+import { CHEST, emptyProfile } from './validate.js'
 
 const SAME_START_MS = 180_000 // the window mergeRuns uses
 // Twice that window: far enough to hold every copy of a run, whichever copy we started from.
@@ -17,7 +18,6 @@ const BEFORE_PAIN_DAYS = 38 // the week before a spell began, the 30 days each o
 
 const iso = (ms) => new Date(ms).toISOString()
 const unique = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()]
-const newestFirst = (a, b) => (a.startAt < b.startAt ? 1 : a.startAt > b.startAt ? -1 : a.id < b.id ? -1 : 1)
 
 /** Which kept run each dropped duplicate went into: droppedId -> keptId. mergeRuns itself does not say. */
 const findKept = (stored, runs) => {
@@ -90,7 +90,8 @@ const withWholeSpell = async (store, userId, recent, { sinceIso, nowMs }) => {
 
 /**
  * What the answers about today need: the last 150 days, not a runner's whole history. Before that it reads only
- * what a rule asks for: the last runs before a break, and the runs around the day a lasting pain began.
+ * what a rule asks for: the last runs before a break, the runs around the day a lasting pain began, and any chest
+ * check-in, which stops all running advice until the runner removes it, however long ago it was.
  */
 export const loadRunner = async (store, user, nowIso) => {
   const nowMs = Date.parse(nowIso)
@@ -101,9 +102,10 @@ export const loadRunner = async (store, user, nowIso) => {
   ])
   const backFrom = isoMinusDays(nowIso, BACK_DAYS)
   const missing = RUNS_BEFORE - recent.filter((run) => run.startAt < backFrom).length
-  const [older, { checkIns, began }] = await Promise.all([
+  const [older, { checkIns, began }, chest] = await Promise.all([
     missing > 0 ? store.listRuns(user.id, { beforeIso: sinceIso, limit: missing }) : [],
     withWholeSpell(store, user.id, recentCheckIns, { sinceIso, nowMs }),
+    store.listCheckIns(user.id, { beforeIso: sinceIso, area: CHEST }),
   ])
   // Everything from here on is loaded. Fewer old runs than asked for means there are no more.
   const readFrom = missing <= 0 ? sinceIso : older.length < missing ? null : older.at(-1).startAt
@@ -112,7 +114,7 @@ export const loadRunner = async (store, user, nowIso) => {
     readFrom !== null && wantFrom !== null && wantFrom < readFrom
       ? await store.listRuns(user.id, { sinceIso: wantFrom, beforeIso: iso(Math.min(Date.parse(readFrom) + 1, began + COPY_MS)) })
       : []
-  return together(user, [...recent, ...older, ...around], checkIns)
+  return together(user, [...recent, ...older, ...around], unique([...checkIns, ...chest]))
 }
 
 /**
@@ -133,17 +135,56 @@ export const loadRun = async (store, user, id) => {
 /** Whether the window `loadRunner` reads holds everything this run is compared with. */
 export const isInWindow = (run, nowIso) => run.startAt >= isoMinusDays(nowIso, HISTORY_DAYS - COMPARED_DAYS)
 
-/** The newest `limit` runs, after merging the copies of two brands. */
-export const loadLatestRuns = async (store, user, limit) => {
+/**
+ * Each run after merging, with the ids of the copies that went into it and the copy that stands last in the list,
+ * its own row when it has none. Ordered by that last copy. `stored` is newest first.
+ */
+const withCopies = (stored) => {
+  const runs = mergeRuns(stored)
+  const kept = findKept(stored, runs)
+  const found = new Map(runs.map((run) => [run.id, { run, copyIds: [], last: run }]))
+  for (const row of stored) {
+    const entry = found.get(kept.get(row.id) ?? row.id)
+    if (!entry) continue
+    if (row.id !== entry.run.id) entry.copyIds.push(row.id)
+    if (newestFirst(entry.last, row) < 0) entry.last = row
+  }
+  return [...found.values()].sort((a, b) => newestFirst(a.last, b.last))
+}
+
+/**
+ * One page of the Runs list, `{ runs, next }`: the newest `limit` runs after merging the copies of two brands, or
+ * with `after`, the mark the page before ended at, the `limit` that stand behind it. `next` is the cursor for the
+ * page after this one, null when the list has ended.
+ *
+ * The stores are asked what they were always asked, newest first from a time on, so they need no rule of their own
+ * and cannot differ. A copy of a run on the page before can have started up to six minutes either side of the mark,
+ * so reading starts that much above it.
+ *
+ * A run with copies is placed by the copy that stands last, and the mark is such a copy. So a run is sent on the
+ * page where its last copy stands, whichever copy is the one kept, and when a second watch's copy arrives between
+ * two pages the run is sent again if that copy stands behind the mark, never dropped. It carries `copyIds`, the ids
+ * of its other copies, and by those the website knows a run it already shows (`listOf` in src/lib/runs.js).
+ */
+export const loadLatestRuns = async (store, user, limit, after = null) => {
+  const beforeIso = after ? iso(Date.parse(after.startAt) + COPY_MS + 1) : undefined
   for (let wanted = limit + 10; ; wanted += limit) {
-    const newest = await store.listRuns(user.id, { limit: wanted })
+    const newest = await store.listRuns(user.id, { beforeIso, limit: wanted })
     const edge = newest.length < wanted ? null : newest.at(-1)
     // The oldest one read may have a copy from another brand that started a little before it.
     const copies = edge
       ? await store.listRuns(user.id, { sinceIso: iso(Date.parse(edge.startAt) - COPY_MS), beforeIso: iso(Date.parse(edge.startAt) + 1) })
       : []
-    const runs = mergeRuns(unique([...newest, ...copies]).sort(newestFirst)).sort(newestFirst)
-    if (!edge || runs.filter((run) => run.startAt >= edge.startAt).length >= limit) return runs.slice(0, limit)
+    const found = withCopies(unique([...newest, ...copies]).sort(newestFirst))
+    const behind = after ? found.filter(({ last }) => newestFirst(after, last) < 0) : found
+    if (edge && behind.filter(({ last }) => last.startAt >= edge.startAt).length < limit) continue
+    const page = behind.slice(0, limit)
+    // With `edge`, the store had as many runs as were asked for, and may have more.
+    const more = page.length > 0 && (edge !== null || behind.length > limit)
+    return {
+      runs: page.map(({ run, copyIds }) => (copyIds.length ? { ...run, copyIds } : run)).sort(newestFirst),
+      next: more ? cursorOf(page.at(-1).last) : null,
+    }
   }
 }
 

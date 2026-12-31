@@ -41,7 +41,8 @@ const Answer = ({ question, answer, highlight = false, level = 1, brief = false,
             <>
               {parts[0]}
               <span className="keep">
-                <mark>{parts[1]}</mark>
+                {/* No role: some screen readers say "highlighted" before the figure and again after it. */}
+                <mark role="none">{parts[1]}</mark>
                 {parts[2]}
               </span>
               {parts[3]}

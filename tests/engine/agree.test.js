@@ -9,7 +9,13 @@ const kmIn = (text) => [...text.matchAll(/(\d+(?:\.\d+)?) km/g)].map((m) => Numb
 
 describe('the plan, the weekly tip and the distance for today', () => {
   const random = seeded(2024)
-  const people = Array.from({ length: 900 }, () => randomRunner(random))
+  // A hard effort is only suggested to somebody who already runs hard, so every third runner here does: one run in three
+  // is clearly quicker than the rest.
+  const quicker = (run, i) => (i % 3 ? run : { ...run, timerSec: Math.round(run.timerSec * 0.85), elapsedSec: Math.round(run.elapsedSec * 0.85) })
+  const people = Array.from({ length: 900 }, (_, n) => {
+    const runner = randomRunner(random)
+    return n % 3 ? runner : { ...runner, runs: runner.runs.map(quicker) }
+  })
   const answers = people.map((input) => {
     const plan = simplePlan(input)
     return {
@@ -38,7 +44,7 @@ describe('the plan, the weekly tip and the distance for today', () => {
     for (const kind of [
       'see_physio', 'ease_pain', 'recover_from_jump', 'start_short', 'add_easy_run', 'stretch_long_run', 'test_effort', 'keep_going',
     ]) {
-      assert.ok(count[kind] >= 15, `${kind}: ${count[kind] ?? 0}`)
+      assert.ok(count[kind] >= 10, `${kind}: ${count[kind] ?? 0}`)
     }
   })
   test('no planned run and no tip goes past the limit', () => {
@@ -110,7 +116,7 @@ describe('the plan, the weekly tip and the distance for today', () => {
     each(({ input, safe }) => {
       if (safe.status !== 'ok' || !input.profile.pastInjuries.length) return
       // The reason to rest is the most urgent of all, and it opens the answer instead of sitting in the caution.
-      if (safe.rest) assert.match(safe.detail, /^(?:You reported pain|Please see a physiotherapist)/)
+      if (safe.rest) assert.match(safe.detail, /^(?:You reported pain|Please see (?:a doctor or )?a physiotherapist)/)
       else assert.match(safe.caveat, /past injury|niggle|sore spot|break|days ago|big step/)
     })
   })

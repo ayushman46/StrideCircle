@@ -177,9 +177,20 @@
   margin-bottom: calc(var(--space-3) * -1);
 }
 
+/* With room, the one button of a question is as wide as its words, like the button of the question under it. */
+@media (min-width: 45rem) {
+  .run-page .part > .button {
+    justify-self: start;
+  }
+}
+
 /* ------------------------------------------------------------------ desk: the aside is as narrow as a phone */
 
 @media (min-width: 65rem) {
+  .run-page .aside .part > .button {
+    justify-self: stretch;
+  }
+
   /* The same inner edge as the answer card above it. */
   .run-page .ai-said > .card {
     --card-pad: var(--space-8);

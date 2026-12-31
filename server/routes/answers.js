@@ -23,7 +23,9 @@ const today = async ({ ctx, user, query }) => {
     countVisit(ctx, user),
   ])
   const { runs, checkIns, profile } = loaded
-  const latest = runs.reduce((newest, item) => (!newest || item.startAt > newest.startAt ? item : newest), null)
+  // Not a run dated after now, which an older version may have stored: the engine leaves those out of everything too.
+  const begun = runs.filter((item) => item.startAt <= nowIso)
+  const latest = begun.reduce((newest, item) => (!newest || item.startAt > newest.startAt ? item : newest), null)
   // A last run from weeks ago is compared with months this page has not read, so those are read for it alone.
   const last = latest && ((isInWindow(latest, nowIso) ? null : await loadRun(ctx.store, user, latest.id)) ?? { ...loaded, run: latest })
   return json({
@@ -40,13 +42,15 @@ const today = async ({ ctx, user, query }) => {
 }
 
 // The one page that needs every run there ever was. It reads them in outline: about half their size.
-const records = async ({ ctx, user }) => json({ records: honestRecords({ runs: await loadOutline(ctx.store, user) }).records })
+const records = async ({ ctx, user }) =>
+  json(honestRecords({ runs: await loadOutline(ctx.store, user), nowIso: ctx.nowIso() }))
 
 const race = async ({ ctx, user, query }) => {
   const nowIso = ctx.nowIso()
-  const [{ runs, profile }, races] = await Promise.all([loadRunner(ctx.store, user, nowIso), loadRaces(ctx.store, user)])
+  const [{ runs, profile, checkIns }, races] = await Promise.all([loadRunner(ctx.store, user, nowIso), loadRaces(ctx.store, user)])
   const distanceM = parseRaceDistance(query, profile.goalDistanceM ?? 5000)
-  const range = raceRange({ runs, profile, distanceM, nowIso })
+  // The check-ins are there for one thing: a chest check-in stops the estimate, as it stops every other answer.
+  const range = raceRange({ runs, profile, checkIns, distanceM, nowIso })
   // A race is checked against the range the runner was shown before it, so what this page shows is saved, here as
   // after every sync. Only when it differs from the one saved last, so reloading all day adds nothing, and only for
   // the distances we keep, so trying every distance adds nothing either. The page comes whether or not it worked.

@@ -5,8 +5,9 @@ import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import RunCredit from '../components/RunCredit.jsx'
+import Stale from '../components/Stale.jsx'
 import StopLane from '../components/StopLane.jsx'
-import { formatClock, formatDay, formatDuration } from '../lib/format.js'
+import { formatClock, formatDuration, formatRunDate } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { useRecords } from '../lib/queries.js'
 import '../styles/pages/records.css'
@@ -107,7 +108,7 @@ const Best = ({ title, best, empty, quiet = false }) => (
         <>
           <span className="record-time">{formatClock(best.sec)}</span>
           <Link className="text-link small" to={`/runs/${best.runId}`}>
-            {formatDay(best.startAt, { day: 'numeric', month: 'short', year: 'numeric' })}
+            {formatRunDate(best, { day: 'numeric', month: 'short', year: 'numeric' })}
             <Arrow />
           </Link>
         </>
@@ -159,6 +160,7 @@ const Records = () => {
 
   return (
     <div className="page wide records-page">
+      <Stale query={query} />
       <div className="column">
         <Answer
           question={QUESTION}
@@ -167,6 +169,8 @@ const Records = () => {
               ? `Your best ${lead.label.toLowerCase()} without stopping is ${best}`
               : 'No full distance without a stop yet',
             detail: compare(lead, flattered),
+            sure: query.data.sure,
+            confidence: query.data.confidence,
           }}
           highlight={best ?? false}
         >

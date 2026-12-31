@@ -1,3 +1,4 @@
+import { runDay } from '../../shared/engine/format.js'
 import { clientIp, tooMany } from '../lib/guards.js'
 import { badRequest, HttpError, json, jsonParts, notFound } from '../lib/http.js'
 import { CONSENT_VERSION, currentConsents, isNewAnswer, needsConsent } from '../lib/consents.js'
@@ -5,15 +6,21 @@ import { INVITE_MS } from '../lib/invites.js'
 import { clearOauthCookie, clearSessionCookie, inviteCookie } from '../lib/session.js'
 import { listReceivers } from '../lib/receivers.js'
 import { endLink, forgetBrand } from '../lib/links.js'
+import { giveSupportCode, isSupportCode } from '../lib/support.js'
 import { revokeAtBrand, savePredictions } from '../lib/sync.js'
 import { emptyProfile, isOnboarded, isUuid, parseProfilePatch } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
+import { mayMissRuns, waitFor } from '../lib/waits.js'
+
+const withoutCode = (profile) => Object.fromEntries(Object.entries(profile ?? {}).filter(([name]) => name !== 'supportCode'))
 
 const publicUser = (user) => ({
   id: user.id,
   displayName: user.displayName,
   isDemo: user.isDemo,
-  profile: { ...emptyProfile(), ...user.profile },
+  // To quote when writing to us. It opens nothing (server/lib/support.js).
+  supportCode: isSupportCode(user.profile?.supportCode) ? user.profile.supportCode : null,
+  profile: { ...emptyProfile(), ...withoutCode(user.profile) },
 })
 
 /** Notices for one runner: their own, and those for everybody who had an account when it was written. */
@@ -32,18 +39,22 @@ const me = async ({ ctx, user, cookies }) => {
       user: null, connections: [], consents: currentConsents([]), needsConsent: [], notices: [], onboarded: false, ...site,
     })
   }
+  await giveSupportCode(ctx, user)
   const [connections, consents, notices] = await Promise.all([
     ctx.store.listConnections(user.id),
     ctx.store.listConsents(user.id),
     noticesFor(ctx, user),
     countVisit(ctx, user),
   ])
+  // Looked up only for a link whose runs may be missing. For all others the next check is nothing to wait for.
+  const waits = await Promise.all(connections.map((link) => (mayMissRuns(link) ? waitFor(ctx, link) : null)))
   return json({
     user: publicUser(user),
-    connections: connections.map(({ id, provider, status, lastSyncAt, syncedTo }) => ({
+    connections: connections.map(({ id, provider, status, lastSyncAt, syncedTo }, index) => ({
       id, provider, status, lastSyncAt, needsReconnect: status === 'reconnect',
       // The last sync was cut short, by time or by what the brand hands out in a day: more runs will follow.
       moreToCome: status === 'active' && Boolean(lastSyncAt) && syncedTo !== lastSyncAt,
+      wait: waits[index],
     })),
     consents: currentConsents(consents),
     needsConsent: needsConsent(consents),
@@ -78,7 +89,7 @@ const updateProfile = async ({ ctx, user, readBody }) => {
   // A race time or a birth year changes the ranges the runner is shown from now on, and a race is checked against
   // the range shown before it. The answers themselves are saved whether or not this works.
   if (!onlyOffset) await savePredictions(ctx, updated, ctx.nowIso()).catch((error) => ctx.logError('predictions', error))
-  return json({ profile: { ...emptyProfile(), ...updated.profile } })
+  return json({ profile: { ...emptyProfile(), ...withoutCode(updated.profile) } })
 }
 
 const updateConsents = async ({ ctx, user, readBody }) => {
@@ -140,6 +151,9 @@ const withoutSecrets = (value) => {
     Object.entries(value).filter(([key]) => !looksSecret(key)).map(([key, item]) => [key, withoutSecrets(item)]),
   )
 }
+
+// `startAt` is in UTC. Somebody reading the file gets the day the runner had beside it, as every page shows it.
+const withLocalDay = (run) => ({ ...run, localDay: runDay(run.startAt, run.utcOffsetMin) })
 
 // Runs are most of a download: ten years of them came to over 10 MB. They are read and sent this many at a time.
 const EXPORT_RUNS = 400
@@ -203,14 +217,17 @@ async function* exportParts({ ctx, user }, nowIso) {
   let isFirst = true
   for (let page = firstPage; !page.done; page = await pages.next()) {
     if (!page.value.length) continue
-    yield `${isFirst ? '' : ','}${page.value.map((run) => JSON.stringify(run)).join(',')}`
+    yield `${isFirst ? '' : ','}${page.value.map((run) => JSON.stringify(withLocalDay(run))).join(',')}`
     isFirst = false
   }
   yield ']}'
 }
 
 const exportAll = async (request) => {
-  const nowIso = request.ctx.nowIso()
+  const { ctx, user } = request
+  // The largest answer there is: every run the runner has, read from the database a page at a time.
+  if (!(await ctx.limiter.allow('export', user.id))) throw tooMany('That is a lot of downloads. Try again in an hour.')
+  const nowIso = ctx.nowIso()
   return jsonParts(exportParts(request, nowIso), {
     headers: {
       'Content-Disposition': `attachment; filename="stride-circle-${nowIso.slice(0, 10)}.json"`,

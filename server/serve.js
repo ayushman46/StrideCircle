@@ -17,7 +17,8 @@ import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { settingProblems } from '../scripts/check-deploy.js'
 import { createApp } from './app.js'
-import { isProduction } from './lib/config.js'
+import { isProduction, readSwitch } from './lib/config.js'
+import { listProviders } from './providers/index.js'
 import { WEBHOOK_LIMIT_BYTES } from './routes/system.js'
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
@@ -25,11 +26,14 @@ const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 export const TIMES = {
   headersMs: 10_000, // to send the headers of a request
   requestMs: 30_000, // to send a whole request
-  answerMs: 60_000, // to begin answering one. On Vercel maxDuration is longer, for the nightly job. Here NIGHTLY_SYNC runs it without a request
+  answerMs: 60_000, // to begin answering one
+  nightMs: 290_000, // the same for the nightly job, when a host's own clock asks for it. It answers when it is done
   idleMs: 120_000, // a connection on which nothing moves
   keepAliveMs: 75_000, // longer than the 60 seconds most load balancers keep a connection
-  shutdownMs: 250_000, // longer than any one call or nightly sync (LIMITS.nightMs in app.js). A test compares them
+  shutdownMs: 290_000, // longer than any one call or nightly sync (nightMs + nightSaveMs in app.js). A test compares them
 }
+
+const NIGHTLY_PATH = '/api/cron/sync'
 
 // The same as in vercel.json, so a page cannot work on one host and break on another. A test compares them.
 const BASE_HEADERS = {
@@ -137,8 +141,9 @@ export const createAddressReader = (setting) => {
 /** NIGHTLY_SYNC: empty or `false` is off, `true` is the hour in vercel.json, `HH:MM` is another time. Always UTC. */
 export const readNightly = (setting) => {
   const text = (setting ?? '').trim().toLowerCase()
-  if (!text || text === 'false') return null
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text === 'true' ? '01:30' : text)
+  const onOrOff = readSwitch(text) // TRUE, 1 and yes are on as well
+  if (onOrOff === false) return null
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(onOrOff ? '01:30' : text)
   if (!match) throw new Error('NIGHTLY_SYNC must be true, false or a time in UTC such as 01:30.')
   return { hour: Number(match[1]), minute: Number(match[2]) }
 }
@@ -172,7 +177,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
   const production = isProduction(env)
   const problems = production ? settingProblems(env) : []
   if (problems.length) throw new Error(problems.join(' '))
-  const app = createApp({ env, ...appOptions })
+  const app = createApp({ env, logger, ...appOptions })
   const pages = await loadPages(distDir)
 
   const jobs = new Set() // Work that must finish before the process ends, even if the visitor has left.
@@ -258,7 +263,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     }
   }
 
-  const sendApi = async (req, res) => {
+  const sendApi = async (req, res, pathname) => {
     wrapAnswer(req, res)
     if (Number(req.headers['content-length']) > WEBHOOK_LIMIT_BYTES) {
       return sendError(req, res, 413, 'too_large', 'That request is too large.', { Connection: 'close' })
@@ -268,9 +273,12 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
       logger.info('A request came through a proxy, but TRUST_PROXY is not set. All visitors behind it count as one address.')
     }
     req.headers['x-real-ip'] = readAddress(req)
+    // Google Cloud Run also takes the processor away once a request is answered, so an early answer would end the job.
+    const isNight = pathname === NIGHTLY_PATH
+    if (isNight) req.socket.setTimeout(limits.nightMs)
     const timer = setTimeout(() => {
       if (!res.headersSent) sendError(req, res, 503, 'too_slow', 'This took too long. Try again later.', { 'Retry-After': '60' })
-    }, limits.answerMs)
+    }, isNight ? limits.nightMs : limits.answerMs)
     try {
       await app(req, res)
     } finally {
@@ -286,7 +294,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     const { pathname } = new URL(req.url, 'http://local')
     // Not /healthz: Google Cloud Run keeps some addresses that end in z for itself.
     if (pathname === '/health') return sendJson(req, res, stopping ? 503 : 200, { ok: !stopping })
-    if (pathname === '/api' || pathname.startsWith('/api/')) return sendApi(req, res)
+    if (pathname === '/api' || pathname.startsWith('/api/')) return sendApi(req, res, pathname)
     return sendPage(req, res, pathname)
   }
 
@@ -317,12 +325,10 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
   const runNightly = async () => {
     try {
       const res = { statusCode: 0, setHeader() {}, end(text) { this.text = text } }
-      await app({ method: 'GET', url: '/api/cron/sync', headers: { authorization: `Bearer ${env.CRON_SECRET}` } }, res)
+      await app({ method: 'GET', url: NIGHTLY_PATH, headers: { authorization: `Bearer ${env.CRON_SECRET}` } }, res)
       const body = JSON.parse(res.text)
       if (res.statusCode !== 200) throw Object.assign(new Error('Refused'), { code: body.error?.code })
-      const { synced, failed, skipped, demosDeleted } = body
-      logger.info(`Nightly sync: ${synced} synced, ${failed} failed, ${skipped} skipped, ${demosDeleted} sample runners removed.`)
-      return body
+      return body // the job itself writes the line with its counts (server/routes/system.js)
     } catch (error) {
       logger.error({ where: 'nightly sync', ...errorCode(error) })
       return null
@@ -364,11 +370,34 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
   /** Takes no new visitors, waits for running work, then closes. Resolves to false when the wait ran out. */
   const stop = () => (stopped ??= shutDown())
 
-  return { listen, stop, runNightly }
+  /** What the owner should see once at the start: which parts are on. Names of settings and brands, never values. */
+  const describe = () => {
+    const brands = (appOptions.listProviders ?? listProviders)(env).filter((brand) => brand.status === 'ready').map((brand) => brand.name)
+    const night = nightly
+      ? `on, at ${String(nightly.hour).padStart(2, '0')}:${String(nightly.minute).padStart(2, '0')} UTC`
+      : given.CRON_SECRET ? 'off here: a scheduler has to call /api/cron/sync every night' : 'off'
+    return [
+      `Nightly sync: ${night}.`,
+      env.STORE === 'sample' ? 'Sample runner only: no watch can be linked.' : `Brands that can be linked: ${brands.join(', ') || 'none'}.`,
+      `AI wording: ${given.GROQ_API_KEY ? 'on' : 'off'}. Visitor addresses: ${(given.TRUST_PROXY ?? '').trim() ? 'read as TRUST_PROXY says' : 'TRUST_PROXY is empty, so everybody behind a proxy counts as one'}.`,
+    ]
+  }
+
+  return { listen, stop, runNightly, describe }
 }
 
 /** Where it happened, without the message: messages can quote addresses, tokens or health values. */
 const placesOf = (error) => String(error?.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 8).map((line) => line.trim())
+
+/** What the system says when it will not listen, in words that say what to change. */
+export const startProblem = (error, port) => {
+  if (error?.syscall === 'listen' || error?.syscall === 'getaddrinfo') {
+    if (error.code === 'EADDRINUSE') return `Port ${port} is already in use. Another copy may still be running: stop it, or set PORT to a free port.`
+    if (error.code === 'EACCES') return `This account may not open port ${port}. Set PORT to 1024 or higher.`
+    return 'HOST is not an address of this computer. Leave it empty to accept visitors, or set 127.0.0.1 to keep the site on this computer.'
+  }
+  return error.message
+}
 
 const main = async () => {
   // An empty NODE_ENV would mean insecure cookies and a store that forgets, so production is the default here.
@@ -380,8 +409,9 @@ const main = async () => {
     site = await createSite({ env })
     const actual = await site.listen({ port, host: env.HOST || undefined })
     console.log(`Stride Circle is listening on port ${actual} (store: ${env.STORE || 'memory'}).`)
+    for (const line of site.describe()) console.log(line)
   } catch (error) {
-    console.error(`Stride Circle cannot start: ${error.message}`)
+    console.error(`Stride Circle cannot start: ${startProblem(error, port)}`)
     process.exit(1)
   }
   for (const signal of ['SIGTERM', 'SIGINT']) {

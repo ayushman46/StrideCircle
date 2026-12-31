@@ -1,3 +1,5 @@
+import { isPossibleTime } from '../../shared/engine/util.js'
+import { readCursor } from '../../shared/runs-page.js'
 import { badRequest } from './http.js'
 import { DAY_MS } from './time.js'
 
@@ -5,6 +7,11 @@ export const AREAS = [
   'foot', 'ankle', 'achilles', 'calf', 'shin', 'knee', 'it_band', 'hamstring', 'quad', 'hip', 'glute', 'groin', 'back', 'other',
 ]
 export const SIDES = ['left', 'right', 'both']
+/**
+ * A check-in can also say "chest", which stands for chest pain, trouble breathing or feeling faint and stops all
+ * running advice. It is not a past injury, and nothing about a runner's health is kept in the profile.
+ */
+export const CHEST = 'chest'
 
 const PROFILE_FIELDS = [
   'declaredLongestKm', 'declaredLongestAt', 'declaredRace', 'pastInjuries', 'goalDistanceM', 'planWanted', 'utcOffsetMin',
@@ -12,7 +19,6 @@ const PROFILE_FIELDS = [
 const STANDARD_DISTANCES = [1000, 1609.34, 5000, 10000, 21097.5, 42195]
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/
-const FASTEST_SEC_PER_KM = 100
 
 export const isUuid = (value) => typeof value === 'string' && UUID.test(value)
 export const emptyProfile = () => ({
@@ -25,13 +31,24 @@ export const emptyProfile = () => ({
 })
 
 /** The sign-up questions count as done once they were saved, even if every answer was skipped. */
-export const isOnboarded = (profile) => Object.keys(profile ?? {}).some((field) => field !== 'utcOffsetMin')
+// The time zone and the support code are put there by us, not answered by the runner.
+export const isOnboarded = (profile) => Object.keys(profile ?? {}).some((field) => field !== 'utcOffsetMin' && field !== 'supportCode')
 
 export const isUtcOffset = (value) => Number.isInteger(value) && value >= -720 && value <= 840
 
-/** Text Postgres will accept: it refuses a NUL character and half of an emoji. Empty becomes null. */
-export const cleanText = (value) =>
-  typeof value === 'string' ? value.replaceAll('\u0000', '').toWellFormed().trim() || null : null
+/** Text Postgres will accept: it refuses a NUL character and half of an emoji. */
+const storable = (text) => text.replaceAll('\u0000', '').toWellFormed()
+
+/** The same for what a person or a brand wrote. Empty becomes null. */
+export const cleanText = (value) => (typeof value === 'string' ? storable(value).trim() || null : null)
+
+/** The same for every text and name inside JSON a brand sent, or one of them would make Postgres refuse the whole row. */
+export const cleanJson = (value) => {
+  if (typeof value === 'string') return storable(value)
+  if (Array.isArray(value)) return value.map(cleanJson)
+  if (!value || typeof value !== 'object') return value ?? null
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [storable(name), cleanJson(item)]))
+}
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
@@ -58,8 +75,9 @@ const pastDate = (value, nowIso, maxAgeDays, label) => {
   return value
 }
 
+// The same test the race estimate uses. A time it would leave out is refused here, where the runner can still correct it.
 const assertPlausibleTime = (distanceM, timeSec) => {
-  if (timeSec / (distanceM / 1000) < FASTEST_SEC_PER_KM) {
+  if (!isPossibleTime(distanceM, timeSec)) {
     throw badRequest('That time is faster than anyone has run. Check the distance and the time.')
   }
 }
@@ -114,7 +132,7 @@ export const parseProfilePatch = (body, nowIso) => {
 
 export const parseCheckIn = (body, nowIso) => {
   const pain = wholeIn(body.pain, 0, 3, 'Pain must be a number from 0 to 3.')
-  if (body.area != null && !AREAS.includes(body.area)) throw badRequest('Pick the sore area from the list.')
+  if (body.area != null && body.area !== CHEST && !AREAS.includes(body.area)) throw badRequest('Pick the sore area from the list.')
   if (body.side != null && !SIDES.includes(body.side)) throw badRequest('Side must be left, right or both.')
   if (body.runId != null && !isUuid(body.runId)) throw badRequest('We could not find that run.')
   const effort = body.effort == null ? null : wholeIn(body.effort, 1, 10, 'Effort must be a number from 1 to 10.')
@@ -129,7 +147,7 @@ export const parseCheckIn = (body, nowIso) => {
     at: at > nowIso ? nowIso : at,
     pain,
     area: pain > 0 ? (body.area ?? null) : null,
-    side: pain > 0 && body.area ? (body.side ?? null) : null,
+    side: pain > 0 && body.area && body.area !== CHEST ? (body.side ?? null) : null,
     effort,
     note: cleanText(body.note),
   }
@@ -168,6 +186,20 @@ export const parsePlannedKm = (query) => {
 export const parseLimit = (query) => {
   const value = queryNumber(query, 'limit')
   return value === null ? 50 : wholeIn(value, 1, 500, 'Limit must be between 1 and 500.')
+}
+
+const LAST_MARK_MS = Date.UTC(9999, 11, 31)
+
+/** Where the page before ended, or null for the first page. Only a mark we could have handed out is taken. */
+export const parseCursor = (query) => {
+  const raw = query.get('cursor') ?? ''
+  if (raw === '') return null
+  const mark = query.getAll('cursor').length === 1 ? readCursor(raw) : null
+  // Reading starts a few minutes above the mark, and Postgres reads no date after the year 9999.
+  const inRange = mark && Date.parse(mark.startAt) <= LAST_MARK_MS
+  if (!inRange || !isUuid(mark.id)) throw badRequest('We could not read where the list of runs should go on.')
+  // In small letters, as every id is stored.
+  return { ...mark, id: mark.id.toLowerCase() }
 }
 
 /** The device's UTC offset from the connect link. It only helps, so anything invalid is ignored. */

@@ -91,10 +91,11 @@ describe('FIT files', () => {
     assert.deepEqual(points, [{ t: 0, d: 0, alt: 900, hr: null }, { t: 10, d: 30, alt: 900, hr: 150 }, { t: 20, d: 60, alt: 910, hr: 150 }, { t: 25, d: 75, alt: 910, hr: null }])
   })
 
-  test('only a later leg of several has metres from before taken off', () => {
+  test('metres from before the recording are taken off, in one leg or in a later leg of several', () => {
     const run = (first, legs) => fit({ records: steady(0, 100, 3, first), sessions: legs }).track.points.at(-1).d
     const legs = [{ elapsed: 100 }, { start: 101, elapsed: 50, sport: 2 }]
-    assert.deepEqual([run(500, legs.slice(0, 1)), run(201, legs), run(200, legs)], [800, 300, 500])
+    // Nobody is 500 m along in the first second. Up to 200 m is a watch that was slow to find its place.
+    assert.deepEqual([run(500, legs.slice(0, 1)), run(201, legs), run(200, legs), run(200, legs.slice(0, 1))], [300, 300, 500, 500])
   })
 
   test('without totals or timer events nothing is said about pauses', () => {

@@ -1,12 +1,15 @@
-import { useEffect } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { keepPreviousData, useInfiniteQuery, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { afterDelete } from './account.js'
 import { query, request } from './api.js'
-import { offsetToSend, utcOffsetMin } from './dates.js'
+import { localDay, offsetToSend, utcOffsetMin } from './dates.js'
+import { useNow } from './hooks.js'
 import { keys } from './keys.js'
+import { RUNS_PAGE } from './runs.js'
 import {
-  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner,
+  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, refreshRunner,
 } from './session.js'
+import { nextCheckIn } from './sync.js'
 
 const get = (path) => ({ signal }) => request(path, { signal })
 
@@ -23,12 +26,19 @@ export const useToday = (plannedKm) =>
     placeholderData: keepPreviousData,
   })
 
-export const useRuns = (limit) =>
-  useQuery({
-    queryKey: keys.runs(limit),
-    queryFn: get(`/runs${query({ limit })}`),
-    placeholderData: keepPreviousData,
-  })
+/**
+ * The list of runs, a page at a time: each answer says where the next page starts, and `next` is null at the end.
+ * The pages stay for half an hour after the list was left, so Back from a run finds it as long as it was.
+ */
+export const runsQuery = {
+  queryKey: keys.runs,
+  queryFn: ({ pageParam, signal }) => request(`/runs${query({ limit: RUNS_PAGE, cursor: pageParam })}`, { signal }),
+  initialPageParam: null,
+  getNextPageParam: (last) => last.next,
+  gcTime: 30 * 60_000,
+}
+
+export const useRuns = () => useInfiniteQuery(runsQuery)
 
 export const useRun = (id) =>
   useQuery({ queryKey: keys.run(id), queryFn: get(`/runs/${encodeURIComponent(id)}`) })
@@ -50,20 +60,51 @@ export const usePlan = () => useQuery({ queryKey: keys.plan, queryFn: get('/plan
  * Every write refreshes the runner's answers, even a failed one: a request that timed out may still have worked.
  * With `me`, the write stays pending until the account is up to date, so its button cannot be pressed again too soon.
  */
-function useWrite(mutationFn, { me = false, apply, scope } = {}) {
+function useWrite(mutationFn, { me = false, apply, scope, mutationKey } = {}) {
   const client = useQueryClient()
   return useMutation({
     mutationFn,
+    mutationKey,
     scope,
     onSuccess: (result, variables) => apply?.(client, result, variables),
     onSettled: () => {
-      client.invalidateQueries({ queryKey: keys.runner })
+      refreshRunner(client)
       return me ? client.invalidateQueries({ queryKey: keys.me }) : undefined
     },
   })
 }
 
-export const useSync = () => useWrite(() => request('/sync', { method: 'POST' }), { me: true })
+export const useSync = () =>
+  useWrite(() => request('/sync', { method: 'POST' }), { me: true, mutationKey: keys.sync })
+
+/** The newest check for runs since this page opened, whether the runner asked for it or the page did by itself. */
+export function useLastSync() {
+  const [openedAt] = useState(() => Date.now())
+  const checks = useMutationState({ filters: { mutationKey: keys.sync }, select: ({ state }) => state })
+  return checks.filter(({ submittedAt }) => submittedAt >= openedAt).at(-1) ?? { status: 'idle' }
+}
+
+let lastCheck = -Infinity
+
+/** While a brand's own limit holds runs back, an open page checks once by itself soon after that is over. */
+export function useCheckAfterWait() {
+  const client = useQueryClient()
+  const { data: me } = useMe()
+  const { mutate } = useSync()
+  // Looked at again every minute, because a timer stands still while a laptop sleeps.
+  const now = useNow()
+  const connections = me?.connections
+  useEffect(() => {
+    const wait = nextCheckIn(connections ?? [], Date.now(), lastCheck)
+    if (wait === null || wait > 60_000) return undefined
+    const timer = setTimeout(() => {
+      if (client.isMutating({ mutationKey: keys.sync })) return
+      lastCheck = Date.now()
+      mutate()
+    }, wait)
+    return () => clearTimeout(timer)
+  }, [client, connections, mutate, now])
+}
 
 // One at a time: the server merges each change into the whole profile.
 export const useSaveProfile = () =>
@@ -85,6 +126,18 @@ export function useKeepTimeZone() {
     lastSent = key
     mutate({})
   }, [user, mutate])
+}
+
+/** A page left open past midnight asks again: "today" has become another day. */
+export function useNewDay() {
+  const client = useQueryClient()
+  const day = localDay(new Date(useNow()))
+  const seen = useRef(day)
+  useEffect(() => {
+    if (seen.current === day) return
+    seen.current = day
+    client.invalidateQueries({ queryKey: keys.runner })
+  }, [client, day])
 }
 
 export const useSaveCheckIn = () =>

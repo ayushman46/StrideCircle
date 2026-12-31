@@ -6,6 +6,9 @@ const USUAL_SPREADS = 1.5
 const HOT_C = 22
 const HOTTER_BY_C = 4
 const HR_GAP = 6
+// About a whole training zone above this runner's own usual, and well outside their day-to-day change. From there we
+// stop describing and say who to ask. A coach's rule of thumb, not a medical threshold.
+const HR_FAR_ABOVE = 20
 const EFFORT_EASY = 3
 const EFFORT_HARD = 8
 
@@ -17,7 +20,9 @@ const MATTERS = 0.2 // explains less of the change than this: not worth naming
 const EXPLAINS = 0.35 // explains this much or more: a likely reason
 
 // When two reasons are equally strong, the more specific one comes first. Stops explain the clock, not the pace.
-const ORDER = ['easier_effort', 'harder_effort', 'heat', 'hills', 'fast_start', 'day_before', 'sleep', 'stops']
+const ORDER = ['easier_effort', 'harder_effort', 'heat', 'hills', 'day_before', 'sleep', 'stops']
+
+export { fastestKm, feelsLike }
 
 export function explainRun({ run, runs, checkIns } = {}) {
   const pace = paceOf(run)
@@ -64,7 +69,7 @@ export function explainRun({ run, runs, checkIns } = {}) {
   const effort = readEffort(context)
   const reasons = isUsual
     ? []
-    : [effortReason, heatReason, hillsReason, fastStartReason, dayBeforeReason, sleepReason]
+    : [effortReason, heatReason, hillsReason, dayBeforeReason, sleepReason]
         .map((find) => find(context, effort))
         .filter(Boolean)
   reasons.sort(
@@ -90,7 +95,7 @@ export function explainRun({ run, runs, checkIns } = {}) {
 
   return {
     status: 'ok',
-    headline: headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler: coolerDay(context) }),
+    headline: headline({ verdict, deltaSecPerKm, usual, top, isWalk, isHard: effort.isHard, cooler: coolerDay(context) }),
     detail: detail({ context, effort, top, sure, count: similar.length }),
     confidence,
     sure,
@@ -165,6 +170,8 @@ function readEffort({ run, similar, checkIns }) {
     hrGap,
     felt,
     hrHigh,
+    // Heat does not make a very high heart rate less worth a word, so this one is not adjusted for it.
+    hrFarAbove: hrGap !== null && hrGap >= Math.max(HR_FAR_ABOVE, usualSpread * 4),
     feltHard,
     hadFastStretch,
     isHard,
@@ -226,15 +233,20 @@ function effortReason({ run, verdict, deltaPct }, effort) {
       numbers,
     }
   }
-  if (verdict === 'faster' && (effort.hrHigh || effort.feltHard || run.isRace === true)) {
-    const why = effort.hrHigh
-      ? `Your heart rate averaged ${Math.round(effort.hr)}, about ${effort.hrGap} beats above your usual ${effort.usualHr}.`
-      : effort.feltHard
-        ? `You rated it ${effort.felt} out of 10.`
-        : 'You marked it as a race.'
+  // Only the runner can say that they worked harder. A watch can say that the heart beat faster, which has other causes too.
+  if (verdict === 'faster' && (effort.feltHard || run.isRace === true)) {
+    const why = effort.feltHard ? `You rated it ${effort.felt} out of 10.` : 'You marked it as a race.'
     return { kind: 'harder_effort', strength: 'likely', text: `You worked harder on this one. ${why}`, numbers }
   }
+  if (verdict === 'faster' && effort.hrHigh) return { kind: 'harder_effort', strength: 'possible', text: heartText(effort), numbers }
   return null
+}
+
+/** A heart rate above this runner's usual: what it may mean, and when it is far above, who to ask. Never what it is. */
+function heartText(effort) {
+  return `Your heart rate averaged ${Math.round(effort.hr)}, about ${effort.hrGap} beats above your usual ${effort.usualHr}. That can mean a harder effort, but heat, illness or a loose watch can do it too.${
+    effort.hrFarAbove ? ' If you felt unwell during or after this run, talk to a doctor.' : ''
+  }`
 }
 
 /** How warm it felt. Weather outside says nothing about a treadmill. */
@@ -269,20 +281,24 @@ function heatReason({ run, similar, earlier, verdict, deltaPct }) {
     { label: 'Felt like', value: `${degrees} °C` },
     { label: 'Usual for similar runs', value: `${usualDegrees} °C` },
   ]
-  let text = `It felt like ${celsius(degrees)}, against ${celsius(usualDegrees)} on your similar runs. Heat slows most runners.`
+  let text = `It felt like ${celsius(degrees)}, against ${celsius(usualDegrees)} on your similar runs.`
+  // What heat does to this runner is only known from their own hot runs. Without three of them it stays a maybe.
+  let shown = false
   if (hotPaces.length >= 3 && coolPaces.length >= 1) {
     const cost = Math.round(median(hotPaces) - median(coolPaces))
-    if (cost > 0) {
+    shown = cost > 0
+    if (shown) {
       text += ` On your ${hotPaces.length} earlier hot runs of this length you were about ${gapText(cost)} slower.`
       numbers.push({ label: 'Your earlier hot runs', value: `${gapText(cost)} slower` })
       share = Math.max(share, (cost / median(coolPaces)) * (100 / deltaPct))
     } else {
       text += ' Your earlier hot runs were not slower, though, so it may be something else.'
-      share = Math.min(share, EXPLAINS - 0.01)
     }
+  } else {
+    text += ' You have fewer than 3 earlier hot runs of this length, so we cannot say how much heat slows you.'
   }
   if (share < MATTERS) return null
-  return { kind: 'heat', strength: share >= EXPLAINS ? 'likely' : 'possible', text, numbers }
+  return { kind: 'heat', strength: shown && share >= EXPLAINS ? 'likely' : 'possible', text, numbers }
 }
 
 const climbPerKm = (run) => {
@@ -323,22 +339,15 @@ function startAndRest(run) {
   return { start, rest: mean(rest), kms: opening, neverAsFast: rest.every((sec) => sec > start * 1.04), fade: mean(rest) / start - 1 }
 }
 
-/** Started clearly faster than this runner usually runs, and never got back to that pace. Repeats and jogs do not count. */
-function fastStartReason({ run, similar, verdict }) {
-  const here = verdict === 'slower' ? startAndRest(run) : null
-  if (!here || !here.neverAsFast || here.fade < 0.1 || here.start > median(similar.map(paceOf)) * 0.97) return null
-  const usualFade = typical(similar, (r) => startAndRest(r)?.fade ?? null)
-  if (usualFade === null || here.fade < usualFade + 0.06) return null
+/**
+ * What the kilometre times show, and no more: the first part was quicker, and no later kilometre came near it. Whether
+ * that slowed the rest, or the rest was slow for another reason, the times cannot say. So this is never a reason.
+ */
+function quickerStart(run) {
+  const here = startAndRest(run)
+  if (!here || !here.neverAsFast || here.fade < 0.1) return null
   const kms = here.kms === 1 ? 'first km' : `first ${here.kms} km`
-  return {
-    kind: 'fast_start',
-    strength: 'possible',
-    text: `You ran the ${kms} at ${formatPace(here.start)} and the rest at ${formatPace(here.rest)}. A fast start often costs time later in a run.`,
-    numbers: [
-      { label: kms[0].toUpperCase() + kms.slice(1), value: formatPace(here.start) },
-      { label: 'The rest', value: formatPace(here.rest) },
-    ],
-  }
+  return `You ran the ${kms} faster than the rest: ${formatPace(here.start)}, then ${formatPace(here.rest)}.`
 }
 
 /** A much longer run than usual, or a race, on the day before. Left out for runners who often run the day after one. */
@@ -428,10 +437,11 @@ function gapText(sec) {
   return `${formatDuration(Math.abs(sec))} per km`
 }
 
-function headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler }) {
+function headline({ verdict, deltaSecPerKm, usual, top, isWalk, isHard, cooler }) {
   if (verdict === 'usual') return `About your usual pace for this distance, ${formatPace(usual)}.`
   const gap = `${gapText(deltaSecPerKm)} ${verdict} than usual`
-  if (isWalk) return `${gap}, so this may have been a walk or a very easy day.`
+  // The detail says of a hard effort that it "was not an easy day", so the headline must not offer one.
+  if (isWalk) return `${gap}, so this may have been a walk${isHard ? '' : ' or a very easy day'}.`
   if (!top) return cooler ? `${gap}, on a cooler day than usual.` : `${gap}, and the data does not show why.`
   const because = {
     easier_effort: 'because you took it easier',
@@ -446,8 +456,8 @@ function headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler }) {
   const factor = {
     easier_effort: 'an easier effort',
     heat: 'the heat',
+    harder_effort: 'a harder effort',
     hills: `the ${verdict === 'slower' ? 'hillier' : 'flatter'} route`,
-    fast_start: 'a fast start',
     sleep: 'a short night',
   }[top.kind]
   return `${gap}, and ${factor} may be part of it.`
@@ -466,8 +476,10 @@ function unexplained(context, effort) {
     sleep: both(earlier, (r) => positive(r.sleepMin)),
   }
   const missingName = { heat: 'weather', hills: 'climbing' }
+  // For a runner whose runs are all hot, "heat does not explain it" would say that the heat does not matter.
+  const alwaysHot = known.heat && typical(similar, feelsLike) >= HOT_C
   // A higher heart rate than usual gets its own sentence, so it is not waved away here.
-  const skip = (name) => (name === 'heart rate' && effort.hrHigh) || (name === 'heat' && cooler)
+  const skip = (name) => (name === 'heart rate' && (effort.hrHigh || effort.hrFarAbove)) || (name === 'heat' && (cooler || alwaysHot))
   const checked = Object.keys(known).filter((name) => known[name] && !skip(name))
   const missing = Object.keys(known).filter((name) => known[name] === false).map((name) => missingName[name] ?? name)
 
@@ -475,6 +487,11 @@ function unexplained(context, effort) {
   if (cooler) {
     parts.push(
       `It felt like ${celsius(cooler.here)}, against ${celsius(cooler.usual)} on your similar runs. Many runners are quicker when it is cooler.`,
+    )
+  }
+  if (alwaysHot && !cooler) {
+    parts.push(
+      `It felt like ${celsius(Math.round(feelsLike(run)))}, against ${celsius(Math.round(typical(similar, feelsLike)))} on your similar runs, which were hot too. Your usual pace already has that heat in it. Many runners are quicker when it is cooler.`,
     )
   }
   if (checked.length) {
@@ -502,14 +519,15 @@ function detail({ context, effort, top, sure, count }) {
     parts.push(...unexplained(context, effort))
   }
 
-  if (verdict === 'slower' && effort.isHard) {
-    if (effort.hadFastStretch) {
-      parts.push('This run had a fast stretch in it, so the average pace hides how hard you worked.')
-    } else if (effort.hrHigh || effort.feltHard) {
-      const sign = effort.hrHigh ? 'Your heart rate was higher than usual' : `You rated it ${effort.felt} out of 10`
-      parts.push(`${sign}, so this was not an easy day.`)
-    }
+  if (verdict === 'slower') {
+    const start = quickerStart(run)
+    if (start) parts.push(start)
+    if (effort.hadFastStretch) parts.push('This run had a fast stretch in it, so the average pace hides how hard you worked.')
+    else if (effort.feltHard) parts.push(`You rated it ${effort.felt} out of 10, so this was not an easy day.`)
   }
+  // On a slower run a raised heart rate is worth a sentence. Far above usual, it is on any run.
+  const heart = effort.hrFarAbove || (verdict === 'slower' && effort.hrHigh) ? heartText(effort) : null
+  if (heart && top?.text !== heart) parts.push(heart)
   if (verdict !== 'slower') {
     const here = climbPerKm(run)
     const usual = typical(similar, climbPerKm)

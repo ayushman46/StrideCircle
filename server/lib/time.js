@@ -1,11 +1,12 @@
+import { runDay } from '../../shared/engine/format.js'
+
 export const DAY_MS = 24 * 60 * 60 * 1000
 
 export const dayOf = (iso) => new Date(iso).toISOString().slice(0, 10)
 export const isoMinusDays = (iso, days) => new Date(Date.parse(iso) - days * DAY_MS).toISOString()
 
-/** The runner's calendar day for a run, from its start time and UTC offset. */
-export const localDay = (startAt, utcOffsetMin) =>
-  new Date(Date.parse(startAt) + (utcOffsetMin || 0) * 60_000).toISOString().slice(0, 10)
+/** The runner's calendar day for a run, from its start time and UTC offset. The engine's rule, not a second one. */
+export const localDay = runDay
 
 export class DeadlineError extends Error {
   constructor() {

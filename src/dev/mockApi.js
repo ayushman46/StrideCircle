@@ -1,6 +1,7 @@
 // Development only. Turned on with VITE_MOCK_API=1 and never part of a production build.
 // Pick a state with ?mock=<name>. The choice is kept for the browser tab.
-//   ok, over, needs_input, returning, see_physio, watch, empty, reconnect, sync, more_to_come, error, signed_out, accuracy
+//   ok, over, needs_input, returning, see_physio, watch, empty, reconnect, sync, more_to_come, waiting, error, signed_out, accuracy,
+//   long (two years of runs, for the pages of the Runs list)
 import {
   explainRun,
   honestRecords,
@@ -11,6 +12,7 @@ import {
   simplePlan,
   weeklyAction,
 } from '../../shared/engine/index.js'
+import { newestFirst, pageOf, readCursor, runsAfter } from '../../shared/runs-page.js'
 import { SAMPLE_NOW, sampleRuns } from '../sample/sampleRunner.js'
 
 const DAY = 86_400_000
@@ -29,8 +31,20 @@ function scenario() {
   return window.sessionStorage.getItem('mock') ?? 'ok'
 }
 
+/** Two years of runs before the sample's own, every third day. Each seventh has a second run at the same moment. */
+function buildOlderRuns(runs) {
+  return Array.from({ length: 260 }, (_, index) => ({
+    ...runs[index % runs.length],
+    id: `older-${index}`,
+    startAt: new Date(Date.parse(runs.at(-1).startAt) - (index - (index % 7 === 6 ? 1 : 0) + 1) * 3 * DAY).toISOString(),
+    isRace: false,
+    raceDistanceM: null,
+    officialTimeSec: null,
+  }))
+}
+
 function buildRuns(mode) {
-  if (mode === 'needs_input' || mode === 'empty') return []
+  if (['needs_input', 'empty', 'waiting'].includes(mode)) return []
   const shift = Date.now() - Date.parse(SAMPLE_NOW) - (mode === 'returning' ? 45 * DAY : 0)
   const runs = sampleRuns.map((run) => ({
     ...run,
@@ -53,8 +67,9 @@ function buildRuns(mode) {
     officialTimeSec: 3_420,
   }
   const all = [...runs, race, { ...race, id: 'race-2', startAt: isoAgo(80), officialTimeSec: 3_702 }]
+  if (mode === 'long') all.push(...buildOlderRuns(runs))
   // Newest first, as the real API sends them.
-  return all.sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt))
+  return all.sort(newestFirst)
 }
 
 const checkIn = (id, days, pain, area = 'achilles', side = 'left') => ({
@@ -74,7 +89,9 @@ function buildCheckIns(mode) {
   return [checkIn('c1', 4, 0)]
 }
 
-function createState() {
+const waitUntil = (minutes, runs) => ({ reason: 'hourly', until: new Date(Date.now() + minutes * 60_000).toISOString(), runs })
+
+export function createState() {
   const mode = scenario()
   return {
     mode,
@@ -99,6 +116,7 @@ function createState() {
         lastSyncAt: isoAgo(0.1),
         needsReconnect: mode === 'reconnect',
         moreToCome: mode === 'more_to_come',
+        wait: mode === 'waiting' ? waitUntil(35, 'none') : null,
       },
     ],
   }
@@ -135,12 +153,15 @@ function syncResults(state) {
   if (state.mode === 'more_to_come') {
     return [{ provider: 'coros', status: 'ok', added: 40, message: 'Up to date.', moreToCome: true }]
   }
+  if (state.mode === 'waiting') {
+    return [{ provider: 'coros', status: 'too_soon', added: 0, message: 'Synced a short while ago. Try again later.', wait: waitUntil(35, 'none') }]
+  }
   if (state.mode !== 'sync') {
     return [{ provider: 'coros', status: 'too_soon', added: 0, message: 'Synced a short while ago. Try again later.' }]
   }
   return [
     { provider: 'coros', status: 'ok', added: 2, message: 'Up to date.' },
-    { provider: 'garmin', status: 'push_only', added: 0, message: 'New runs arrive on their own after each sync of your watch.' },
+    { provider: 'garmin', status: 'push_only', added: 0, message: 'New runs arrive on their own once your watch has sent them to its own app.' },
     { provider: 'polar', status: 'reconnect', added: 0, message: 'This link has expired. Connect the watch again.' },
     { provider: 'fitbit', status: 'error', added: 0, message: 'We could not reach the watch brand. Try again later.' },
   ]
@@ -187,7 +208,12 @@ const ROUTES = [
       }
     },
   ],
-  ['GET', '/runs', (state, { search }) => ({ runs: state.runs.slice(0, Number(search.get('limit')) || 50) })],
+  // A page and the mark for the next one, cut by the server's own rule.
+  [
+    'GET',
+    '/runs',
+    (state, { search }) => pageOf(runsAfter(state.runs, readCursor(search.get('cursor'))), Number(search.get('limit')) || 50),
+  ],
   [
     'GET',
     '/runs/:id',
@@ -210,7 +236,7 @@ const ROUTES = [
       reason: null,
     }),
   ],
-  ['GET', '/records', (state) => ({ records: honestRecords({ runs: state.runs }).records })],
+  ['GET', '/records', (state) => honestRecords({ runs: state.runs })],
   [
     'GET',
     '/race',
@@ -313,7 +339,8 @@ function match(pattern, path) {
   return params
 }
 
-function answer(state, method, url, body) {
+/** What the mock answers. Exported for the test that holds it to what the server sends. */
+export function answer(state, method, url, body) {
   const path = url.pathname.replace(/^\/api/, '')
   if (state.mode === 'error' && path !== '/me') {
     throw new Refusal(500, 'server_error', 'Something went wrong on our side. Wait a moment, then try again.')

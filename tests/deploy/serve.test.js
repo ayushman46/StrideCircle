@@ -13,6 +13,7 @@ import zlib from 'node:zlib'
 import { createAddressReader, createSite, nextNight, pickEncoding, readNightly } from '../../server/serve.js'
 import { sealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
+import { CONSENT_VERSION } from '../../server/lib/consents.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSampleStore } from '../../server/store/sample.js'
 import { createFakeProvider } from '../server/helpers/app.js'
@@ -55,7 +56,7 @@ const start = async ({ env = {}, store = createMemoryStore(), appOptions = {}, t
   const site = await createSite({
     env: { ...secrets(), DEMO_MODE: 'true', ...env },
     distDir,
-    appOptions: { store, logger: { error: (entry) => logs.push(entry) }, ...appOptions },
+    appOptions: { store, logger: { info: (text) => logs.push(text), error: (entry) => logs.push(entry) }, ...appOptions },
     times: { shutdownMs: 3000, ...times },
     logger: { info: (text) => logs.push(text), error: (entry) => logs.push(entry) },
   })
@@ -240,7 +241,7 @@ describe('API', () => {
     assert.ok(runs.length > 5)
     const packed = await site.request('/api/runs', { headers: { cookie, 'accept-encoding': 'br' } })
     assert.equal(packed.headers['content-encoding'], 'br')
-    assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(packed.raw)), { runs })
+    assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(packed.raw)), JSON.parse(plain.text))
   })
 
   it('keeps the cache rule of the public totals', async () => {
@@ -284,6 +285,18 @@ describe('API', () => {
     assert.equal(await site.site.stop(), true)
     assert.equal((await store.listRuns(user.id)).length, 1)
     assert.deepEqual(site.logs, [])
+  })
+
+  it('waits for the nightly job when a clock of the host asks for it, longer than for any other request', async () => {
+    const { env, store, brand, user, appOptions } = await withLinkedRunner({ env: { CRON_SECRET: 'c'.repeat(32) } })
+    await store.addConsent({ userId: user.id, kind: 'storage', granted: true, version: CONSENT_VERSION, at: new Date().toISOString() })
+    const hold = holdRuns(brand)
+    const site = await start({ env, store, appOptions, times: { answerMs: 60, idleMs: 60 } })
+    setTimeout(hold.release, 400)
+    const night = await site.request('/api/cron/sync', { headers: { authorization: `Bearer ${env.CRON_SECRET}` } })
+    assert.ok(hold.started())
+    assert.deepEqual([night.status, JSON.parse(night.text).synced], [200, 1])
+    assert.equal((await store.listRuns(user.id)).length, 1)
   })
 
   it('drops a visitor who sends the request too slowly', async () => {
@@ -419,10 +432,10 @@ describe('nightly sync', () => {
   const NIGHT = Date.parse('2026-12-31T01:30:00.000Z')
 
   it('is off unless it is asked for', () => {
-    for (const setting of [undefined, '', 'false']) assert.equal(readNightly(setting), null)
-    assert.deepEqual(readNightly('true'), { hour: 1, minute: 30 })
+    for (const setting of [undefined, '', 'false', 'FALSE', '0', 'off']) assert.equal(readNightly(setting), null)
+    for (const setting of ['true', 'TRUE', '1', 'on']) assert.deepEqual(readNightly(setting), { hour: 1, minute: 30 })
     assert.deepEqual(readNightly('22:05'), { hour: 22, minute: 5 })
-    for (const setting of ['on', '24:00', '1:30', '0 1 * * *']) assert.throws(() => readNightly(setting), /NIGHTLY_SYNC/)
+    for (const setting of ['nightly', '24:00', '1:30', '0 1 * * *']) assert.throws(() => readNightly(setting), /NIGHTLY_SYNC/)
   })
 
   it('uses the same hour as the Vercel cron', () => {
@@ -467,7 +480,9 @@ describe('nightly sync', () => {
     const [first, second] = await Promise.all([copy({ listen: false }), copy({ listen: false })])
     const totals = await Promise.all([first.site.runNightly(), second.site.runNightly()])
     assert.equal(totals[0].synced + totals[1].synced, 1)
-    assert.equal(totals[0].skipped + totals[1].skipped, 1)
+    // The second start does nothing at all, and says so.
+    assert.deepEqual(totals.filter(({ alreadyRunning }) => alreadyRunning).map(({ synced, skipped }) => [synced, skipped]), [[0, 0]])
+    assert.equal([...first.logs, ...second.logs].filter((line) => /another one is still running/.test(JSON.stringify(line))).length, 1)
     assert.equal(brand.named('fetchRuns').length, 1)
     assert.equal((await store.listRuns(user.id)).length, 1)
   })

@@ -1,7 +1,7 @@
 import FitParser from 'fit-file-parser'
 import {
-  ImportError, MAX_FILE_BYTES, MAX_POINTS, cleanPoints, finite, inTimeOrder, lastDistance, positive, roundPosition,
-  toBuffer, usableTrack,
+  ImportError, MAX_FILE_BYTES, MAX_POINTS, SHORTEST_RUN_M, cleanPoints, finite, inTimeOrder, lastDistance, positive, rideStart,
+  roundPosition, toBuffer, usableTrack,
 } from './limits.js'
 
 // Names as decoded by fit-file-parser from the FIT profile. 'backcountry' is how Polar
@@ -117,6 +117,7 @@ function utcOffset(activity) {
 const MIN_CLOCK_ERROR_MS = 30_000
 const CLOCK_TOLERANCE_MS = 10_000
 const MIN_SIDE = 4
+const MAX_STILL_M = 20 // GPS wanders this far around someone standing
 
 /**
  * Undoes a clock that was set while the watch was recording. The session total comes from the watch's
@@ -171,10 +172,10 @@ function timerPauses(events, startMs, endMs) {
 
 export function parseFit(input) {
   const buffer = toBuffer(input)
-  const bytes = checkMessages(buffer)
   let data
   try {
-    data = decode(bytes)
+    // A file can end in the middle of a message. Reading past its end is one more way of being damaged.
+    data = decode(checkMessages(buffer))
   } catch (error) {
     throw error instanceof ImportError ? error : new ImportError('FIT file is damaged')
   }
@@ -183,14 +184,14 @@ export function parseFit(input) {
   // One activity becomes one run. Of several running legs, as in a duathlon, that is the longest.
   const legs = sessions.filter((item) => fitSport(item.sport, item.sub_sport))
     .sort((a, b) => (finite(b.total_distance) ?? 0) - (finite(a.total_distance) ?? 0))
-  const session = legs[0] ?? sessions[0] ?? null
+  let session = legs[0] ?? sessions[0] ?? null
   const sportSource = [session, data.sports?.[0], ...(data.laps ?? [])].find((item) => item?.sport && item.sport !== 'generic') ?? {}
   const sport = fitSport(sportSource.sport, sportSource.sub_sport)
 
   let records = (data.records ?? []).filter((record) => ms(record.timestamp) !== null)
   let events = data.events ?? []
   let sessionStart = ms(session?.start_time)
-  const sessionElapsed = positive(session?.total_elapsed_time)
+  let sessionElapsed = positive(session?.total_elapsed_time)
   if (sessions.length > 1 && sessionStart !== null && sessionElapsed) {
     // Multisport file: keep only the running leg.
     const sessionEnd = sessionStart + sessionElapsed * 1000
@@ -199,6 +200,14 @@ export function parseFit(input) {
     ;({ records, events, sessionStart } = repairClock({ records, events, sessionStart, sessionElapsed }))
   }
   records = inTimeOrder(records, (record) => ms(record.timestamp))
+  // The run ends where a ride begins. The totals of the session then describe something else, so none of them is used.
+  const ride = rideStart(records.map((record) => ({ at: ms(record.timestamp), d: finite(record.distance), cad: finite(record.cadence) })))
+  const rode = ride !== -1
+  if (rode) {
+    records = records.slice(0, ride)
+    session = null
+    sessionElapsed = null
+  }
   const measured = records.filter((record) => finite(record.distance) !== null)
   const firstMs = ms((measured[0] ?? records[0])?.timestamp)
   const startMs = sessionStart !== null && (firstMs === null || (firstMs >= sessionStart && firstMs - sessionStart <= 60_000))
@@ -210,7 +219,7 @@ export function parseFit(input) {
   // not the first, because the last record of that leg can share a second with the start of this one.
   const lowest = measured.reduce((low, record) => Math.min(low, record.distance), Infinity)
   const baseDistance = sessions.length > 1 && lowest > 200 && lowest < Infinity ? lowest : 0
-  const raw = records.map((record) => ({
+  let raw = records.map((record) => ({
     t: (ms(record.timestamp) - startMs) / 1000,
     d: finite(record.distance) === null ? null : record.distance - baseDistance,
     alt: finite(record.enhanced_altitude) ?? finite(record.altitude),
@@ -219,8 +228,14 @@ export function parseFit(input) {
   if (raw.length && raw[0].t > 0) raw.unshift({ t: 0, d: 0, alt: raw[0].alt, hr: null })
 
   const lastRecordMs = records.length ? ms(records.at(-1).timestamp) : startMs
-  const legEndMs = sessions.length > 1 && sessionElapsed ? startMs + sessionElapsed * 1000 : Infinity
+  const legEndMs = rode ? lastRecordMs : sessions.length > 1 && sessionElapsed ? startMs + sessionElapsed * 1000 : Infinity
   const timer = timerPauses(events, startMs, legEndMs)
+  // Records after the last stop are the runner looking at the watch before saving it, unless the distance still grows.
+  const stopSec = sessions.length > 1 || timer.stoppedAt === null ? Infinity : (timer.stoppedAt - startMs) / 1000
+  const atStop = raw.findLast((point) => point.t <= stopSec && point.d !== null)?.d ?? 0
+  if (raw.every((point) => point.t <= stopSec || point.d === null || point.d - atStop <= MAX_STILL_M)) {
+    raw = raw.filter((point) => point.t <= stopSec)
+  }
   // Some watches record a last few metres in the session total only.
   const total = positive(session?.total_distance)
   if (sessions.length <= 1 && raw.length && total && timer.stoppedAt !== null) {
@@ -250,6 +265,8 @@ export function parseFit(input) {
     pauses = []
   }
 
+  // A few metres on foot before a ride are not a run either.
+  const onFoot = !rode || lastDistance(points) >= SHORTEST_RUN_M
   const position = records.find((record) => finite(record.position_lat) !== null && finite(record.position_long) !== null)
   return {
     startAt: new Date(startMs).toISOString(),
@@ -257,10 +274,10 @@ export function parseFit(input) {
     sport,
     // False when the file names no sport at all, which is not the same as naming another sport.
     sportStated: Boolean(sportSource.sport),
-    track: usableTrack(points, pauses),
+    track: onFoot ? usableTrack(points, pauses) : null,
     summary: {
-      distanceM: total ?? lastDistance(points),
-      elapsedSec: sessionElapsed ?? positive((lastRecordMs - startMs) / 1000),
+      distanceM: onFoot ? total ?? lastDistance(points) : null,
+      elapsedSec: sessionElapsed ?? positive(raw.at(-1)?.t),
       timerSec,
       elevationGainM: finite(session?.total_ascent),
       avgHr: positive(session?.avg_heart_rate),

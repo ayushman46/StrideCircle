@@ -13,11 +13,11 @@ import { getStore } from './store/index.js'
 
 const BODY_LIMIT_BYTES = 100 * 1024
 
-// A function call has 300 seconds (maxDuration in vercel.json), which only the nightly job comes near: nightMs,
-// and a minute to finish what was begun. Everything a runner waits for stays under a minute. Linking uses authMs
+// A function call has 300 seconds (maxDuration in vercel.json), which only the nightly job comes near: its syncs end by
+// nightMs, their last saves have nightSaveMs more, and then it answers, saved or not. Everything a runner waits for stays under a minute. Linking uses authMs
 // and then firstSyncMs. These leave room for the database work around them.
 export const LIMITS = {
-  syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000, pushMs: 20_000, nightMs: 240_000,
+  syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000, pushMs: 20_000, nightMs: 240_000, nightSaveMs: 40_000,
 }
 
 const SECURITY_HEADERS = {
@@ -79,7 +79,7 @@ const findRoute = (method, segments) => {
 const notYet = (brand) =>
   brand.status === 'ready' ? { ...brand, status: 'needs_setup', note: 'Linking is not open yet.' } : brand
 
-const defaultLogger = { error: (entry) => console.error(JSON.stringify(entry)) }
+const defaultLogger = { info: (text) => console.log(text), error: (entry) => console.error(JSON.stringify(entry)) }
 
 /**
  * Builds the request handler. Everything it reaches is passed in, so tests need no network
@@ -100,6 +100,7 @@ export const createApp = ({
   const store = ownStore ?? getStore(env)
   const nowMs = () => new Date(now()).getTime()
   const { sampleOnly } = config
+  const seen = { since: new Date(nowMs()).toISOString(), errors: new Map() }
   const ctx = {
     env,
     config,
@@ -114,8 +115,14 @@ export const createApp = ({
     nowMs,
     nowIso: () => new Date(nowMs()).toISOString(),
     // Only a fixed label and an error code. Messages can quote addresses, tokens or health values.
-    logError: (where, error) =>
-      logger.error({ where, name: error?.name ?? 'Error', code: error?.code ?? null }),
+    logError: (where, error) => {
+      // Counted for /api/status, so the owner sees what is failing without reading the log. Labels only.
+      if (seen.errors.size < 200 || seen.errors.has(where)) seen.errors.set(where, (seen.errors.get(where) ?? 0) + 1)
+      logger.error({ where, name: error?.name ?? 'Error', code: error?.code ?? null })
+    },
+    // For one line when a job ends: counts, never names or values.
+    logInfo: (text) => logger.info?.(text),
+    seen,
   }
   ctx.invites = createInvites(config, nowMs)
   ctx.limiter = createLimiter({ store, secret: config.sessionSecret, nowMs, logError: ctx.logError })
@@ -147,7 +154,7 @@ export const createApp = ({
     const startedMs = nowMs()
     const { cookies, user, session } = await loadUser(req, options, startedMs)
     // Leaving and deleting are never held up by a limit.
-    if (user && route.method !== 'GET' && !options.unlimited && !(await ctx.limiter.allow('write', user.id))) throw tooMany()
+    if (user && !options.unlimited && !(await ctx.limiter.allow(route.method === 'GET' ? 'read' : 'write', user.id))) throw tooMany()
     const readBody = () => readJsonBody(req, options.bodyLimit ?? BODY_LIMIT_BYTES)
     const result = await route.handler({ ctx, req, params, query, cookies, user, readBody })
     if (result.parts) {

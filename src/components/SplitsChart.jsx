@@ -9,7 +9,9 @@ const STOPS = TOP + PLOT + 16
 const FLOOR = STOPS + 16
 const LABELS = FLOOR + 20
 
-const labelStep = (count) => (count <= 12 ? 1 : count <= 24 ? 2 : 5)
+// Never more than twelve numbers, or they run into each other on a phone.
+const STEPS = [1, 2, 5, 10, 20, 50]
+const labelStep = (count) => STEPS.find((step) => count / step <= 12) ?? 100
 
 /** One mark per kilometre. Higher is faster. */
 const SplitsChart = ({ splits }) => {

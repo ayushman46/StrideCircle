@@ -28,7 +28,14 @@ export const AREAS = [
   { value: 'other', label: 'Somewhere else' },
 ]
 
-export const areaName = (value) => AREAS.find((area) => area.value === value)?.label ?? 'Somewhere'
+/**
+ * Where a check-in can point. "Chest" is not a sore leg: it stands for chest pain, trouble breathing or feeling
+ * faint, and choosing it stops all running advice. It is never a past injury.
+ */
+export const CHEST = 'chest'
+export const CHECK_IN_AREAS = [...AREAS.slice(0, -1), { value: CHEST, label: 'Chest' }, AREAS.at(-1)]
+
+export const areaName = (value) => CHECK_IN_AREAS.find((area) => area.value === value)?.label ?? 'Somewhere'
 
 export const PAIN = [
   { value: 0, label: 'None' },

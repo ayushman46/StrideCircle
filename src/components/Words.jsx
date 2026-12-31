@@ -1,4 +1,6 @@
 import { Children } from 'react'
+import { Link } from 'react-router-dom'
+import { useHashTarget } from '../lib/hooks.js'
 import DraftNote from './DraftNote.jsx'
 import Drawer from './Drawer.jsx'
 import '../styles/pages/words.css'
@@ -8,7 +10,7 @@ const NAME = 'On this page'
 /** One part of a long page of words. `Words` reads `id` and `title` for its list of parts, and draws the heading. */
 export const Part = ({ id, title, children }) => (
   <section className="part" id={id}>
-    <h2>{title}</h2>
+    <h2 tabIndex={-1}>{title}</h2>
     {children}
   </section>
 )
@@ -17,7 +19,7 @@ const Contents = ({ parts }) => (
   <ol className="contents">
     {parts.map(({ id, title }) => (
       <li key={id}>
-        <a href={`#${id}`}>{title}</a>
+        <Link to={`#${id}`}>{title}</Link>
       </li>
     ))}
   </ol>
@@ -31,6 +33,7 @@ const Contents = ({ parts }) => (
  * them on a desk. The stylesheet hides the other one, so nobody meets both.
  */
 const Words = ({ title, lead, children }) => {
+  useHashTarget()
   const parts = Children.toArray(children).map((part) => part.props)
   return (
     <div className="page wide words-page">

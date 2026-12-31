@@ -13,15 +13,57 @@
   padding-top: var(--space-5);
 }
 
-.landing-page .hero-copy {
+.landing-page .hero-copy,
+.landing-page .hero-next {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-  align-content: center;
+  gap: var(--space-4);
+  align-content: start;
 }
 
-.landing-page .hero-copy > .small {
+.landing-page .hero-next > .small {
   margin-top: calc(var(--space-2) * -1);
+}
+
+/*
+  The tool: two boxes to type in, then the answer. The boxes stand side by side, and a label that needs a second line
+  pushes its own box down no further than the other one, so the two boxes stay level.
+*/
+.landing-page .tool-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.landing-page .tool-top .example-note {
+  padding-inline: 0;
+}
+
+.landing-page .tool-fields {
+  display: grid;
+  /* Side by side while each box has room for a number; one under the other at very large text. */
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-3);
+}
+
+/* Label, box and complaint of both fields share three rows, so the boxes are level whatever the labels need. */
+.landing-page .tool-fields .field {
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: var(--space-2);
+}
+
+/* Half the usual width: less empty room around the number, so "10.4" and the unit both fit on a small phone. */
+.landing-page .tool-fields .field-box input {
+  padding-inline: var(--space-3) 2.75rem;
+}
+
+.landing-page .tool-fields .field-box .unit {
+  right: var(--space-3);
+}
+
+.landing-page .tool-fields .field > label {
+  align-self: end;
 }
 
 /* The sun, rising behind the top corner of the page. Decoration: it sits under everything and takes no room. */
@@ -36,11 +78,6 @@
   background: var(--sun-soft);
 }
 
-.landing-page .hero-side {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-}
 
 .landing-page .example-note {
   padding-inline: var(--space-1);
@@ -54,6 +91,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--stack);
+}
+
+.landing-page .examples > .example-note {
+  grid-column: 1 / -1;
 }
 
 /* Two example cards side by side are as tall as each other, with the numbers row at the foot of both. */
@@ -168,11 +209,24 @@
     gap: var(--space-10);
   }
 
+  /*
+    The headline stands at the top beside the tool, with the next step under it. Both keep their place when a drawer in
+    the tool opens: the tool grows downwards, and the last row takes up the height.
+  */
   .landing-page .hero {
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    gap: var(--space-9);
-    align-items: center;
+    grid-template-rows: auto 1fr;
+    gap: var(--space-6) var(--space-9);
+    align-items: start;
     padding-block: var(--space-8) var(--space-4);
+  }
+
+  .landing-page .hero-copy {
+    padding-top: var(--space-6);
+  }
+
+  .landing-page .hero-tool {
+    grid-area: 1 / 2 / span 2;
   }
 
   .landing-page .hero-sun {
@@ -184,5 +238,13 @@
 
   .landing-page .hero .answer {
     --card-pad: var(--space-7);
+  }
+}
+
+/* With the system's own colours the panel has no fill: an outline keeps it a panel. */
+@media (forced-colors: active) {
+  .landing-page .closing {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
   }
 }

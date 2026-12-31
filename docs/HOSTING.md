@@ -71,6 +71,9 @@ Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
 | `HOST` | Leave empty. `127.0.0.1` keeps it on this computer |
 | `VITE_CONTACT_EMAIL` | Needed while the image is built (`--build-arg`), because the page is built then |
 
+Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`, `GARMIN_AI_ALLOWED`, `FITBIT_AI_ALLOWED`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
+Anything else stops the server at the start and names the setting, so a typing mistake never quietly means off.
+
 `CRON_SECRET` is always needed with `STORE=supabase`, unless `NIGHTLY_SYNC` is on. Keep it secret: whoever has it can start a sync.
 
 `TRUST_PROXY` is one of these:
@@ -83,13 +86,17 @@ If the number is too high, visitors can invent addresses and get past the limits
 
 ### What the server does
 
-- It refuses to start if a setting is missing or unsafe, or if the pages were not built. It does not check the database tables. To do that,
-  run `VERCEL_ENV=production node scripts/check-deploy.js` with the same settings before each release. The image contains it.
+- It refuses to start if a setting is missing or unsafe, or if the pages were not built. It does not check the database. To do that,
+  run `VERCEL_ENV=production node scripts/check-deploy.js` with the same settings before each release. It looks for every table, the columns
+  that were added later and one function. The image contains it.
 - `/health` answers `{"ok":true}`. It does not test the database, so a database fault does not make the host restart the site in a loop.
-- When told to stop, it takes no new visitors and waits up to 65 seconds for running syncs. Give it that long if the host allows. A
+  `/api/status` does, for you: see [Watching it](#watching-it).
+- When told to stop, it takes no new visitors and waits up to 290 seconds for running syncs: the nightly job can take 280. Give it that long if the host allows.
+  Cloud Run ends a server [after 10 seconds](https://docs.cloud.google.com/run/docs/container-contract), Fly.io after what you set, up to 300. A
   sync that is cut off is not lost: the next one looks back 14 days.
 - It writes no access log. **The host may.** Its log can hold addresses with a one-time sign-in code after the `?`.
-- The nightly sync runs only while the server is up. A missed night is caught up by the next one. Two copies do not do the work twice.
+- The nightly sync runs only while the server is up. A missed night is caught up by the next one. Two copies, or a job started twice, do not do the work
+  twice: the second does nothing while the first is at work.
 
 ## Setting up Google Cloud Run
 
@@ -98,11 +105,13 @@ You do these steps. Nothing here has been run yet.
 1. Create a project, turn on two-step sign-in, accept the data agreement, and set a budget alert.
 2. Build the image and put it in Artifact Registry in `asia-south1`:
    `docker build --platform linux/amd64 --build-arg VITE_CONTACT_EMAIL=<address> -t <image> .`
-3. Create the service in `asia-south1`: 1 processor, 512 MB, at most 2 instances, public, health check path `/health`.
+3. Create the service in `asia-south1`: 1 processor, 1 GB (see [Memory](#memory-1-gb)), at most 2 instances, public, health check path `/health`.
 4. Put the secret settings in Secret Manager, not in plain settings. Set `TRUST_PROXY=1`. Leave `NIGHTLY_SYNC` empty: Cloud Run
    gives a quiet server no processor time, so its own clock cannot be trusted.
 5. In Cloud Scheduler, add one job: `GET https://<site>/api/cron/sync` at `30 1 * * *`, UTC, with the header
-   `Authorization: Bearer <CRON_SECRET>`. Do not add a Google sign-in token: it would replace that header.
+   `Authorization: Bearer <CRON_SECRET>`. Do not add a Google sign-in token: it would replace that header. The job answers after up to 280
+   seconds, so set its attempt deadline to 5 minutes: [the default is 3, the most is 30](https://docs.cloud.google.com/scheduler/docs/reference/rest/v1/projects.locations.jobs).
+   Leave the service's request timeout at [its default of 5 minutes](https://docs.cloud.google.com/run/docs/configuring/request-timeout), or longer.
 6. In Cloud Logging, exclude request logs for addresses that contain `/callback`. Logs are otherwise [kept for 30 days](https://docs.cloud.google.com/logging/quotas).
 7. Check the proxy setting, as below.
 
@@ -111,8 +120,9 @@ For your own domain, use a load balancer. Google calls the simpler domain settin
 [adds two addresses](https://docs.cloud.google.com/load-balancing/docs/https), so start with `TRUST_PROXY=2` and check again. Then turn the `run.app`
 address off, or visitors can go around the load balancer and invent addresses.
 
-**On Fly.io:** `TRUST_PROXY=fly-client-ip`, `kill_signal = "SIGTERM"`, `kill_timeout = 70`, `auto_stop_machines = "off"`, `NIGHTLY_SYNC=true`.
-**On Lightsail:** `NIGHTLY_SYNC=true`, health check path `/health`, and find the right `TRUST_PROXY` with the check below.
+**On Fly.io:** `TRUST_PROXY=fly-client-ip`, `kill_signal = "SIGTERM"`, `kill_timeout = 300`, `auto_stop_machines = "off"`, `NIGHTLY_SYNC=true`.
+`kill_timeout` is in seconds: [5 when you set nothing, 300 at most](https://docs.fly.io/reference/configuration).
+**On Lightsail:** the Micro size, which has 1 GB. `NIGHTLY_SYNC=true`, health check path `/health`, and find the right `TRUST_PROXY` with the check below.
 
 ### Check the proxy setting
 
@@ -127,6 +137,43 @@ done | sort | uniq -c
 - [ ] It shows 60 times `200` and once `429`. If all are `200`, the invented addresses were believed: lower `TRUST_PROXY`.
 - [ ] Straight after, open `https://<site>/api/accuracy` on a phone with Wi-Fi off. It must work. If it is refused too, all visitors
       count as one: raise `TRUST_PROXY`.
+
+## Watching it
+
+Nothing pages anybody. [INCIDENTS.md](INCIDENTS.md#is-something-wrong) lists where to look. The least to set up:
+
+- [ ] An uptime check on `https://<site>/health`, once a minute, that sends you a mail. Google Cloud Monitoring has one, free.
+- [ ] A second one on `https://<site>/api/status` with the header `Authorization: Bearer <CRON_SECRET>`, every 15 minutes. It answers 503
+      when the database is down, when the nightly sync has not finished for 36 hours, or when most links of one brand fail.
+      Set `CRON_SECRET` for this even where `NIGHTLY_SYNC` makes it optional: without one the address stays closed.
+- [ ] When the server starts, its first lines say whether the nightly sync is on, which brands can be linked and whether AI wording is on. Read them once after each change of settings.
+
+### Memory: 1 GB
+
+Give the container **1 GB**. What the site really holds is small, under 50 MB with a hundred sample runners. But Node tidies up
+late: in rehearsal, pushed far harder than this site will be, the server grew to 450 MB and stayed there. In 512 MB that leaves nothing for
+a busy minute, and a host ends a container that goes over without a word to the visitor. The image starts Node with a limit of 640 MB
+(`NODE_OPTIONS=--max-old-space-size=640`), so that Node tidies up before the host steps in. On a host with another size, set
+`NODE_OPTIONS` yourself to about two thirds of it. The checks on GitHub start the image with 1 GB.
+
+## Going back
+
+**To the version before, in minutes:**
+
+- Vercel: in the project, Deployments, choose the last good one, then **Instant Rollback**. Or `vercel rollback` from the project folder.
+  The free plan goes back one version only. Settings are not rolled back: they are read when a version is built.
+- Cloud Run: Revisions, choose the last good one, **Manage traffic**, 100%. Keep each image under its own tag, never only `latest`.
+- Anywhere else: start the previous image. So keep the previous image.
+
+**The database does not go back.** `sql/001_stride_circle.sql` only moves forward, and an older version of the site may ask for
+something a newer script took out. The release that made syncing scale did that: the version before it cannot save race ranges or count
+limits on today's database. Every version since runs on it. So:
+
+- Going back is safe as long as the script did not change between the two versions: `git diff <old> <new> -- sql/` shows nothing.
+- If it did change, read what it removes. Additions (a new column, table or function) never hurt an older version.
+- A release that removes something from the database comes one release after the code stopped using it. A test holds the list of
+  removals, so a new one cannot slip in unseen.
+- Take a backup in Supabase before running a changed script. Restoring one loses what runners did since.
 
 ## Moving over from Vercel
 

@@ -1,6 +1,7 @@
 import { XMLParser } from 'fast-xml-parser'
 import {
-  ImportError, MAX_FILE_BYTES, cleanPoints, inTimeOrder, lastDistance, positive, roundPosition, usableTrack,
+  ImportError, MAX_FILE_BYTES, SHORTEST_RUN_M, cleanPoints, inTimeOrder, lastDistance, positive, rideStart, roundPosition,
+  usableTrack,
 } from './limits.js'
 
 const LISTS = new Set(['MultiSportSession', 'NextSport', 'Activity', 'Lap', 'Track', 'Trackpoint'])
@@ -82,11 +83,17 @@ export function parseTcx(input) {
           d: distance === null ? null : distance + offset,
           alt: number(point.AltitudeMeters),
           hr: number(point.HeartRateBpm?.Value ?? point.HeartRateBpm),
+          // Polar writes the steps in the point itself, Garmin in an extension.
+          cad: number(point.Cadence) ?? number(point.Extensions?.TPX?.RunCadence),
         })
       }
     }
   }
   rows = inTimeOrder(rows, (row) => row.at)
+  // The run ends where a ride begins. The totals of the laps then describe something else, so none of them is used.
+  const ride = rideStart(rows)
+  const rode = ride !== -1
+  if (rode) rows = rows.slice(0, ride)
 
   const startMs = time(laps[0]?.['@StartTime']) ?? time(activity.Id) ?? rows[0]?.at ?? null
   if (startMs === null) throw new ImportError('TCX file has no start time')
@@ -98,7 +105,8 @@ export function parseTcx(input) {
   if (raw.length && raw[0].t > 0) raw.unshift({ t: 0, d: 0, alt: raw[0].alt, hr: null })
   const points = cleanPoints(raw)
 
-  const sum = (key) => lapSum(laps, key)
+  const sum = (key) => (rode ? null : lapSum(laps, key))
+  const onFoot = !rode || lastDistance(points) >= SHORTEST_RUN_M
   const heartRates = rows.map((row) => positive(row.hr)).filter((hr) => hr !== null)
   const maxHr = heartRates.reduce((max, hr) => Math.max(max, hr), 0)
   const lastMs = rows.at(-1)?.at
@@ -106,9 +114,9 @@ export function parseTcx(input) {
     startAt: new Date(originMs).toISOString(),
     utcOffsetMin: null,
     sport: isRunning(activity) ? 'run' : null,
-    track: usableTrack(points, null),
+    track: onFoot ? usableTrack(points, null) : null,
     summary: {
-      distanceM: sum('DistanceMeters') ?? lastDistance(points),
+      distanceM: onFoot ? sum('DistanceMeters') ?? lastDistance(points) : null,
       elapsedSec: lastMs === undefined ? sum('TotalTimeSeconds') : positive((lastMs - originMs) / 1000),
       timerSec: sum('TotalTimeSeconds'),
       elevationGainM: null,

@@ -4,14 +4,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
-import { chooseBrowser } from './browser.js'
+import { chooseBrowser, usesChromium, wantedBrowsers } from './browser.js'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 
 /** Builds the site as it is deployed, and makes a throwaway certificate for the fake brand. */
 export default async function globalSetup() {
-  const chosen = chooseBrowser()
-  console.log(`Browser: ${chosen.channel ?? chosen.executablePath}`)
+  const wanted = wantedBrowsers()
+  // Firefox and WebKit are Playwright's own builds. Only a run that uses Chromium needs a Chrome on this machine.
+  const chosen = usesChromium(wanted) ? chooseBrowser() : null
+  console.log(`Browsers: ${wanted.join(', ')}${chosen ? ` (Chromium: ${chosen.channel ?? chosen.executablePath})` : ''}`)
   const work = mkdtempSync(join(tmpdir(), 'stride-e2e-'))
   const dist = join(work, 'dist')
   // envDir: false keeps Vite away from .env, which can hold live keys.

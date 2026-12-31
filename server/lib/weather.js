@@ -1,3 +1,4 @@
+import { readLimited } from '../providers/http.js'
 import { DAY_MS, dayOf, eachLimit } from './time.js'
 
 const FIELDS = {
@@ -9,6 +10,7 @@ const FIELDS = {
 const ARCHIVE_AFTER_DAYS = 6 // The archive runs about five days behind.
 const MAX_SPAN_DAYS = 92
 const TIMEOUT_MS = 6000
+const MAX_REPLY_BYTES = 2 * 1024 * 1024 // 92 days of four hourly figures come to about 150 kB
 const HOUR_MS = 3_600_000
 
 const HOSTS = {
@@ -81,7 +83,7 @@ export const addWeather = async (runs, { fetchImpl, env, nowMs, deadlineAt = Inf
     try {
       const response = await fetchImpl(requestUrl(group, env.OPEN_METEO_API_KEY), { signal: AbortSignal.timeout(timeLeft) })
       if (!response.ok) return
-      const { hourly } = await response.json()
+      const { hourly } = JSON.parse((await readLimited(response, MAX_REPLY_BYTES)).toString('utf8'))
       if (!Array.isArray(hourly?.time)) return
       for (const { run, at } of group) {
         const weather = readHour(hourly, at)

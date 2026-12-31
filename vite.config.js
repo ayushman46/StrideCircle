@@ -40,9 +40,16 @@ const fullPreviewAddress = (origin) => ({
 // Read from the environment only, never from an .env file: those can hold live keys.
 const origin = builtOrigin(process.env)
 
+/**
+ * The oldest browsers the site is built and tested for: docs/ARCHITECTURE.md, "Browsers", says why these. Scripts and
+ * styles are written out for them and nothing older, so change both places together.
+ */
+export const OLDEST_BROWSERS = ['chrome111', 'edge111', 'firefox121', 'safari16.4', 'ios16.4']
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), preloadFonts(), fullPreviewAddress(origin)],
+  build: { target: OLDEST_BROWSERS },
   // For the canonical link, which each page writes for itself: every address is served the same index.html.
   define: { 'import.meta.env.SITE_ORIGIN': JSON.stringify(origin) },
   server: {

@@ -91,12 +91,18 @@ describe('very short, very long, and stop and go', () => {
     assert.match(safe.caveat, /ceiling and not a target/)
     assert.ok(planned(plan).every((d) => d.km <= 27))
   })
-  test('run-walkers with stops are told about the stops, not that they ran too little', () => {
+  test('run-walkers with stops get an estimate with the stops in it, or are told about the stops, not that they ran too little', () => {
     const runs = every(2.5, 12, { distanceM: 5000, pace: 460, pausedSec: 600, efforts: [effort(1000, 430), effort(5000, null, 2280, 600)] })
     const answer = answers({ runs }).race(5000)
-    assert.equal(answer.status, 'needs_input')
-    assert.match(answer.detail, /had stops in them/)
-    assert.doesNotMatch(answer.detail, /too short/)
+    assert.equal(answer.basis.kind, 'clock')
+    assert.equal(answer.basis.sec, 2900)
+    assert.match(answer.headline, /^With your walk breaks counted, a 5 km race may take about/)
+    assert.ok(answer.lowSec > 2600 && answer.highSec < 3100)
+    // Two such runs are too few to say what a usual day is.
+    const few = answers({ runs: runs.slice(0, 2) }).race(5000)
+    assert.equal(few.status, 'needs_input')
+    assert.match(few.detail, /had stops in them/)
+    assert.doesNotMatch(few.detail, /too short/)
   })
   test('a big jump is told in plain numbers', () => {
     const jump = (distanceM) => answers({ runs: [makeRun({ startAt: ago(2), distanceM }), ...every(3, 6, { distanceM: 5000 }, 5)] }).weekly.detail

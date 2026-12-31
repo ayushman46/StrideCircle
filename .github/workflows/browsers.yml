@@ -1,0 +1,46 @@
+# The browser tests again, in the engines of Firefox and Safari. ci.yml runs them in Chrome on every push; these run
+# for a pull request to main, because they first have to download a browser. Chrome is on GitHub's runners already and
+# Firefox and WebKit are not, so here Playwright fetches its own build of each, with the system libraries it needs.
+#
+# WebKit on Linux is the engine of Safari, not Safari on an iPhone: it finds what the engine does differently
+# (styles, dates, cookies, focus), not what only a phone does. docs/ARCHITECTURE.md, "Browsers", has the rest.
+name: browsers
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  e2e:
+    name: ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: firefox
+            engine: firefox
+          - browser: webkit
+            engine: webkit
+          # WebKit with the screen, touch and name of an iPhone.
+          - browser: mobile-safari
+            engine: webkit
+    env:
+      E2E_BROWSERS: ${{ matrix.browser }}
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps "$ENGINE"
+      - run: npm run test:e2e

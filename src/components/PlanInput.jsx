@@ -6,17 +6,14 @@ import KmField from './KmField.jsx'
  * The plan's distance, checked as it is typed. `answer` is the engine's answer for exactly that distance, or null
  * while it is on its way (`waiting`). What it says back always fills the same box, so the page holds still.
  */
-const PlanInput = ({ value, onChange, answer, invalid, waiting = false, painful = false, failed = false }) => {
+export const PLAN_LABEL = 'What does your plan say today?'
+export const PLAN_ERROR = 'Enter a distance in kilometres, such as 8 or 8.5.'
+
+/** What the check says back, in a box of its own, for a page that puts the field somewhere else. */
+export const PlanVerdict = ({ answer, invalid, waiting = false, painful = false, failed = false }) => {
   const words = answer?.planned ? planWords(answer, painful) : null
   const over = Boolean(words) && answer.planned.level !== 'within'
   return (
-    <div className="plan">
-      <KmField
-        label="What does your plan say today?"
-        value={value}
-        onChange={onChange}
-        error={invalid ? 'Enter a distance in kilometres, such as 8 or 8.5.' : null}
-      />
       <div className="plan-result" aria-live="polite">
         {words ? (
           <div className={over ? 'verdict over' : 'verdict'}>
@@ -34,8 +31,14 @@ const PlanInput = ({ value, onChange, answer, invalid, waiting = false, painful 
           !invalid && <p className="verdict idle">Type the distance from Runna, Garmin Coach or any other plan.</p>
         )}
       </div>
-    </div>
   )
 }
+
+const PlanInput = ({ value, onChange, answer, invalid, waiting = false, painful = false, failed = false }) => (
+  <div className="plan">
+    <KmField label={PLAN_LABEL} value={value} onChange={onChange} error={invalid ? PLAN_ERROR : null} />
+    <PlanVerdict answer={answer} invalid={invalid} waiting={waiting} painful={painful} failed={failed} />
+  </div>
+)
 
 export default PlanInput

@@ -81,14 +81,15 @@ export const fileId = (at) => ({ mesg: 0, fields: [[0, 'enum', 4], [1, 'uint16',
 export const timerEvent = (at, type, auto = false) => ({
   mesg: 21, fields: [[253, 'uint32', at], [0, 'enum', 0], [1, 'enum', EVENT[type]], [3, 'uint32', auto ? 1 : 0]],
 })
-/** One record: `d` and `alt` in metres, `lat` and `lon` in degrees. What is left out is not written. */
-export const record = (at, { d, hr, alt, lat, lon } = {}, { dev, short = null } = {}) => ({
+/** One record: `d` and `alt` in metres, `lat` and `lon` in degrees, `cad` in strides a minute. What is left out is not written. */
+export const record = (at, { d, hr, alt, lat, lon, cad } = {}, { dev, short = null } = {}) => ({
   mesg: 20,
   fields: [
     ...(short === null ? [[253, 'uint32', at]] : []),
     ...(lat === undefined ? [] : [[0, 'sint32', semicircles(lat)], [1, 'sint32', semicircles(lon)]]),
     ...(alt === undefined ? [] : [[2, 'uint16', Math.round((alt + 500) * 5)]]),
     ...(hr === undefined ? [] : [[3, 'uint8', hr]]),
+    ...(cad === undefined ? [] : [[4, 'uint8', cad]]),
     ...(d === undefined ? [] : [[5, 'uint32', Math.round(d * 100)]]),
   ],
   dev,
@@ -108,11 +109,13 @@ export const activity = (at, offsetMin, sessions = 1) => ({
 // ---- TCX ----
 
 /** One TCX trackpoint. What is left out is not written. */
-export const trackpoint = (at, { d, hr, alt, lat, lon } = {}) => `<Trackpoint><Time>${at}</Time>` +
+export const trackpoint = (at, { d, hr, alt, lat, lon, cad, runCad } = {}) => `<Trackpoint><Time>${at}</Time>` +
   (lat === undefined ? '' : `<Position><LatitudeDegrees>${lat}</LatitudeDegrees><LongitudeDegrees>${lon}</LongitudeDegrees></Position>`) +
   (alt === undefined ? '' : `<AltitudeMeters>${alt}</AltitudeMeters>`) +
   (d === undefined ? '' : `<DistanceMeters>${d}</DistanceMeters>`) +
-  (hr === undefined ? '' : `<HeartRateBpm><Value>${hr}</Value></HeartRateBpm>`) + '</Trackpoint>'
+  (hr === undefined ? '' : `<HeartRateBpm><Value>${hr}</Value></HeartRateBpm>`) +
+  (cad === undefined ? '' : `<Cadence>${cad}</Cadence>`) +
+  (runCad === undefined ? '' : `<Extensions><ns3:TPX><ns3:Speed>4</ns3:Speed><ns3:RunCadence>${runCad}</ns3:RunCadence></ns3:TPX></Extensions>`) + '</Trackpoint>'
 
 /** `tracks` is a list of lists of trackpoints. */
 export const tcxLap = (start, { sec, d }, tracks) => `<Lap StartTime="${start}"><TotalTimeSeconds>${sec}</TotalTimeSeconds>` +
@@ -124,3 +127,16 @@ export const tcxActivity = (id, laps, sport = 'Running') => `<Activity Sport="${
 export const tcxFile = (inside) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" ' +
   `xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Activities>${inside}</Activities></TrainingCenterDatabase>`
+
+/** Puts the right length and checksums back on a FIT file that was changed, so the reader gets past them. */
+export function fixChecksums(file) {
+  if (file.length < 16) return file
+  const fixed = Buffer.from(file)
+  const header = fixed[0] === 12 ? 12 : 14
+  fixed[0] = header
+  fixed.writeUInt32LE(fixed.length - header - 2, 4)
+  fixed.write('.FIT', 8, 'latin1')
+  if (header === 14) fixed.writeUInt16LE(crc16(fixed.subarray(0, 12)), 12)
+  fixed.writeUInt16LE(crc16(fixed.subarray(0, fixed.length - 2)), fixed.length - 2)
+  return fixed
+}

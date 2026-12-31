@@ -73,7 +73,7 @@ describe('limits across server instances', () => {
 
     app.clock.now = '2026-12-31T01:30:00.000Z'
     await send(app.handler, 'GET', '/api/cron/sync', { headers: { authorization: 'Bearer cron' } })
-    assert.equal(await app.store.deleteLimitsBefore('2030-01-01T00:00:00.000Z'), 0)
+    assert.equal(await app.store.deleteLimitsBefore('2030-01-01T00:00:00.000Z'), 1) // only the note that the night finished, for /api/status
   })
 
   it('refuses when the database cannot count, except for a sync', async () => {
@@ -87,8 +87,8 @@ describe('limits across server instances', () => {
 
     const calls = app.brands.coros.calls.length
     const start = await createBrowser(app).get('/connect/coros/start?adult=1&storage=1')
-    assert.equal(start.location, '/connect?error=temporary')
-    assert.equal((await visitor.get(`/connect/coros/callback?code=c&state=${state}`)).location, '/connect?error=temporary')
+    assert.equal(start.location, '/connect?error=ours')
+    assert.equal((await visitor.get(`/connect/coros/callback?code=c&state=${state}`)).location, '/connect?error=ours')
     assert.equal(app.brands.coros.calls.length, calls)
     assert.equal((await createBrowser(app).post('/demo')).status, 500)
     assert.equal((await createBrowser(app).get('/accuracy')).status, 500)

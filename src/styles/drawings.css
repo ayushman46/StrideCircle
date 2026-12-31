@@ -188,7 +188,13 @@
   stop-color: var(--accent);
 }
 
-/* The band runs from 8% to 92% of the track, and so do the words under its ends. */
+/* Past the two ends it fades to nothing, with no edge: a race can end outside the range. */
+.band-out {
+  stop-color: var(--accent-faint);
+  stop-opacity: 0;
+}
+
+/* The range runs from 8% to 92% of the track, and so do the words under its ends. */
 .range-ends {
   display: flex;
   flex-wrap: wrap;
@@ -277,9 +283,11 @@
   fill: transparent;
 }
 
-.split-hit:hover {
-  fill: var(--surface);
-  fill-opacity: 0.5;
+@media (hover: hover) {
+  .split-hit:hover {
+    fill: var(--surface);
+    fill-opacity: 0.5;
+  }
 }
 
 .split-text {
@@ -405,4 +413,26 @@
   border-radius: 50%;
   background: var(--moon);
   box-shadow: 0 0 0 0.5rem var(--moon-glow);
+}
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/* The drawings keep their own colours there. What holds them was a background, so it gets a line instead. */
+@media (forced-colors: active) {
+  .lane-track,
+  .scene {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  /* A scene is a picture, and the key to a drawing shows the drawing's colours: both keep their own. */
+  .scene,
+  .swatch {
+    forced-color-adjust: none;
+  }
+
+  /* Across the top of a card, the card's own outline is the edge. */
+  .scene.banner {
+    outline: 0;
+  }
 }

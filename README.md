@@ -26,6 +26,7 @@ Open http://localhost:5173 and choose **Try a sample runner**. Everything is kep
 | --- | --- |
 | `npm run dev` | Starts the site and its server |
 | `npm test` | Runs the tests. They use no network and no real data |
+| `npm run test:postgres` | Runs the store, API and browser tests on a Postgres on this computer (`POSTGRES_URL`) |
 | `npm run lint` | Checks the code style |
 | `npm run build` | Builds the site into `dist/` |
 
@@ -58,4 +59,6 @@ To change a setting, copy [.env.example](.env.example) to `.env.local`. The serv
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the rules, data shapes and API
 - [docs/DATA.md](docs/DATA.md): what is stored about a runner, why, and for how long
 - [docs/LAUNCH.md](docs/LAUNCH.md): how to put the site online
+- [docs/HOSTING.md](docs/HOSTING.md): where to run the site once it holds real runners' data, and how
+- [docs/BRANDS.md](docs/BRANDS.md): our code against each watch brand's documentation
 - [docs/INCIDENTS.md](docs/INCIDENTS.md): what to do if runners' data may have leaked

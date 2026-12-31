@@ -5,7 +5,7 @@ import { LIMITS } from '../../server/app.js'
 import { CONSENT_VERSION } from '../../server/lib/consents.js'
 import { sealTokens, unsealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
-import { NIGHT } from '../../server/lib/sync.js'
+import { NIGHT, runNight } from '../../server/lib/sync.js'
 import { addWeather } from '../../server/lib/weather.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
@@ -373,8 +373,8 @@ describe('sync', () => {
   it('counts the files of a sync that failed too', async () => {
     const app = createTestApp()
     const { provider, named } = app.brands.coros
-    provider.filesPerDay = 45
     const browser = await signedIn(app)
+    provider.filesPerDay = 45
     provider.fetchRuns = async (args) => {
       app.brands.coros.calls.push({ name: 'fetchRuns', ...args })
       throw Object.assign(providerError('temporary'), { filesUsed: 12 })
@@ -900,6 +900,68 @@ describe('garmin webhook', () => {
   })
 })
 
+describe('the lanes of the nightly job', () => {
+  /** Runs links whose work ends when the test says so, and notes how many of each brand were at work. */
+  const night = (links) => {
+    const running = []
+    const started = []
+    const done = runNight(links, (link) => new Promise((resolve, reject) => {
+      started.push(link.id)
+      running.push({ link, end: (error) => (running.splice(running.findIndex((item) => item.link === link), 1), error ? reject(error) : resolve()) })
+    }))
+    const of = (brand) => running.filter(({ link }) => link.provider === brand)
+    const settle = () => new Promise((resolve) => setImmediate(resolve))
+    return { running, started, done, of, settle }
+  }
+  const links = (provider, count, fields = {}) => Array.from({ length: count }, (_, i) => ({ id: `${provider}-${i}`, provider, ...fields }))
+
+  it('gives a brand no more than its share while others wait, and never more than its ceiling', async () => {
+    assert.ok(NIGHT.brandShare >= NIGHT.lanes / 4 && NIGHT.brandShare <= NIGHT.lanes / 2)
+    assert.ok(NIGHT.brandLanes > NIGHT.brandShare && NIGHT.brandLanes < NIGHT.lanes)
+    // The brand with 200 links is first in line with all of them.
+    const { running, of, settle, done, started } = night([...links('coros', 200), ...links('polar', 30)])
+    assert.deepEqual([of('coros').length, of('polar').length], [20, 20])
+    while (running.length) {
+      running[0].end()
+      await settle()
+      const waiting = 30 - started.filter((id) => id.startsWith('polar')).length
+      assert.ok(of('coros').length <= (waiting ? 20 : 30), `${of('coros').length} with ${waiting} waiting`)
+      assert.ok(running.length <= 40)
+      // No lane stands still that a brand could use.
+      const left = 200 - started.filter((id) => id.startsWith('coros')).length
+      if (!waiting && left) assert.equal(of('coros').length, Math.min(30, 40 - of('polar').length))
+    }
+    await done
+    assert.equal(new Set(started).size, 230)
+  })
+
+  it('holds a brand that is alone to the ceiling, and lets three brands fill every lane', () => {
+    assert.equal(night(links('coros', 100)).running.length, 30)
+    const three = night([...links('coros', 100), ...links('polar', 100), ...links('fitbit', 100)])
+    assert.equal(three.running.length, 40)
+    assert.ok(['coros', 'polar', 'fitbit'].every((brand) => three.of(brand).length <= 20))
+  })
+
+  it('takes the brands in the order of the line, and within each brand every fifth turn is for a link that failed', () => {
+    const failing = links('coros', 10, { syncFailures: 1 }).map((link) => ({ ...link, id: `again-${link.id}` }))
+    // All that failed are of one brand, and they are oldest. Its other runners still get four turns in five.
+    const { started } = night([...failing, ...links('coros', 40), ...links('polar', 40)])
+    const ofCoros = started.filter((id) => id.includes('coros'))
+    assert.deepEqual(ofCoros.slice(0, 10), [
+      'coros-0', 'coros-1', 'coros-2', 'coros-3', 'again-coros-0', 'coros-4', 'coros-5', 'coros-6', 'coros-7', 'again-coros-1',
+    ])
+    const mixed = night([...links('coros', 3), ...links('polar', 2), ...links('coros', 5).slice(3)])
+    assert.deepEqual(mixed.started, ['coros-0', 'coros-1', 'coros-2', 'polar-0', 'polar-1', 'coros-3', 'coros-4'])
+  })
+
+  it('ends at once with nothing to do, and passes on an error of the work', async () => {
+    await runNight([], assert.fail)
+    const { running, done } = night(links('coros', 2))
+    running[0].end(new Error('ours'))
+    await assert.rejects(done, /ours/)
+  })
+})
+
 describe('nightly sync', () => {
   const cron = (app, authorization = 'Bearer cron-secret') =>
     send(app.handler, 'GET', '/api/cron/sync', { headers: { authorization } })
@@ -980,6 +1042,8 @@ describe('nightly sync', () => {
   }
 
   const number = (account) => Number(account.slice(1))
+  // Half the runners of each brand. One brand alone may not have all the lanes, see NIGHT.brandLanes.
+  const twoBrands = { brandOf: (i) => (i % 2 ? 'polar' : 'coros') }
 
   it('reaches 100 runners in one night at 4 seconds each', async (t) => {
     const { tried, totals } = await nights(t, 1, () => 4)
@@ -987,17 +1051,21 @@ describe('nightly sync', () => {
     assert.deepEqual([totals[0].synced, totals[0].skipped], [100, 0])
   })
 
-  it('reaches 560 runners in one night at 15 seconds each, where it used to reach 45', async (t) => {
-    const { tried, totals } = await nights(t, 1, () => 15, 560)
+  it('reaches 560 runners of two brands in one night at 15 seconds each, where it used to reach 45', async (t) => {
+    const { tried, totals } = await nights(t, 1, () => 15, 560, twoBrands)
     assert.equal(new Set(tried[0]).size, 560)
     assert.deepEqual(totals[0], { synced: 560, failed: 0, skipped: 0, demosDeleted: 0 })
   })
 
   it('takes turns when there is too little time: nobody is second before everybody was first', async (t) => {
-    const { tried, totals } = await nights(t, 4, (night, account) => 16 + (number(account) % 7) * 2, 1000)
+    const { tried, totals } = await nights(t, 4, (night, account) => 16 + (number(account) % 7) * 2, 1000, twoBrands)
     const order = tried.flat()
-    assert.equal(new Set(order.slice(0, 1000)).size, 1000)
-    assert.equal(new Set(order.slice(1000)).size, order.length - 1000) // and the second round has no third turns
+    // Counted for each brand: with lanes of its own, one brand can begin its second round a moment before the other.
+    for (const half of [0, 1]) {
+      const ofBrand = order.filter((account) => number(account) % 2 === half)
+      assert.equal(new Set(ofBrand.slice(0, 500)).size, 500)
+      assert.equal(new Set(ofBrand.slice(500)).size, ofBrand.length - 500) // and the second round has no third turns
+    }
     const perNight = Math.min(...tried.map((list) => list.length))
     assert.ok(perNight >= 380, String(perNight))
     const waits = [...new Set(order)].map((account) => {
@@ -1011,7 +1079,7 @@ describe('nightly sync', () => {
   })
 
   it('still reaches everybody within 3 nights when every brand hangs, and wastes little time on it', async (t) => {
-    const { tried, totals, seconds } = await nights(t, 3, () => 1000)
+    const { tried, totals, seconds } = await nights(t, 3, () => 1000, 100, twoBrands)
     assert.equal(new Set(tried.flat()).size, 100)
     assert.ok(totals.every((total) => total.synced === 0))
     // Once nothing has worked eight times in a row the brand is left alone, so a night costs one sync's wait.
@@ -1107,11 +1175,13 @@ describe('nightly sync', () => {
       else if (night === 0 && unlucky.cutShort === null) unlucky.cutShort = account
       return 20
     }
-    const { tried } = await nights(t, 3, slow, 1400, { answer })
+    const { tried } = await nights(t, 3, slow, 1400, { answer, ...twoBrands })
     const turns = (account) => tried.flatMap((list, night) => (list.includes(account) ? [night] : []))
     // Night two starts with those night one never reached. Both are among its first few all the same.
     assert.equal(tried[1].indexOf(unlucky.cutShort), 0)
-    assert.equal(tried[1].indexOf(unlucky.fails), 4) // every fifth turn goes to a link that failed
+    // Within each brand every fifth turn goes to a link that failed.
+    const ofItsBrand = tried[1].filter((account) => number(account) % 2 === number(unlucky.fails) % 2)
+    assert.equal(ofItsBrand.indexOf(unlucky.fails), 4)
     assert.deepEqual([turns(unlucky.cutShort), turns(unlucky.fails)], [[0, 1], [0, 1]])
     // Everybody else waits their turn: nobody else is tried twice while others have not been tried once.
     const others = [...new Set(tried.flat())].filter((account) => account !== unlucky.fails && account !== unlucky.cutShort)
@@ -1242,6 +1312,36 @@ describe('nightly sync', () => {
     assert.equal(app.brands.polar.named('revoke').length, 0)
   })
 
+  it('answers in time when the database no longer saves, counts those links as failed, and leaves them their place', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-31T01:30:00.000Z') })
+    const now = () => new Date()
+    const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, now, store: createMemoryStore({ now }) })
+    for (let i = 0; i < 3; i += 1) await signedIn(app, { account: `runner-${i}`, brand: i ? 'polar' : 'coros', runs: [] })
+    t.mock.timers.tick(86_400_000)
+    // The clean-up before the syncs takes 20 seconds, and that counts too. Then one link's runs are never saved.
+    const { deleteLimitsBefore, upsertRuns } = app.store
+    app.store.deleteLimitsBefore = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 20_000))
+      return deleteLimitsBefore(...args)
+    }
+    for (const brand of ['coros', 'polar']) app.brands[brand].state.runs = [makeRun({ providerRunId: `${brand}-new` })]
+    const stuck = (await app.store.listActiveConnections({ limit: 10 })).find((link) => link.provider === 'coros')
+    app.store.upsertRuns = (userId, ...args) => (userId === stuck.userId ? new Promise(() => {}) : upsertRuns(userId, ...args))
+    const from = Date.now()
+    let answer = null
+    cron(app).then((response) => (answer = response))
+    while (!answer) {
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve))
+      if (!answer) t.mock.timers.tick(500)
+      assert.ok(Date.now() - from < 300_000, 'the host would have ended it')
+    }
+    assert.ok(Date.now() - from <= LIMITS.nightMs + LIMITS.nightSaveMs)
+    assert.deepEqual([answer.status, answer.json.synced, answer.json.failed, answer.json.skipped], [200, 2, 1, 0])
+    assert.ok(app.logs.some((entry) => JSON.stringify(entry).includes('nightly saves')))
+    const after = await app.store.getConnection(stuck.userId, stuck.id)
+    assert.deepEqual([after.caughtUpAt, after.syncedTo], [stuck.caughtUpAt, stuck.syncedTo])
+  })
+
   it('stops starting work when time is nearly up or a brand stays silent', async () => {
     const app = createTestApp({ env: { CRON_SECRET: 'cron-secret' }, limits: { nightMs: 90 } })
     for (let i = 0; i < 60; i += 1) {
@@ -1253,7 +1353,7 @@ describe('nightly sync', () => {
     const { synced, failed, skipped } = (await cron(app)).json
     assert.equal(synced, 0)
     assert.equal(failed + skipped, 60)
-    // The 40 that began at once, and the few that began before the eighth of them had given up.
-    assert.ok(failed >= 40 && failed <= 48, String(failed))
+    // The 30 of one brand that began at once, and the few that began before the eighth of them had given up.
+    assert.ok(failed >= 30 && failed <= 38, String(failed))
   })
 })

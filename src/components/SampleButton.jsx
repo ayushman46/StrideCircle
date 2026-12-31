@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { useStartSample } from '../lib/queries.js'
+import Button from './Button.jsx'
 import FormError from './FormError.jsx'
 
 /** `look` is the button's class: the main button, the tonal second choice, or one of the pair on the pine panel. */
@@ -8,9 +9,9 @@ const SampleButton = ({ look = 'button tonal' }) => {
   const start = useStartSample({ onReady: () => navigate('/today') })
   return (
     <>
-      <button type="button" className={look} disabled={start.isPending} onClick={() => start.mutate()}>
+      <Button className={look} busy={start.isPending} onClick={() => start.mutate()}>
         {start.isPending ? 'Opening the sample runner' : 'Try a sample runner'}
-      </button>
+      </Button>
       <FormError error={start.error} />
     </>
   )

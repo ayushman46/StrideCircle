@@ -1,5 +1,52 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { ProviderError } from './errors.js'
 import { createPublicFetch } from './public-fetch.js'
+
+/**
+ * How much file data from brands this process holds at once, counted as it arrives, over every sync that is
+ * running: the nightly job runs 40 side by side, and one COROS reply alone may be 40 MB. Files are read one at a
+ * time, which takes up to 360 MB, so 64 MB of files waiting stays inside a server with 1 GB (docs/ARCHITECTURE.md).
+ * A file that would go over is refused as `temporary`, which every brand module answers by asking again later.
+ */
+export const FILE_MEMORY_BYTES = 64 * 1024 * 1024
+const fileJob = new AsyncLocalStorage()
+let fileBytes = 0
+
+export const fileMemoryHeld = () => fileBytes
+
+/** Counts bytes that just arrived, when they arrived inside a file job. Throws when there is no room for them. */
+export const countFileBytes = (bytes) => {
+  const job = fileJob.getStore()
+  if (!job || job.done) return
+  if (fileBytes + bytes > FILE_MEMORY_BYTES) {
+    throw Object.assign(new ProviderError('temporary', 'Too much file data in memory at once'), { noRoom: true })
+  }
+  fileBytes += bytes
+  job.bytes += bytes
+}
+
+/** A file job: everything read inside `run` counts until `release`, which must always be called. */
+export const openFileJob = () => {
+  const job = { bytes: 0, done: false }
+  return {
+    run: (work) => fileJob.run(job, work),
+    release() {
+      if (job.done) return
+      job.done = true
+      fileBytes -= job.bytes
+    },
+  }
+}
+
+/** Fetches and reads one file inside `work`. Its bytes count from when they arrive until `work` is over. */
+export const withFileMemory = async (work) => {
+  const job = openFileJob()
+  try {
+    return await job.run(work)
+  } finally {
+    job.release()
+  }
+}
 
 const MAX_RETRY_WAIT_MS = 5_000
 
@@ -23,6 +70,12 @@ export async function readLimited(response, maxBytes) {
       reader.cancel().catch(() => {})
       throw tooBig()
     }
+    try {
+      countFileBytes(value.byteLength)
+    } catch (error) {
+      reader.cancel().catch(() => {})
+      throw error
+    }
     chunks.push(Buffer.from(value))
   }
 }
@@ -44,6 +97,12 @@ function retryAfter(headers) {
   if (usedUp.length) return Math.max(...usedUp)
   return reset[0] > 0 ? reset[0] : null
 }
+
+// No connection was made, so the brand has done nothing for us. After a timeout or a cut connection nobody can tell.
+const NO_CONNECTION = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
+])
+const neverConnected = ({ code, cause }) => NO_CONNECTION.has(cause?.code ?? code)
 
 /**
  * Tests pass `fetchImpl`, which then answers every request. In production, requests marked `publicOnly` go
@@ -75,16 +134,20 @@ export function createHttp({
       return await Promise.race([work, timeout])
     } catch (error) {
       if (error instanceof ProviderError) throw error
-      throw new ProviderError('temporary', 'Could not reach the brand')
+      throw Object.assign(new ProviderError('temporary', 'Could not reach the brand'), { unreached: neverConnected(error) })
     } finally {
       clearTimeout(timer)
       work.catch(() => {})
     }
   }
 
-  /** `retry` is for reads only. Token calls and anything that changes state must leave it off. */
+  /**
+   * `retry` is for reads only. Token calls and anything that changes state must leave it off.
+   * `onRetry` is asked just before a second request goes out, and stops it by returning false. `missed` says that
+   * the first one surely did nothing at the brand: no connection, or an answer that it was too busy.
+   */
   async function request(url, options = {}) {
-    const { method = 'GET', headers = {}, body, maxBytes = 5 * 1024 * 1024, retry = false, readBody, publicOnly = false } = options
+    const { method = 'GET', headers = {}, body, maxBytes = 5 * 1024 * 1024, retry = false, onRetry, readBody, publicOnly = false } = options
     const init = { method, headers, body, maxBytes, readBody, publicOnly }
     let result = null
     let failure = null
@@ -94,7 +157,8 @@ export function createHttp({
       failure = error
     }
     const busy = result && (result.status === 429 || result.status >= 500)
-    if (!retry || (!failure && !busy)) {
+    // No room for a file is our own state, and asking again at once would cost the brand a second file for nothing.
+    if (!retry || failure?.noRoom || (!failure && !busy)) {
       if (failure) throw failure
       return result
     }
@@ -102,6 +166,10 @@ export function createHttp({
     // A long wait belongs to the next sync, not to this request.
     if (asked > MAX_RETRY_WAIT_MS) return result
     await sleep(Math.max(asked, 500 + Math.random() * 500))
+    if (onRetry?.({ missed: Boolean(busy || failure?.unreached) }) === false) {
+      if (failure) throw failure
+      return result
+    }
     return once(url, init)
   }
 

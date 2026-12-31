@@ -1,8 +1,8 @@
 import { formatDay, formatKm, formatKmExact, tensOfMetres } from './format.js'
-import { recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
-import { patternFrom, recentPain } from './pain.js'
+import { BUILD_MS, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
+import { areaName, patternFrom, recentPain, whoToSee } from './pain.js'
 import {
-  credibleRuns, DAY_MS, latestOffset, localDay, longestBetween, median, num, paceOf, positive, runId, toMs,
+  credibleRuns, DAY_MS, DISTANCES, latestOffset, localDay, longestBetween, median, offsetOf, paceOf, positive, runId, toMs,
   wholePct,
 } from './util.js'
 
@@ -34,19 +34,23 @@ export function safeDistance({ runs, profile, checkIns, nowIso, plannedKm } = {}
 
 /** The same answer for callers that have already sorted the runs out. */
 export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, plannedKm }) {
+  if (pattern.status === 'stop') return { ...NO_ANSWER, status: 'stop', headline: pattern.headline, detail: pattern.detail, rest: true }
   const offset = latestOffset(usable)
   const longestRun = nowMs === null ? null : longestBetween(usable, nowMs - WINDOW_MS, nowMs)
   const declared = nowMs === null ? null : declaredLongest(profile, nowMs)
   const pain = recentPain({ checkIns, nowMs, days: 7 })
+  const whom = whoToSee({ checkIns, nowMs })
 
   const needsPhysio = pattern.status === 'see_physio'
   // When the answer is to rest, this is the reason, so it opens `detail`: before how any distance was worked out.
   const restText =
     pain.max >= 2
-      ? 'You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see a physiotherapist.'
+      ? `You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see ${whom}.`
       : needsPhysio
-        ? 'Please see a physiotherapist first. Until then, rest or keep any run short and easy.'
+        ? `Please see ${whom} first. Until then, rest or keep any run short and easy.`
         : null
+  // A niggle the latest check-in has not cleared. Sore or worse is a reason to rest, and is told above.
+  const niggle = !restText && pain.active ? `You reported a ${areaName(pain.area) ? `${areaName(pain.area)} ` : ''}niggle` : null
 
   if (!longestRun && !declared) {
     const returning = usable.length > 0
@@ -55,6 +59,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
       ? `Your last run we know of was on ${formatDay(usable[usable.length - 1].run.startAt, offset)}. After a break we cannot give a fair distance, so begin with a short, easy run and build from there.${skipped}`
       : `We have no recent runs to work from. One number from you is enough to start.${skipped}`
     return {
+      ...NO_ANSWER,
       status: returning ? 'returning' : 'needs_input',
       headline: returning
         ? restText
@@ -62,16 +67,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
           : 'Start short today: you have no runs from the last 30 days.'
         : 'Tell us your longest run from the last 30 days.',
       detail: restFirst(restText, known),
-      confidence: 'low',
-      sure: null,
-      numbers: [],
       caveat: returning && !restText ? 'After time off, how you feel matters more than any number here.' : null,
-      limitKm: null,
-      longestKm: null,
-      longestRunId: null,
-      longestAt: null,
-      basis: 'none',
-      planned: null,
       rest: restText !== null,
     }
   }
@@ -79,18 +75,24 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   const useDeclared = declared !== null && (!longestRun || declared.distanceM > longestRun.distanceM)
   const longestM = useDeclared ? declared.distanceM : longestRun.distanceM
   const longestAt = useDeclared ? declared.at : longestRun.run.startAt
+  // A longest run the runner typed in is a plain day, with no clock to be on.
+  const longestUtcOffsetMin = useDeclared ? null : offsetOf(longestRun.run.utcOffsetMin)
   // Everything a runner can check is worked out from the longest run as shown: the limit, and how a plan compares.
   const shownTens = tensOfMetres(longestM)
   const shownM = shownTens * 10
   const limitKm = limitFrom(shownTens)
   const limitText = formatKm(limitKm * 1000)
   const longestText = formatKmExact(shownM)
-  const dayText = formatDay(longestAt, useDeclared ? 0 : num(longestRun.run.utcOffsetMin) ?? 0)
+  const dayText = formatDay(longestAt, longestUtcOffsetMin)
   const recent = usable.filter((r) => r.startMs >= nowMs - WINDOW_MS)
   const recentCount = recent.length
   const confidence = useDeclared ? 'low' : recentCount >= 4 ? 'high' : 'medium'
 
   const planned = plan(plannedKm, shownM)
+  // Not with pain in the last two weeks: then the caution below is what the runner should read.
+  const sore = recentPain({ checkIns, nowMs, days: 14 }).active
+  const raceDay = planned && !restText && !sore ? raceDayNote({ planned, usable, nowMs }) : null
+  if (raceDay) planned.note = raceDay.note
   const numbers = [
     { label: 'Longest run in the last 30 days', value: longestText },
     { label: 'Date of that run', value: dayText },
@@ -101,6 +103,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     numbers.push({ label: 'Your plan', value: planText(planned.km) })
     numbers.push({ label: 'Compared with your longest run', value: jumpText(planned.jumpPct) })
   }
+  if (raceDay) numbers.push({ label: 'Longest run in the last 16 weeks', value: raceDay.longestText })
 
   const sure = {
     high: `This uses ${recentCount} runs from the last 30 days, so we are fairly sure of the starting point.`,
@@ -114,7 +117,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
 
   return {
     status: 'ok',
-    headline: headline({ limitText, limitKm, planned, painful: restText !== null, ranTodayM, gap, longestM, longestText }),
+    headline: headline({ limitText, limitKm, planned, painful: restText !== null, niggle, ranTodayM, gap, longestM, longestText }),
     detail: restFirst(
       restText,
       `Your longest run in the last 30 days was ${longestText} on ${dayText}. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${sure}${leftOutText(leftOut, nowMs, longestM)}`,
@@ -123,7 +126,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     sure,
     numbers,
     caveat: [
-      restText ? null : (careText({ gap, usable, checkIns, nowMs, pain }) ?? pastInjuryText(profile)),
+      samePlaceText(profile, checkIns, nowMs) ?? (restText ? null : (careText({ gap, usable, nowMs, sore: sore && !niggle }) ?? pastInjuryText(profile))),
       restText || useDeclared ? null : startingPointText(recent, longestM),
       GUIDE_CAVEAT,
     ].filter(Boolean).join(' '),
@@ -131,10 +134,26 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     longestKm: shownTens / 100,
     longestRunId: useDeclared ? null : runId(longestRun.run),
     longestAt,
+    longestUtcOffsetMin,
     basis: useDeclared ? 'declared' : 'runs',
     planned,
     rest: restText !== null,
   }
+}
+
+/** What every answer without a distance has in common. */
+const NO_ANSWER = {
+  confidence: 'low',
+  sure: null,
+  numbers: [],
+  caveat: null,
+  limitKm: null,
+  longestKm: null,
+  longestRunId: null,
+  longestAt: null,
+  longestUtcOffsetMin: null,
+  basis: 'none',
+  planned: null,
 }
 
 /** The text of an answer, with the reason to rest in front when there is one. */
@@ -155,11 +174,9 @@ function leftOutText(leftOut, nowMs, longestM) {
 }
 
 /** A reason to stay well inside the limit, even though the sum allows it. */
-function careText({ gap, usable, checkIns, nowMs, pain }) {
-  if (pain.active) return 'You reported a niggle in the last 7 days, so stay well inside this and keep it easy.'
-  if (recentPain({ checkIns, nowMs, days: 14 }).active) {
-    return 'You reported a sore spot in the last 14 days, so stay well inside this and keep it easy.'
-  }
+function careText({ gap, usable, nowMs, sore }) {
+  // A niggle that is still there opens the headline, so `sore` is only pain that is not said there.
+  if (sore) return 'You reported a sore spot in the last 14 days, so stay well inside this and keep it easy.'
   if (gap && !gap.back) return `Your last recorded run was ${gap.days} days ago, so start well inside this and build back up.`
   if (gap) return `You are just back from a break of ${gap.days} days, so stay well inside this for now.`
   const jump = recentJumps({ usable, nowMs, days: 7 }).pop()
@@ -177,10 +194,38 @@ function startingPointText(recent, longestM) {
   return pace !== null && pace >= 630 ? 'If many of these were walks, start running with a shorter distance than this.' : null
 }
 
-/** Changes the advice, never the number: the evidence is one study of 224 runners. */
+// Changes the advice, never the number: the evidence is one study, and we say how small it was.
+const INJURY_STUDY = 'In one study of 224 runners, those who had been injured before were about twice as likely to be injured again'
+
 function pastInjuryText(profile) {
   if (!Array.isArray(profile?.pastInjuries) || !profile.pastInjuries.length) return null
-  return 'You told us about a past injury. In one study, runners who had been injured before were about twice as likely to be injured again, so leave some room below this.'
+  return `You told us about a past injury. ${INJURY_STUDY}, so leave some room below this.`
+}
+
+/** Pain in the last two weeks in the very place of an old injury. Said whether the answer is a distance or to rest. */
+function samePlaceText(profile, checkIns, nowMs) {
+  const { max, area } = recentPain({ checkIns, nowMs, days: 14 })
+  const name = areaName(area)
+  if (!max || !name || !Array.isArray(profile?.pastInjuries) || !profile.pastInjuries.includes(area)) return null
+  return `Your ${name} is where you told us about a past injury. ${INJURY_STUDY}, so it is worth being extra careful with it.`
+}
+
+/**
+ * A plan far past the limit that is the length of a race. A race somebody trained for is not a training run, and after
+ * easing off for it their last 30 days say little. So the longest run of 16 weeks is put beside it. We do not say yes.
+ */
+function raceDayNote({ planned, usable, nowMs }) {
+  const isRace = DISTANCES.some((d) => d.distanceM >= 5000 && Math.abs((planned.km * 1000) / d.distanceM - 1) <= 0.015)
+  const longest = longestBetween(usable, nowMs - BUILD_MS, nowMs)
+  if (!isRace || !longest || (planned.level !== 'far_over' && planned.level !== 'double')) return null
+  const longestText = formatKmExact(longest.distanceM)
+  const day = formatDay(longest.run.startAt, longest.run.utcOffsetMin)
+  const ratio = (planned.km * 1000) / longest.distanceM
+  const compared = ratio <= 1 ? 'no longer than' : jumpWords(wholePct(ratio))
+  return {
+    longestText,
+    note: `A race you have trained for is a different case from a training run. Your longest run in the past 16 weeks was ${longestText} on ${day}, and ${planText(planned.km)} is ${compared} that. This guide cannot tell you whether to run it.`,
+  }
 }
 
 /** The plan as typed: 8.85 must not turn into 8.9, which would sit on the wrong side of the limit. */
@@ -189,8 +234,15 @@ function planText(km) {
   return Number.isInteger(Math.round(exact * 100) / 10) ? formatKm(exact * 1000) : `${exact.toFixed(2)} km`
 }
 
-function headline({ limitText, limitKm, planned, painful, ranTodayM, gap, longestM, longestText }) {
+function headline({ limitText, limitKm, planned, painful, niggle, ranTodayM, gap, longestM, longestText }) {
   if (painful) return 'Rest today, or keep any run short and easy.'
+  // The niggle comes first: a full limit in front of it reads as leave to run the whole of it.
+  if (niggle && !planned) return `${niggle}. Keep today short and easy, well under ${limitText}.`
+  if (niggle && planned.level === 'within') {
+    return `${niggle}. ${planText(planned.km)} is within the usual limit, but keep it easy and stop if it hurts.`
+  }
+  if (niggle) return `${niggle}, and ${planText(planned.km)} is past the limit of ${limitText}. Keep today short and easy.`
+  if (planned?.note) return `${planText(planned.km)} is far past today's guide of ${limitText} for a training run.`
   if (!planned) {
     if (ranTodayM > 0) return `You already ran ${formatKm(ranTodayM)} today. For one whole run the limit is ${limitText}.`
     if (gap && !gap.back) return `Your last run was ${gap.days} days ago. Keep the first one short, and stay well under ${limitText}.`

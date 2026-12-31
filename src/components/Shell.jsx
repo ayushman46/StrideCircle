@@ -1,12 +1,13 @@
-import { Suspense, useEffect, useRef } from 'react'
+import { Suspense } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { waysIn } from '../lib/access.js'
-import { useCanonical, usePageName } from '../lib/hooks.js'
+import { focusMain, useCanonical, usePageName, usePlace } from '../lib/hooks.js'
 import { useMe } from '../lib/queries.js'
 import Boundary from './Boundary.jsx'
 import { IconMore, IconRace, IconRecords, IconRuns, IconSettings, IconToday, Mark } from './icons.jsx'
 import Loading from './Loading.jsx'
 import Notices from './Notices.jsx'
+import SampleButton from './SampleButton.jsx'
 
 const NAV = [
   ['/today', 'Today', IconToday],
@@ -42,6 +43,10 @@ const PublicLinks = ({ me, pathname }) => {
           Link your watch
         </Link>
       )}
+      {/* The way on from a page of words. The front page and the connect page have this button already. */}
+      {!signedIn && !waysIn(me).linkingOpen && pathname !== '/' && pathname !== '/connect' && (
+        <SampleButton look="button tonal compact" />
+      )}
     </>
   )
 }
@@ -54,18 +59,10 @@ const Shell = () => {
   const { data: me } = useMe()
   const { pathname } = useLocation()
   useCanonical(pathname)
-  const main = useRef(null)
-  const previous = useRef(pathname)
+  usePlace()
   const signedIn = Boolean(me?.user)
   const pageName = usePageName()
   const showNav = signedIn && pathname !== '/welcome'
-
-  useEffect(() => {
-    if (previous.current === pathname) return
-    previous.current = pathname
-    window.scrollTo(0, 0)
-    main.current?.focus({ preventScroll: true })
-  }, [pathname])
 
   return (
     <div className={showNav ? 'shell has-tabs' : 'shell public'}>
@@ -116,8 +113,8 @@ const Shell = () => {
       <p className="visually-hidden" role="status">
         {pageName}
       </p>
-      <main id="main" ref={main} tabIndex={-1}>
-        <Notices onRead={() => main.current?.focus()} />
+      <main id="main" tabIndex={-1}>
+        <Notices onRead={focusMain} />
         <Boundary key={pathname}>
           <Suspense fallback={<Loading />}>
             <Outlet />

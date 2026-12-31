@@ -16,8 +16,8 @@ describe('honestRecords', () => {
     assert.deepEqual(records.map((r) => r.label), ['1 km', '5 km'])
     assert.equal(records[0].nonstop.runId, 'b')
     assert.equal(records[0].differs, false)
-    assert.deepEqual(records[1].nonstop, { sec: 1700, runId: 'a', startAt: runs[0].startAt })
-    assert.deepEqual(records[1].watch, { sec: 1500, pausedSec: 400, runId: 'b', startAt: runs[1].startAt })
+    assert.deepEqual(records[1].nonstop, { sec: 1700, runId: 'a', startAt: runs[0].startAt, utcOffsetMin: 0 })
+    assert.deepEqual(records[1].watch, { sec: 1500, pausedSec: 400, runId: 'b', startAt: runs[1].startAt, utcOffsetMin: 0 })
     assert.equal(records[1].differs, true)
   })
   test('a watch record with no unbroken run behind it still differs', () => {
@@ -49,6 +49,7 @@ describe('raceRange', () => {
       distanceM: 5000,
       sec: 1500,
       date: recent5k.startAt,
+      utcOffsetMin: 0,
       runId: 'five',
     })
   })
@@ -68,17 +69,18 @@ describe('raceRange', () => {
     const answer = race(everyday, 5000)
     assert.ok(answer.lowSec < 1500 * 0.85 && answer.highSec > 1500 && answer.midSec < 1500)
     assert.equal(answer.confidence, 'low')
-    assert.match(answer.headline, /not seen you run hard/)
+    assert.match(answer.headline, /too wide to plan on/)
+    assert.match(answer.detail, /not seen you run hard/)
     assert.match(answer.caveat, /race faster than they train/)
   })
   test('a run much quicker than usual, or with a much higher heart rate, counts as hard', () => {
     const easy = (more) => Array.from({ length: 8 }, (_, i) => makeRun({ startAt: ago(5 + i * 4), distanceM: 6000, pace: 365, ...more }))
     const quick = race([...easy(), recent5k], 5000)
-    assert.match(quick.headline, /honestly aim/)
+    assert.match(quick.headline, /^Your training points to/)
     assert.equal(quick.confidence, 'medium')
     const slightly = makeRun({ startAt: ago(3), distanceM: 6000, avgHr: 172, efforts: [effort(5000, 1700)] })
-    assert.match(race([...easy({ avgHr: 150 }), slightly], 5000).headline, /honestly aim/)
-    assert.match(race([...easy({ avgHr: 170 }), slightly], 5000).headline, /not seen you run hard/)
+    assert.match(race([...easy({ avgHr: 150 }), slightly], 5000).headline, /^Your training points to/)
+    assert.match(race([...easy({ avgHr: 170 }), slightly], 5000).sure, /not seen you run hard/)
   })
   test('a hot or hilly race leaves room for a cool, flat one', () => {
     const hot = race([{ ...raced5k, weather: { apparentC: 30 } }], 5000)

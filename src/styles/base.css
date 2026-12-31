@@ -119,17 +119,26 @@ h3 {
 }
 
 /*
-  The one highlighted figure on a screen. A block of its own: it stays in one piece, and wraps inside itself only
-  when it is wider than the line (a long figure, a narrow phone, very large text).
+  The one highlighted figure on a screen. Part of the sentence and not a block in it: a block would put a space
+  before the full stop that follows, and a screen reader would then read "56:42" and "." apart.
 */
 mark {
-  display: inline-block;
-  max-width: 100%;
-  background: var(--accent-soft);
+  position: relative;
+  z-index: 0;
+  background: none;
   color: var(--accent-ink);
+  padding: 0 0.12em;
+  margin: 0 -0.06em;
+}
+
+/* The tint, a little lower than the letters' own box, so that it clears the lines above and below. */
+mark::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0.09em 0;
   border-radius: var(--radius-xs);
-  padding: 0.06em 0.12em;
-  margin: -0.06em -0.06em;
+  background: var(--accent-soft);
 }
 
 strong,
@@ -143,8 +152,10 @@ a {
   text-underline-offset: 0.2em;
 }
 
-a:hover {
-  color: var(--accent-press);
+@media (hover: hover) {
+  a:hover {
+    color: var(--accent-press);
+  }
 }
 
 button,
@@ -206,13 +217,33 @@ main:focus {
 
 /* ------------------------------------------------------------------ helpers */
 
-/* A highlighted figure and the full stop after it stay on one line. */
+/*
+  A highlighted figure and the full stop after it stay on one line, unless the line is too short for it: a long
+  figure, a narrow phone, very large text. In rem, so it follows the reader's text size.
+*/
 .keep {
   white-space: nowrap;
 }
 
-.keep mark {
-  white-space: normal;
+:is(h1, h2, h3):has(> .keep) {
+  container-type: inline-size;
+}
+
+@container (max-width: 15rem) {
+  .keep {
+    white-space: normal;
+  }
+
+  /* On two lines the tint follows the words. */
+  .keep mark {
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    background: var(--accent-soft);
+  }
+
+  .keep mark::before {
+    content: none;
+  }
 }
 
 .visually-hidden {
@@ -255,4 +286,18 @@ form.stack > * + * {
 [role='alert']:empty,
 [role='status']:empty {
   position: absolute;
+}
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/* The tint behind the figure is a background, and those are taken away: the system's own highlight marks it. */
+@media (forced-colors: active) {
+  mark {
+    background: Mark;
+    color: MarkText;
+  }
+
+  mark::before {
+    content: none;
+  }
 }

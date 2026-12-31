@@ -55,7 +55,7 @@
   color: var(--ink);
 }
 
-/* How sure we are, said in words. The three marks repeat the words; they are not a score. */
+/* How sure we are, said in words. The marks repeat the words; they are not a score. */
 /* The words go under the marks when there is no room beside them (very large text on a phone). */
 .sure {
   display: flex;
@@ -134,9 +134,11 @@ li > .numbers > .numbers-body {
   display: none;
 }
 
-.numbers > summary:hover,
-.drawer > summary:hover {
-  color: var(--accent-press);
+@media (hover: hover) {
+  .numbers > summary:hover,
+  .drawer > summary:hover {
+    color: var(--accent-press);
+  }
 }
 
 .numbers > summary:focus-visible {
@@ -157,8 +159,10 @@ li > .numbers > .numbers-body {
     transform var(--dur-move) var(--ease-settle);
 }
 
-summary:hover .chev {
-  background: var(--accent-soft-press);
+@media (hover: hover) {
+  summary:hover .chev {
+    background: var(--accent-soft-press);
+  }
 }
 
 .chev svg {
@@ -260,9 +264,11 @@ details[open] > summary .chev {
     transform var(--dur-press) var(--ease-soft);
 }
 
-.button:hover {
-  background: var(--accent-press);
-  color: var(--on-accent);
+@media (hover: hover) {
+  .button:hover {
+    background: var(--accent-press);
+    color: var(--on-accent);
+  }
 }
 
 .button:active {
@@ -283,9 +289,11 @@ details[open] > summary .chev {
   color: var(--accent-ink);
 }
 
-.button.tonal:hover {
-  background: var(--accent-soft-press);
-  color: var(--accent-ink);
+@media (hover: hover) {
+  .button.tonal:hover {
+    background: var(--accent-soft-press);
+    color: var(--accent-ink);
+  }
 }
 
 /* Deleting and unlinking. */
@@ -294,10 +302,12 @@ details[open] > summary .chev {
   color: var(--surface);
 }
 
-.button.danger:hover {
-  background: var(--caution);
-  color: var(--surface);
-  box-shadow: inset 0 0 0 2px var(--ink);
+@media (hover: hover) {
+  .button.danger:hover {
+    background: var(--caution);
+    color: var(--surface);
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
 }
 
 /* On the pine panel. */
@@ -306,9 +316,11 @@ details[open] > summary .chev {
   color: var(--panel-ink);
 }
 
-.button.on-panel:hover {
-  background: var(--on-panel-soft);
-  color: var(--panel-ink);
+@media (hover: hover) {
+  .button.on-panel:hover {
+    background: var(--on-panel-soft);
+    color: var(--panel-ink);
+  }
 }
 
 .button.ghost-on-panel {
@@ -317,9 +329,11 @@ details[open] > summary .chev {
   box-shadow: inset 0 0 0 1.5px var(--on-panel-edge);
 }
 
-.button.ghost-on-panel:hover {
-  background: var(--panel-quiet);
-  color: var(--on-panel);
+@media (hover: hover) {
+  .button.ghost-on-panel:hover {
+    background: var(--panel-quiet);
+    color: var(--on-panel);
+  }
 }
 
 .button:disabled,
@@ -333,7 +347,7 @@ details[open] > summary .chev {
 
 .button.compact {
   min-height: var(--target);
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-2) min(var(--space-5), 6vw);
   font-size: var(--text-sm);
 }
 
@@ -387,8 +401,10 @@ details[open] > summary .chev {
   margin-bottom: calc((var(--line) - var(--target)) / 2);
 }
 
-.text-link:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .text-link:hover {
+    text-decoration: underline;
+  }
 }
 
 .text-link svg {
@@ -424,14 +440,17 @@ details[open] > summary .chev {
   text-align: left;
 }
 
-.link-button:hover {
-  color: var(--accent-press);
-  text-decoration: underline;
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .link-button:hover {
+    color: var(--accent-press);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+  }
 }
 
-.link-button:disabled {
+.link-button:disabled,
+.link-button[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
   text-decoration: none;
@@ -671,6 +690,22 @@ textarea.input {
   resize: vertical;
 }
 
+/*
+  A date. Safari on an iPhone draws it as a button of its own width with the day in the middle, and with no height at
+  all while it is empty. Without that look it is a field like the others, and it still opens the calendar.
+*/
+input[type='date'].input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  text-align: left;
+}
+
+.input::-webkit-date-and-time-value {
+  min-height: var(--lh-lg);
+  text-align: left;
+}
+
 /* Hours, minutes, seconds: three small fields side by side. */
 .time-fields {
   display: flex;
@@ -720,8 +755,10 @@ textarea.input {
     box-shadow var(--dur-press) var(--ease-soft);
 }
 
-.check:hover {
-  box-shadow: inset 0 0 0 1.5px var(--control);
+@media (hover: hover) {
+  .check:hover {
+    box-shadow: inset 0 0 0 1.5px var(--control);
+  }
 }
 
 .check:has(input:checked) {
@@ -841,8 +878,10 @@ textarea.input {
     box-shadow var(--dur-press) var(--ease-soft);
 }
 
-.choice input:hover + span {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+@media (hover: hover) {
+  .choice input:hover + span {
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
 }
 
 .choice input:active + span {
@@ -889,9 +928,11 @@ textarea.input {
   font-weight: var(--weight-strong);
 }
 
-.choices.segments .choice input:hover + span {
-  box-shadow: none;
-  color: var(--ink);
+@media (hover: hover) {
+  .choices.segments .choice input:hover + span {
+    box-shadow: none;
+    color: var(--ink);
+  }
 }
 
 .choices.segments .choice input:checked + span {
@@ -928,6 +969,7 @@ fieldset:has(> .choices.segments) {
   min-height: 5.75rem;
 }
 
+/* Inside the limit is plain, not green: it means "no reason found to run less", and green would say "safe". */
 .verdict {
   display: flex;
   flex-wrap: wrap;
@@ -936,7 +978,7 @@ fieldset:has(> .choices.segments) {
   align-content: center;
   padding: var(--space-4) min(var(--space-4), 5vw);
   border-radius: var(--radius-md);
-  background: var(--accent-soft);
+  background: var(--sunken);
   color: var(--ink);
 }
 
@@ -948,7 +990,6 @@ fieldset:has(> .choices.segments) {
 
 .verdict strong {
   display: block;
-  color: var(--accent-ink);
 }
 
 .verdict p + p {
@@ -959,7 +1000,7 @@ fieldset:has(> .choices.segments) {
 
 .verdict .glyph {
   background: var(--surface);
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .verdict.over {
@@ -978,7 +1019,6 @@ fieldset:has(> .choices.segments) {
 .verdict.idle {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  background: var(--sunken);
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
@@ -1007,6 +1047,37 @@ fieldset:has(> .choices.segments) {
 
 .notice:has(> .notice-title) {
   padding: var(--card-pad);
+}
+
+/* Further messages, folded: one row each, the first and the last flush with the card as the rows of any card are. */
+.notice.folded {
+  padding-block: var(--space-3);
+}
+
+.notice.folded > .drawer {
+  margin: 0;
+}
+
+.notice.folded > .drawer:first-child {
+  margin-top: calc(var(--space-2) * -1);
+  border-top: 0;
+}
+
+.notice.folded > .drawer:last-child {
+  margin-bottom: calc(var(--space-2) * -1);
+}
+
+.notice.folded .drawer-body > p {
+  max-width: var(--measure);
+}
+
+.notice.folded .drawer-body > .button {
+  justify-self: start;
+}
+
+/* However wide the page, a message is read in lines of a comfortable length. */
+.notices > .notice > p {
+  max-width: var(--measure);
 }
 
 /* Something to do: agree again, link a watch again, read a message from us. */
@@ -1101,14 +1172,18 @@ fieldset:has(> .choices.segments) {
   margin-left: auto;
 }
 
-.run-row:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .run-row:hover {
+    color: var(--ink);
+  }
 }
 
-.run-row:hover .when b {
-  text-decoration: underline;
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .run-row:hover .when b {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+  }
 }
 
 .run-row .when {
@@ -1135,8 +1210,10 @@ fieldset:has(> .choices.segments) {
   white-space: nowrap;
 }
 
-.run-row:hover .dist svg {
-  stroke: var(--accent);
+@media (hover: hover) {
+  .run-row:hover .dist svg {
+    stroke: var(--accent);
+  }
 }
 
 .run-row .dist svg {
@@ -1435,11 +1512,12 @@ fieldset:has(> .choices.segments) {
 /* On a phone the save button stays in reach, above the tab bar, while the form scrolls under it. */
 .checkin-save {
   position: sticky;
-  bottom: calc(min(3.5rem, 18vw) + var(--space-6) + env(safe-area-inset-bottom, 0px));
+  /* Its foot is tucked behind the tab bar, so no strip of the form shows between the two. */
+  bottom: calc(min(3.5rem, 18vw) + var(--space-3) + env(safe-area-inset-bottom, 0px));
   z-index: 1;
   /* Its own room above and below is for when it is pinned. In its place it takes no more than any other row. */
-  margin-block: calc(var(--space-3) * -1);
-  padding: var(--space-3) 0;
+  margin-block: calc(var(--space-3) * -1) calc(var(--space-5) * -1);
+  padding: var(--space-3) 0 var(--space-5);
   background: var(--ground);
   /* Hides the hairline some browsers draw around a pinned layer. */
   box-shadow: 0 0 0 2px var(--ground);
@@ -1450,16 +1528,131 @@ fieldset:has(> .choices.segments) {
   box-shadow: 0 0 0 2px var(--surface);
 }
 
+/*
+  The pinned button cannot leave the form. While only the top of the form is in view it would stand on the first
+  question, so that question lies over it: the button comes out from under it once there is room below.
+*/
+.checkin > fieldset:first-child {
+  position: relative;
+  z-index: 2;
+  margin-block: calc(var(--space-3) * -1);
+  padding-block: var(--space-3);
+  background: var(--ground);
+}
+
+.card .checkin > fieldset:first-child {
+  background: var(--surface);
+}
+
+/* A fieldset is painted from the middle of its legend down, so the legend covers its own upper half. */
+.checkin > fieldset:first-child > legend {
+  width: 100%;
+  background: inherit;
+}
+
 @media (max-width: 64.99rem) {
   html:has(.checkin-save) {
-    scroll-padding-bottom: calc(min(3.5rem, 18vw) + 8rem);
+    scroll-padding-bottom: calc(min(3.5rem, 18vw) + 8rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
-@media (min-width: 65rem) {
+/* Nor on a phone held on its side, or with the keyboard up where that makes the page lower: there is no room to pin it. */
+@media (min-width: 65rem), (max-height: 30rem) {
   .checkin-save {
     position: static;
     margin-block: 0;
     padding: 0;
+  }
+
+  html:has(.checkin-save) {
+    scroll-padding-bottom: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/*
+  In forced colours the browser takes away every background and shadow, and here the edge of each card and control
+  is one of those. So everything that was a surface gets a line, every control an edge of its own, and whatever
+  is chosen takes the system's highlight. Outlines for what cannot take focus, so nothing changes size.
+*/
+@media (forced-colors: active) {
+  .card,
+  .notice,
+  .offer,
+  .sure,
+  .verdict,
+  .check,
+  .chip,
+  .choices.segments,
+  .brand-letter,
+  .step-number,
+  .hold-lane {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  .hold span {
+    outline: 1px solid GrayText;
+  }
+
+  .button,
+  .field-box input,
+  .input,
+  .check input,
+  .choice span {
+    border: 2px solid ButtonText;
+  }
+
+  .button:disabled,
+  .button[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  /* Inside the one pill only the chosen name has an edge. */
+  .choices.segments .choice span {
+    border: 0;
+  }
+
+  /* What is chosen. */
+  .choice input:checked + span,
+  .choices.segments .choice input:checked + span,
+  .check input:checked {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .check input:checked::after {
+    border-color: HighlightText;
+  }
+
+  /* These fields drew their own ring with a shadow. */
+  .input:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .field-box input[aria-invalid='true'],
+  .input[aria-invalid='true'] {
+    border-style: dashed;
+  }
+
+  /* Small marks that were a fill and nothing else. */
+  .sure-marks span,
+  .chip .dot,
+  .plain-list > li::before,
+  .divide {
+    background: CanvasText;
+  }
+
+  .sure-marks span {
+    border: 1px solid CanvasText;
+  }
+
+  .sure-marks .off {
+    background: Canvas;
   }
 }

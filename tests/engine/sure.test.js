@@ -147,8 +147,8 @@ describe('the exact sentences', () => {
       const run = makeRun({ startAt: ago(1), weather: weather(15), elevationGainM: 20, sleepMin: 440, ...fields })
       return explainRun({ run, runs: [...history(count), run], checkIns: [] })
     }
-    assert.equal(explain({ pace: 360, weather: weather(30) }).sure, 'We are fairly sure, because there are plenty of similar runs to compare with.')
-    assert.equal(explain({ pace: 360, weather: weather(30) }, 4).sure, 'We are moderately sure, because there are only a few similar runs to compare with.')
+    assert.equal(explain({ pace: 360, elevationGainM: 200 }).sure, 'We are fairly sure, because there are plenty of similar runs to compare with.')
+    assert.equal(explain({ pace: 360, elevationGainM: 200 }, 4).sure, 'We are moderately sure, because there are only a few similar runs to compare with.')
     assert.equal(explain({ pace: 360, sleepMin: 300 }).sure, 'We are not very sure, because we cannot measure how much that mattered.')
     assert.equal(explain({ pace: 400 }).sure, 'We are not guessing further, because many everyday things never show up in the data.')
     assert.equal(explain({ pace: 330 }, 4).sure, 'We are moderately sure, because there are only a few similar runs to compare with.')

@@ -14,7 +14,7 @@ test.describe('npm start', () => {
   test('npm start: a runner can link, read every answer, sync again and log out', async ({ page, brands }) => {
     await usesNode(page)
     await arrive(page, brands)
-    for (const [name, text] of [['Runs', /You ran/], ['Race', /honestly aim for/], ['Records', /without stopping is/]]) {
+    for (const [name, text] of [['Runs', /You ran/], ['Race', /Your training points to/], ['Records', /without stopping is/]]) {
       await nav(page, name).click()
       await expect(heading(page)).toHaveText(text)
       await page.reload()

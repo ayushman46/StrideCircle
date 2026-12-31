@@ -27,10 +27,11 @@ Everything is in one Supabase (Postgres) project, in the region chosen when it w
 | Race ranges with the time each was worked out, and the run or race behind it. One is saved whenever it changes: after a sync, after the runner changes an answer or a race time, and when they open the Race page and it shows a range that differs from the last one saved. Only for 5 km, 10 km, half marathon, marathon and the runner's goal distance | `sc_predictions` | To check them against real results. A race is compared with the last range from before it started |
 | Each yes or no: over 18, storage, AI, with the time and wording version | `sc_consents` | Proof of what was agreed |
 | One line for each day the runner opened the site. A date, no time | `sc_visits` | To count how many come back |
+| A support code of eight random letters and digits, made the first time the runner opens the site after linking. It is worked out from nothing, and it cannot be used to sign in | `sc_users.profile` | So a runner who writes to us can say which account is theirs, since we hold no email address. It is shown in Settings and is in the download |
 | Our own registration at COROS, encrypted. Nothing about a runner | `sc_provider_clients` | To connect to COROS |
 | Messages we have to give runners, such as about a data leak: title, text, time, and for whom | `sc_notices` | To tell them inside the site, since we hold no email address |
 | Which runner has read which message, and when | `sc_notice_reads` | To stop showing it |
-| Counters, each stored under a keyed hash and never under the address or id itself: requests from one visitor's address, requests by one runner, files fetched from COROS for one watch account in each hour, link attempts already used, and pauses a brand asked for | `sc_limits` | To slow down misuse and to keep to the brands' limits. The nightly job removes each row when its period is over |
+| Counters, each stored under a keyed hash and never under the address or id itself: requests from one visitor's address, requests by one runner, files fetched from COROS for one watch account in each hour, whether COROS was asked for that account's runs in the last hour, when that account's files of the day are free again, link attempts already used, and pauses a brand asked for. Also whether the nightly job is at work, which is about nobody | `sc_limits` | To slow down misuse and to keep to the brands' limits. The nightly job removes each row when its period is over |
 
 ## Read once, never stored
 
@@ -63,7 +64,7 @@ Page scripts cannot read any of them. There are no tracking cookies, and nothing
 | The watch brand | Proof of our access, and requests for runs and sleep. We also give Polar an id made from its own account id | While linked, and once more to end the link |
 | Everyone | Two totals across all runners: races, and how many finished inside our range | Only from 20 races by at least 10 runners. Nobody counts with more than their 3 latest races |
 
-Nothing that may rest on Garmin data goes to Groq unless `GARMIN_AI_ALLOWED=true`. The site has no adverts and no analytics service.
+Nothing that may rest on Garmin data goes to Groq unless `GARMIN_AI_ALLOWED=true`, and nothing that may rest on Fitbit data unless `FITBIT_AI_ALLOWED=true`. A run two watches recorded is held back if either copy came from a brand that is not allowed. The site has no adverts and no analytics service.
 
 ## How long it is kept
 

@@ -4,6 +4,7 @@ import { checkInRoutes } from './checkins.js'
 import { connectRoutes } from './connect.js'
 import { demoRoutes } from './demo.js'
 import { runRoutes } from './runs.js'
+import { statusRoutes } from './status.js'
 import { systemRoutes } from './system.js'
 
 /**
@@ -12,5 +13,5 @@ import { systemRoutes } from './system.js'
  * head: false when a GET does something and must not answer HEAD. bodyLimit: bytes.
  */
 export const routes = [
-  ...accountRoutes, ...connectRoutes, ...demoRoutes, ...runRoutes, ...answerRoutes, ...checkInRoutes, ...systemRoutes,
+  ...accountRoutes, ...connectRoutes, ...demoRoutes, ...runRoutes, ...answerRoutes, ...checkInRoutes, ...systemRoutes, ...statusRoutes,
 ]

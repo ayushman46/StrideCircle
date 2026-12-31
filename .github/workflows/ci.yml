@@ -13,8 +13,10 @@ jobs:
       matrix:
         task: [lint, test, build]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -27,10 +29,104 @@ jobs:
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run test:e2e
+  # Builds the image a container host would run, starts it with the sample runner only, and asks it a few things.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ORIGIN: https://ci.example
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
+      - run: docker build --build-arg VITE_CONTACT_EMAIL=help@ci.example -t stride-circle:ci .
+      - name: Start it with the sample runner only
+        # The session secret is made here and thrown away with the container. The memory is what docs/HOSTING.md asks for.
+        run: |
+          docker run -d --name site --memory 1g -p 127.0.0.1:8080:8080 \
+            -e STORE=sample -e APP_BASE_URL="$ORIGIN" -e SESSION_SECRET="$(openssl rand -base64 48)" stride-circle:ci
+      - run: bash tests/deploy/check-site.sh http://127.0.0.1:8080 "$ORIGIN"
+      - name: It runs without root, and stops cleanly when told to
+        run: |
+          test "$(docker exec site id -u)" != 0
+          docker stop -t 30 site
+          docker logs site
+          test "$(docker inspect -f '{{.State.ExitCode}}' site)" = 0
+          docker logs site 2>&1 | grep -q '^Stopped\.$'
+      - if: failure()
+        run: docker logs site || true
+  # The setup script on a real Postgres: twice on an empty database, then as an update of the first release's database.
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [15, 17] # what Supabase projects run
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: postgres # of a database that lives for this job only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
+          fetch-depth: 0 # the first release's script is read from history
+      - run: bash tests/sql/check-schema.sh
+  # The whole site on a real Postgres: the store's contract, the API tests and the browser tests.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres # of a database that lives for this job only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false # nothing here pushes, so the token is not left on disk for later steps
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:postgres
+  # Packages that reach the site, against the public list of known faults.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm audit --omit=dev --audit-level=high

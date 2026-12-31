@@ -48,6 +48,7 @@ Track = {                                     // lives only in memory during imp
 CheckIn = { id, userId, runId, at, pain, area, side, effort, note }
   // pain: 0 none, 1 niggle, 2 sore, 3 made me stop. effort: 1..10 or null. runId may be null.
   // area: 'foot'|'ankle'|'achilles'|'calf'|'shin'|'knee'|'it_band'|'hamstring'|'quad'|'hip'|'glute'|'groin'|'back'|'other'|null
+  // A check-in may also say 'chest' (chest pain, trouble breathing, feeling faint). A past injury may not.
   // side: 'left'|'right'|'both'|null
 Profile = { declaredLongestKm, declaredLongestAt, declaredRace: { distanceM, timeSec, date }|null,
             pastInjuries: [area], goalDistanceM, planWanted,
@@ -55,6 +56,27 @@ Profile = { declaredLongestKm, declaredLongestAt, declaredRace: { distanceM, tim
 ```
 
 Raw GPS and per-second samples are discarded after import. We keep the calculated efforts and splits only.
+
+### The day of a run
+
+A run belongs to the day on its runner's own clock when it began, never to the day where the person reading is. `startAt` is UTC and
+`utcOffsetMin` is how far the watch was ahead of UTC at that moment (whole minutes, -720 to 840), so a journey or a change of the clocks
+afterwards moves nothing. Three rules keep every page, every sentence and the download on the same day:
+
+- **One function.** `runClock(startAt, utcOffsetMin)` in `shared/engine/format.js` gives '2026-03-12T00:30', and `runDay` its first ten
+  characters. The engine's `formatDay`, the server's `localDay` and the website's `formatRunDay`, `formatRunDayShort`, `formatRunDate`,
+  `formatRunMonth` and `formatRunTime` (`src/lib/format.js`) all go through it. The website's plain `formatDay` is for a day the runner typed
+  in (a race, a longest run: shown as it is, for everybody) and for a moment that is not a run (today, a check-in, a notice: the reader's own
+  day). `tests/web/run-days.test.js` fails when a page gives it the start of a run.
+- **The offset travels with the start.** Wherever the API sends the start of a run it sends that run's `utcOffsetMin` beside it: a run, a
+  record (`nonstop`, `watch`), a run before a pain (`runsBefore`), a race in the history (`date`), the run a range rests on (`basis.date`)
+  and the longest run behind today's distance (`longestAt` with `longestUtcOffsetMin`). Where that field holds a day the runner typed in,
+  the offset is null. The download adds `localDay` to every run.
+  A range saved before `basis` had the offset differs from today's by that field, so each runner's ranges are saved once more: a row for
+  each distance, once.
+- **A missing offset is UTC.** `offsetOf` in `shared/engine/util.js` reads anything that is not a whole number from -720 to 840 as 0. That
+  is what the server stores when nothing better is known: an import takes the offset from the brand, else from the watch file, else guesses
+  it from the longitude and the runner's own offset (`guessOffsetMin`), and `cleanRun` stores 0 for whatever is still missing or impossible.
 
 ## Engine (`shared/engine/index.js` re-exports everything)
 
@@ -69,8 +91,8 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - `nonstopSec`: fastest window for the distance containing no pause of 10 s or longer. `watchSec`: fastest window on the timer clock
     (pauses hidden), with `watchPausedSec` = pause time inside that window. Interpolate at window edges. Linear-time two-pointer.
   - Smooth altitude before summing gain (ignore changes under 2 m).
-- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, basis, planned, rest }`
-  - Longest single run in the last 30 days, plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
+- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
+  - Longest single run in the last 30 days (as shown: rounded down to 10 m), plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
   - `planned`: `{ km, jumpPct, level }`, level 'within' (<=10%), 'over' (10-30%), 'far_over' (>30-100%), 'double' (>100%).
@@ -78,37 +100,69 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Pain >= 2 in the last 7 days, or a `see_physio` pattern, sets `rest: true`: the headline says rest and the UI hides the distance.
   - A past injury adds a line of caution. It never changes the number.
   - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
-- `honestRecords({ runs })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt }|null, watch: { sec, pausedSec, runId, startAt }|null, differs }] }`
-- `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, runId } }`
-  - Riegel `t2 = t1 * (d2/d1)^1.06` from `nonstopSec` efforts (official race times when set) and `declaredRace`, last 90 days, effort >= 1500 m
-    and target no more than 4.5x the effort. Best (lowest) prediction is `midSec`.
-  - Range: fast side 2%, slow side 3%, both widened by 1.5% per doubling between effort and target, 1% per 30 days of age, and slow side
-    +2% when the basis is not a race. `status`: 'ok'|'needs_input'. Longest run under half the target distance (10 km and up) lowers confidence and adds a caveat.
-- `scorePredictions({ predictions, races })` -> `{ items: [{ raceRunId, distanceM, date, lowSec, highSec, actualSec, inside, missSec, missPct, reconstructed }], hits, total }`
+- `honestRecords({ runs, nowIso })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }] }`
+- `raceRange({ runs, profile, distanceM, nowIso })` -> adds `{ distanceM, lowSec, midSec, highSec, basis: { kind, distanceM, sec, date, utcOffsetMin, runId } }`
+  - Efforts: `nonstopSec` stretches of 1,500 m or more, official race times (they replace the watch's time for that race) and
+    `declaredRace`, from the last 90 days, each at least the target / 4.5 long. A time no human could run is left out; the server
+    refuses one where it is typed, with the same test (`isPossibleTime`).
+  - Every effort gets its own range for the target (`rangeFrom`), starting from Riegel `t2 = t1 * (d2/d1)^1.06`:
+    - Room to go faster, for training runs only: down to a 5 km race at 0.8 of the runner's usual pace of the last 90 days, the effort
+      first read as the 5 km pace it is worth. At most 18%; 12% when fewer than 4 runs say what is usual; under 6% when the heart
+      rate was 15+ beats above usual. The room ends at what any race on file is worth over that distance, with 1.5% leeway per
+      doubling between the two.
+    - Middle: the time, less half the room and half of what heat and hills cost that day (at most 6%), plus half of what a break
+      costs (0.2% a day from day 10, at most 12%). A target of 30 km or more from a shorter effort adds 2% to 12%, by how short the
+      longest run is.
+    - Spread: 3.5%, +1.5% per doubling between effort and target, +2% on a treadmill. Fast end: the room comes off first, then
+      conditions and spread. Slow end: spread, +1% per 30 days of age, +up to 5% for a short longest run (10 km and up), scaled
+      by (1 - 3 x room), plus the whole break cost. A race's age widens its fast end too; a training run's does not.
+  - The answer takes each end from the effort that puts it earliest. `basis` is the effort with the fastest middle. With a race on
+    file, a training run's room cannot put the fast end before the race's own.
+  - So, with everything else the same: a faster race or training run never moves an end later; a longer target never gets a
+    shorter time or a faster pace; a slower effort of the same length in the same conditions changes nothing. One exception: an
+    older race can open the fast end as far as that race alone would. `tests/engine/second-sum.test.js` holds these.
+  - The range is meant to hold about 8 in 10 races. `status`: 'ok'|'needs_input'. Room of 6% or more reads "we have not seen you
+    run hard" with low confidence. Longest run under half the target distance (10 km and up) lowers confidence and adds a caveat.
+- `scorePredictions({ predictions, races })` -> `{ items: [{ raceRunId, distanceM, date, utcOffsetMin, lowSec, highSec, actualSec, inside, missSec, missPct, reconstructed }], hits, total }`
   - Uses the latest prediction made BEFORE the race started. Never one made after.
+  - The race's time is the official time, or else the non-stop stretch within 2% of the race distance. A race with neither is not scored.
 - `explainRun({ run, runs, checkIns })` -> adds `{ verdict: 'slower'|'faster'|'usual'|'not_enough', deltaSecPerKm, deltaPct, comparedWith, reasons }`
   - Similar runs: same sport, distance within 25%, previous 120 days, excluding this run; need 3. Compare timer pace with the median.
-  - 'usual' when the difference is under max(2%, median absolute deviation %).
-  - `reasons: [{ kind, strength: 'likely'|'possible', text, numbers }]`, best first. Kinds: `hills`, `heat`, `easier_effort`, `harder_effort`, `stops`, `sleep`.
+  - 'usual' when the difference is under max(2%, 1.5 x median absolute deviation %): half of all ordinary runs are further from
+    the middle than the deviation itself. `deltaSecPerKm` is the gap between the two paces as shown, each rounded to a second.
+  - `reasons: [{ kind, strength: 'likely'|'possible', text, numbers }]`, best first. Kinds: `hills`, `heat`, `easier_effort`, `harder_effort`, `day_before`, `stops`, `sleep`.
     A reason must point the same way as the verdict, except `stops`, which explains clock time rather than pace.
     `heat`: this run at least 4 C (apparent) hotter than the similar-run median and at least 22 C. Use the runner's own hot runs for a number if there are 3 or more.
-    `sleep`: under 6 h and 60+ min below their median. Strength is always 'possible', with no number for the effect.
+    A reason is named only when it explains a fifth of the change or more, and is 'likely' from 35% (heat: 0.35% per degree, or the runner's own hot runs).
+    `sleep`: under 6 h and 60+ min below their median over all runs of the 120 days before, similar or not (3 or more with sleep).
+    Not named when 3+ of their own short nights were no slower. Strength is always 'possible', with no number for the effect.
     `easier_effort`: average HR 6+ bpm below the median, or effort <= 3. An easy run is not a bad run: say so. Never call a hard effort "recovery".
   - No matching reason: say plainly that the data does not explain it.
-- `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio', area, side, count, headline, detail, runsBefore }`
+- `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio'|'stop', area, side, count, headline, detail, runsBefore }`
+  - `stop`: any check-in with area 'chest' and pain >= 1, however old, until the runner removes it (`checkInIds`). Then every answer
+    about running stops and says the same thing: `safeDistance` and `raceRange` have `status: 'stop'`, `weeklyAction` has kind
+    `medical_stop`, `simplePlan` has `status: 'stop'` and no days. No physiotherapist, no cause, no distance. `loadRunner` reads
+    chest check-ins whatever their date. AI never rewords an answer that names a doctor (`reason: 'health'`).
+  - Pain in a named place says "a physiotherapist"; with any pain of the last 3 weeks in no named place, "a doctor or a physiotherapist".
+  - `runsBefore: [{ runId, startAt, utcOffsetMin, distanceM, longestBeforeM, jumpPct }]`
   - `see_physio`: same area with pain >= 1 on 3+ separate days in 21 days, or pain 3 on any day in 14, or 2+ days rising to >= 2.
   - `runsBefore`: runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
-- `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
+- `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: medical_stop, see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
 - `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the safe limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active.
 - `mergeRuns(runs)` -> runs with duplicates from two brands removed (same start within 3 min and distance within 5%); keeps the richest `detail`.
 - `factsForAi(kind, answer)` -> small plain object of finished numbers only: no ids, names, coordinates, notes or dates finer than a day.
 - `checkAiText(text, facts)` -> `{ ok, reason }`. Rejects text with any number not present in `facts` (allow rounding shown in facts and words such as "one"), over 600 characters, or medical/diagnostic or guarantee wording.
-- `format.js`: `formatClock(sec)` -> '23:48' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '6 min 52 s'.
+- `format.js`: `formatClock(sec)` -> '23:48' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '6 min 52 s',
+  `runClock(startAt, utcOffsetMin)` -> '2026-03-12T00:30', `runDay` -> '2026-03-12', `formatDay(iso, utcOffsetMin)` -> '12 Mar'. See "The day of a run".
 
 ## Store (`server/store/index.js` -> `getStore()`)
 
 `STORE=memory` (dev and test default) or `STORE=supabase` (required in production). The dev server must never pick Supabase just because
 its keys are in `.env`. Memory and Supabase implement and pass the same contract test (Supabase tested against a fake client).
+`npm run test:postgres` runs that contract, the API suites and the browser suite on a real Postgres through the database driver
+(`tests/support/postgres/README.md`). The memory store refuses what Postgres refuses (`server/store/checks.js`): a value that is not
+valid text, a number that does not fit its column, an id or a time that is not one. So a test on the memory store fails where the
+database would.
 `STORE=sample` is the site before it has a database, see below.
 
 ```
@@ -166,6 +220,13 @@ one-range-a-day key on `sc_predictions` in place. `tests/server/schema.test.js` 
 both earlier copies and gave the same columns, keys, indexes, functions and rights as a new one, 216 lines compared. Adding the
 `fast_splits` column rewrites `sc_runs` under a lock: seconds for thousands of runs, so run it in a quiet hour once there are many.
 
+**Changing a function the running server calls takes two releases.** The script and the server are not put live in the same moment.
+Run first, a script that drops or reshapes a function leaves the server that is still live calling something that is gone; deployed
+first, the new server calls something that is not there yet. `sc_count_hit` went from two arguments to three in one step, which is
+safe only while no database has runners. From the first real runner on: add the new form under a new name or with a new argument
+list and keep the old one, run the script, deploy the server, and drop the old form in the script of the release after. Both forms can
+live side by side: the API picks a function by the names of the arguments it is sent.
+
 ### What a page reads
 
 No page reads a runner's whole history except the records and the download. `server/lib/runner.js` has one loader for each need.
@@ -177,11 +238,37 @@ No page reads a runner's whole history except the records and the download. `ser
 | the same, with pain that goes on | Also check-ins further back while a spell of pain reaches the oldest one read, and the runs of the 38 days before it began | `painPattern` names the runs from the week before the pain first appeared, however long ago |
 | One run | That run, the 123 days before it, the check-ins made on it (`loadRun`) | `explainRun` compares it with the 120 days before |
 | Last run on Today, when it is more than 27 days old | As for one run | The 150 days would not hold all it is compared with |
-| Runs | The newest runs up to the limit, and the copies of the last one (`loadLatestRuns`) | |
+| Runs | One page: the newest runs up to the limit, or as many behind the mark the page before ended at, and the copies of the last one (`loadLatestRuns`) | See "Pages of the Runs list" |
 | Records | Every run in outline: no name, weather, heart rate or position, and of the kilometre times only those under 2:05 (`loadOutline`) | A record can be from any year. The kilometre times only decide whether a recording was a bike ride |
 | Race history | The marked races with their copies (`sc_race_runs`), and the last range before each (`sc_ranges_before`) | |
 | Check in, the list | Every check-in, 2,000 at most | It is the one place to delete them from |
 | Download | Everything, 400 runs at a time, sent in pieces | Any size works: one answer may not be over 4.5 MB on Vercel |
+
+### Pages of the Runs list
+
+`GET /api/runs` answers `{ runs, next }`. `next` is a cursor, `<start in milliseconds>_<run id>`: a mark in the order of the list,
+latest start first, lower id first where two runs began in the same millisecond. Sent back as `?cursor=`, it gives the runs that stand
+behind that mark now. So a run that arrives between two pages moves nothing, two runs with one start are neither repeated nor lost, and
+a mark still works after its run was deleted. `next` is null at the end of the list. Rarely it is a cursor although nothing follows (a
+page that used up exactly what was read): the next page is then empty, with `next` null.
+
+A run that two watches recorded is placed by the copy that stands last in the list, whichever copy is the one kept, and the mark is
+such a copy. A run made of several carries `copyIds`, the ids of the others. This is what keeps the list right when a second watch's
+copy arrives between two pages: if that copy stands behind the mark the run is sent again, now with the copy in it, and a run nobody
+has seen is never left out because its better copy began before the mark. The website joins the pages by those ids (`listOf` in
+`src/lib/runs.js`): a later row replaces the row of the same run or of one of its copies, and the list is put in order again, so a
+run that belongs above the end of an earlier page goes there. A copy that arrives wholly in front of the mark changes nothing until
+the list is read again.
+
+The stores have no rule of their own for this, so memory, sample and Supabase cannot differ: `loadLatestRuns` asks them what it always
+asked, newest first from a time on (`beforeIso`, `limit`), on the index `(user_id, start_at desc)`. A copy can have started up to six
+minutes either side of the mark, so a later page reads from six minutes above it and merges before it cuts. The first page costs what
+it did before: two reads, one for a short history. Four or more recordings of about one length that follow each other within minutes
+can still be told apart differently on two pages.
+`shared/runs-page.js` holds the order and the cursor for the server and the dev mock alike. The website reads 50 at a time
+(`useRuns`, an infinite query) and counts "N or more" runs in the past 30 days only while older pages are unread and every run read so
+far is inside the 30 days (`pastMonth`). When a next page does not arrive the page says so under the list and tries that page again
+(`listTrouble`); "may be out of date" is only for a list that could not be read again.
 
 `tests/server/window.test.js` asks every page for 15 invented runners on 4 days each and compares the answers with what the whole history
 gives. One thing differs on purpose: which recordings count as a walk, a ride or a watch left on is judged by the runner's usual pace
@@ -205,6 +292,8 @@ account id. The nightly job deletes finished windows. An IPv6 address counts as 
 | `consent` | runner | 20 times AI on, a day | Refuses. Turning AI off is never limited. |
 | `write` | runner | 60 saves in 10 min | Allows. A runner's own words should not be lost because a count failed. Logging out and deleting are never limited. |
 | `sync` | runner | 10 in 10 min | Allows. `claimSync` already keeps syncs of one link apart. |
+| `read` | runner | 600 pages or answers in 10 min | Allows. One a second for ten minutes: every page opened once a minute with each read tried three times is 210. A read must not cost a database write, so the count goes to the database 20 at a time, and each server instance can let up to 19 more through before it knows what the others counted. |
+| `export` | runner | 10 downloads an hour | Allows. The largest answer there is: every run, read a page at a time. Each one also counts as a read. |
 
 A runner can hold 2,000 check-ins. After that `POST /api/checkins` answers 409 `check_ins_full`. The same answers sent again within a
 minute, by a double tap or a retry, are answered with the check-in already saved. Both rules are one function in the database
@@ -235,31 +324,57 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - When two brands have a figure for one night, the longest counts. A watch taken off halfway reports too little.
 - `fetchRuns` gets the runner's `utcOffsetMin` as a fallback, for files that do not say which time zone they are in.
 - A call has 300 seconds (`maxDuration` in `vercel.json`, the most on Vercel's free plan, and only with `"fluid": true`). What a runner
-  waits for still fits in 60: the budgets are in `server/app.js`. Only the nightly job uses more, 240 seconds (`nightMs`), which leaves a
-  minute for the last saves. `tests/server/http.test.js` holds these numbers together, and the 250 seconds our own server waits when stopped.
+  waits for still fits in 60: the budgets are in `server/app.js`. Only the nightly job uses more: its syncs end after 240 seconds
+  (`nightMs`), their last saves get 40 more (`nightSaveMs`), and then it answers whatever the database does. The clock starts with the call,
+  so the clean-up before the syncs is inside it. A link still being saved then counts as failed and keeps its place, so its runs come the
+  next time. `tests/server/http.test.js` holds these numbers together, and the 290 seconds our own server waits for the job.
 - The nightly job (`NIGHT` in `server/lib/sync.js`) runs 40 syncs side by side, each for at most 30 seconds, reads 3,000 links at a time, and
-  starts none in the last 30 of its 240 seconds. At 3 seconds a runner that is about 2,800 a night, at 10 seconds 880, at 25 seconds 360.
-  Before, with 15 lanes and 45 seconds, it was 165 and 60, and a sync that needed more than 15 seconds never finished.
+  starts none in the last 30 of its 240 seconds. At 3 seconds a runner that is about 2,800 a night, at 10 seconds 880, at 25 seconds 360,
+  when there are two brands or more.
+- One brand gets at most 20 of the 40 lanes while another has links waiting (`brandShare`): half is the smallest share with which two brands
+  still fill every lane. It never gets more than 30 (`brandLanes`), because no brand says how many requests at once are fine. When runners of
+  one brand only are left, a night therefore reaches a quarter fewer: 2,130, 660 and 270. With 900 COROS links in front of 100 of Polar, at 25
+  seconds each, all 100 of Polar are reached and not 39. These figures come from the nightly tests' simulated clock.
 - The line is ordered by when a link was last brought fully up to date (`caught_up_at`, never first). Only a sync that finished moves a link
   to the back. One that failed or was cut short keeps its place, so nobody loses a round to a bad night. No run is lost by waiting, because
   a sync looks back to 14 days before the last complete one.
 - A link that failed is left alone by the nightly job for 5 hours, then 10, 20, 40 and from then on 70 (`sync_retry_at`), so the first
-  failures are tried again the next night and a link that never works costs a turn every third night. Failed links get every fifth turn.
+  failures are tried again the next night and a link that never works costs a turn every third night. Within each brand, failed links get
+  every fifth turn.
   After 8 failures in a row with nothing working between them, a brand is left alone for the rest of that night, so a brand that is down
   costs 30 seconds and not the night. A sync that works sets all of this back.
 - Links the job could not move stay at the front of the line: a brand that is down or asked for a pause, a sync cut short. When they fill
   a whole read, the job reads on behind them (`offset`), up to ten reads while there is time. Before, 3,000 such links in front meant the
   runners of every other brand were not reached for as long as that lasted. Nobody is tried twice in one night.
-- Vercel may miss a night or start the job twice. A missed night costs nothing but the day: the line keeps its order. Two jobs at once
-  cannot sync one link twice, because a sync starts with a claim only one of them gets, but together they run 80 syncs side by side.
-  There is no limit on how many of the 40 go to one brand. No brand documents one, so this is a decision still to take.
+- Vercel may miss a night or start the job twice. A missed night costs nothing but the day: the line keeps its order. A second start
+  while the first is at work does nothing and answers `alreadyRunning: true`: the job begins with a claim in `sc_limits` that only one can
+  have, on any instance. It gives the claim back at the end, within the 40 seconds for the last saves. A job that was ended from outside
+  cannot, so the claim runs out by itself 300 seconds after it was made (`claimNight` in `server/lib/waits.js`).
+- File data from brands is held to 64 MB at once over every sync in a server instance (`FILE_MEMORY_BYTES` in `server/providers/http.js`),
+  counted as it arrives and until the file has been read. One file is at most 15 MB, one COROS reply with a file inside at most 40 MB, and
+  40 lanes of those would be 1.6 GB before anything is read. Sized for a function with 1 GB: the files that wait are at most 64 MB;
+  one reply at a time is turned into text and then into a file, about three times its size, so 120 MB at most; and one file at a time
+  is read, because reading does not wait for anything. Reading is the largest part. Measured: a 2 MB file with 100,000 points took
+  95 MB, so the most points we accept, 400,000, take about 360 MB. Together about 550 MB. An ordinary file is a few hundred kB, so 40
+  lanes hold about 12 MB and never meet the limit. A file that would go over is refused as `temporary`: the run is asked for again at
+  the next sync. Replies that are not files have their own limits: 5 MB from a
+  brand, 2 MB from the weather service, 256 kB from the AI provider.
+- A run that starts more than a day after now is not stored, from a sync or a push (`cleanRun`). One stored earlier is never the last
+  run, in no window and no record: the engine leaves out what starts after now.
 - After a sync that failed, the runner may try again after 5 minutes instead of the brand's full pause (`sync_free_at`). Not when the brand
   asked us to slow down: then its own pause stands. And not when the brand had answered and the failure was in our own saving: that poll
-  was served, and COROS allows one an hour. Linking again clears every wait, so the runs missed meanwhile come in at once. Both the
-  5 minutes after a failure at the brand and the clean slate after linking again can mean a second COROS poll within the hour.
-- COROS hands out 50 files for one person in 24 hours. Every sync counts the files it asked for, also when it failed, under a keyed hash
-  per watch account and hour, and the next sync is told how many of the 50 are left in the last 25 hours. A sync that stops there says
-  so (`moreToCome`, and a message), and `/api/me` says `moreToCome` on the link until a sync has finished.
+  was served. Linking again clears these waits, so the runs missed meanwhile come in at once.
+- COROS allows one poll of an account an hour, whatever became of it (`strictInterval` in `providers/coros.js`). So for COROS the hour also
+  holds after a failure, after linking again, and after unlinking or deleting the account and coming back: it is kept per watch account under
+  a keyed hash in `sc_limits`, not on the link. **A runner who unlinks, deletes the runs and links again within the hour sees no runs until
+  the hour is over.** The page says so, with the time (`wait`, below). The 5 minutes and the clean slate stay when none of our requests got as far as a tool of COROS: sign-in failed, there was
+  no connection, or an HTTP error came back. When we cannot tell, as after a timeout, the hour stands.
+- COROS hands out 50 files for one person in 24 hours. A sync books up to 40 of them before it asks for the first, under a keyed hash
+  per watch account and hour, and gives back what it did not use. It books first and then looks at the sum of the last 25 hours, so two
+  syncs at one moment cannot both take the same files. A sync that is cut off, or a server that dies, leaves too many on the books and never
+  too few. A request that is repeated after a failure counts again. A sync that stops there says
+  so (`moreToCome`, and a message), and `/api/me` says `moreToCome` on the link until a sync has finished. When the day's files are used
+  up, the sync also works out from the booked hours when the next can be had, and keeps that time for the pages (`wait`).
 - Race ranges are saved after every sync, after the runner changes an answer or a race time, and when the Race page shows one. Only when
   the range differs from the last one saved for that distance. A range nobody is looking at grows about a second a day as its run gets
   older: that alone is not saved until it adds up to 0.5% of the middle time. What the Race page shows is saved exactly, so "we said" is
@@ -291,7 +406,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/me` | `{ user: { id, displayName, isDemo, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
+| `GET /api/me` | `{ user: { id, displayName, isDemo, supportCode, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome, wait }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
 | `GET /api/providers` | `{ providers: [{ id, name, status, note, sendsHistory }] }`, status `ready`, `needs_setup`, `awaiting_approval`, `later` |
 | `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Must be opened from one of our pages (`Sec-Fetch-Site`, or `Referer` in older browsers), otherwise it goes to `/connect`. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`; the callback adds `denied`, `already_linked` and `invite`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
 | `GET /api/connect/:provider/callback` | 302 to `/welcome` (new) or `/today`; errors go to `/connect?error=<code>` |
@@ -302,9 +417,9 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `POST /api/logout` | `{ ok, everywhere }`. Signs out every device and every copy of the cookie. `everywhere` is false when only this browser could be signed out (`STORE=sample`, or a database fault). |
 | `PUT /api/profile` | body: any Profile fields -> `{ profile }` |
 | `PUT /api/consents` | body `{ ai: boolean }`, `{ storage: true }` or both -> `{ consents, needsConsent }`. `storage: false` is a 400: stopping means unlinking or deleting. |
-| `POST /api/sync` | `{ results: [{ provider, status, added, message, moreToCome }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent`. `moreToCome` is true on an `ok` that was cut short, by time or by the brand's files of the day |
+| `POST /api/sync` | `{ results: [{ provider, status, added, message, moreToCome, wait }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent`. `moreToCome` is true on an `ok` that was cut short, by time or by the brand's files of the day. `wait` as on a link in `/api/me`, on a result that did not bring everything. The message of an `error` says whether the brand or our side failed: ours is our database at any moment, or anything after the brand had answered. The log then says `sync <brand>, on our side` |
 | `GET /api/today?plannedKm=` | `{ safe, weekly, pain, lastRun: { run, explanation, checkedIn } or null, sync: { lastSyncAt } }` |
-| `GET /api/runs?limit=` | `{ runs }` |
+| `GET /api/runs?limit=&cursor=` | `{ runs, next }`, newest first. `limit` is 1 to 500, 50 when left out. `next` is the cursor of the following page, null at the end. 400 for a cursor we did not hand out |
 | `GET /api/runs/:id` | `{ run, explanation, checkIn }` |
 | `PUT /api/runs/:id` | body `{ isRace, raceDistanceM, officialTimeSec }` -> `{ run }` |
 | `POST /api/runs/:id/wording` | `{ text, source: 'ai'\|'code', reason }`. `reason` is null, `demo`, `no_consent`, `brand_rules`, `not_set_up`, `busy`, `failed` or `check_failed` |
@@ -312,11 +427,12 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `GET /api/race?distanceM=` | `{ race, history: scorePredictions result }` |
 | `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }` |
 | `GET /api/plan` | `{ plan }` |
-| `GET /api/export` | JSON download of everything held on the runner, without tokens. Sent in pieces, `runs` last. If it breaks off half way the connection is cut, so the browser reports a failed download |
+| `GET /api/export` | JSON download of everything held on the runner, without tokens. Sent in pieces, `runs` last, each with `localDay`, its day on the runner's clock. If it breaks off half way the connection is cut, so the browser reports a failed download |
 | `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |
 | `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is sent on to the plain address (302, not cached, not counted, nothing added up), so a decorated link still ends at the figure and nobody can fill the shared cache or get past it |
 | `POST /api/webhooks/garmin/:secret` | 200 |
-| `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET` |
+| `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET`. `{ synced, failed, skipped, demosDeleted }`, and `alreadyRunning: true` when another start is still at work |
+| `GET /api/status` | needs `Authorization: Bearer $CRON_SECRET`. For the owner: 200 `{ ok: true, problems: [] }`, or 503 with `problems` in plain words when the database does not answer, the nightly sync has not finished for 36 hours, or most links of a brand fail. Also `database`, `nightly.lastFinished`, `links` per brand, `brandsReady`, `ai`, and `errors`: counts by fixed label since this instance started. Counts and brand names only |
 
 ### Invites, consent, notices and unlinking, for the website
 
@@ -335,6 +451,12 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 - **Export.** `receivers` is `[{ company, received, since? }]`: every company that may have received something of this runner.
 - **More to come.** After linking, `connections[].moreToCome` is true while the first sync has not reached the end, for example because
   COROS hands out 50 files a day. Say that more runs will arrive over the next nights.
+- **Waiting for a brand.** `wait` is `{ reason, until, runs }` when a brand's own limit holds back the next sync, else null. `reason` is
+  `hourly` (one poll an hour), `files` (the files of the day are used up), `asked` (the brand wants a pause) or `unfinished`: the time stands
+  as well, but the last check began and did not get to its end, which may have been our fault, so no rule of the brand is given as the
+  reason. `until` is when we may ask again. `runs` is what we hold: `none`, `some`, or `all` we know of. On a link in `/api/me` it is there only while runs may be missing:
+  after linking again, after a sync that failed, or while `moreToCome`. The page says it with the time on the viewer's clock (`sayWait` in
+  `src/lib/sync.js`), and an open page checks by itself 20 seconds after that time, at most once in five minutes (`useCheckAfterWait`).
 - **Check-ins.** `GET /api/checkins` lists them all. `pain` there, and everywhere else, is worked out from the last 150 days and from
   the whole of any pain that is still going on.
 
@@ -362,17 +484,65 @@ Brands that send no history make the two sign-up questions essential.
 - Why past ranges go too: a range repeats the time, distance and date of the run it came from. The public accuracy figure stays honest without them.
   It only counts pairs of a range and a race that we still hold, a deletion takes hits and misses alike, and nobody can pick single ranges.
   A race that is left may then be scored against an older range, which was also made before the race.
-- Nothing that may rest on Garmin data goes to the AI provider until Garmin approves it: the run, any Garmin run from the period
-  it is compared with, any Garmin night from that period, or a sleep reason once Garmin was linked. `GARMIN_AI_ALLOWED=true` lifts this. Until then the runner gets the text written by code.
+- Nothing that may rest on Garmin or Fitbit data goes to the AI provider until that brand approves it in writing: the run, any run
+  of that brand from the period it is compared with, any night it sent in that period, or a sleep reason once it was linked. A run two
+  watches recorded is held back when either copy came from such a brand. `GARMIN_AI_ALLOWED=true` and `FITBIT_AI_ALLOWED=true` lift
+  this, each for its own brand (`server/routes/runs.js`). Until then the runner gets the text written by code.
 - A visit is counted once a day (`/api/me` or `/api/today`), as a date only.
 - Weather lookups send a position rounded to 0.1 degree and a date, nothing about the runner.
 - Garmin sends pushes to an address that contains `GARMIN_WEBHOOK_SECRET`, and Vercel's request log shows addresses. We found nothing better in the
   documents we have, and Garmin's own are for approved developers only. Ask them whether pushes are signed or name the sender. Until then our
   own log only shows `/webhooks/garmin/:secret`, a push only counts for accounts already linked, and
   [INCIDENTS.md](INCIDENTS.md) says how to change the secret without losing a push.
+  What somebody who has the secret can and cannot do: they need a runner's Garmin account id as well, which only Garmin and our
+  database hold. With both they can add runs and nights to that account or overwrite a run whose Garmin id they know, at most 2,000 a
+  push, none dated in the future, and never the race marks, check-ins or anything of another brand. They cannot read anything, and they
+  cannot end a link: a push that says a runner left or took activities away is believed only when Garmin, asked with the runner's own
+  access (`/user/id` and `/user/permissions`, both in Garmin's public OAuth2 PKCE guide), says the same (`confirmGone`). That also covers
+  an old push Garmin sends again after the runner has linked again. While Garmin cannot be asked the link stays and the push is answered
+  500, so Garmin sends it again. To close the rest, runs would have to be fetched with the runner's own access instead of taken from the
+  push: Garmin's "ping" kind of notice, which names an address to fetch from. Its fields are in the documents for approved developers
+  only, so this waits for approval ([BRANDS.md](BRANDS.md)).
 - The first name from a brand is stored only after the consent is.
 - Access that leads to no link is given back: a new account without an invite, or a watch that belongs to another account. One exception:
   when that other account has a working link at Polar, Fitbit or Garmin. Ending access there counts for the whole watch account, so it would
   break the working link. The new tokens are thrown away, unstored.
 - Logs never contain tokens, codes, health values, names or full callback URLs.
 - One request exports everything; one request deletes everything.
+
+## Browsers
+
+The oldest browsers the site is built and tested for. `vite.config.js` holds the same list (`OLDEST_BROWSERS`), and a test compares the two.
+
+| Browser | Oldest | Build name | What sets the limit |
+| --- | --- | --- | --- |
+| Safari on iPhone, iPad and Mac | 16.4 (March 2023) | `safari16.4`, `ios16.4` | The built stylesheet writes its breakpoints as `(width>=45rem)`, and `Sec-Fetch-Site` guards the start of a link. iOS 16 is the last system for iPhone 8 and X |
+| Chrome, also on Android, and Edge | 111 (March 2023) | `chrome111`, `edge111` | `color-mix()`, which every tint in a drawing comes from |
+| Firefox, also on Android | 121 (December 2023) | `firefox121` | `:has()` |
+| Samsung Internet | 22 | follows Chrome 111 | the same |
+
+Older than that, the page still loads but is not promised to look right. What the oldest of these lack is either filled in or
+allowed to fall back, and nothing else newer may be used without one of the two:
+
+- `URL.canParse` (Safari 17, Chrome 120): filled in by `src/lib/older-browsers.js`, the first thing `main.jsx` loads.
+- `text-wrap: balance` (Safari 17.5) and `pretty` (Safari 26, not in Firefox), `size-adjust` on a stand-in font (Safari 17), a CSS
+  shadow on a part of a drawing (not in Safari): lines break a little differently or a shadow is missing. Nothing is hidden.
+- `light-dark()` is not used: see `styles/tokens.css`. No CSS nesting, no `@starting-style`, no popover, no `<dialog>`.
+
+Rules that come from phones:
+
+- Every field is 16 px or larger (they are 19 and 22), or Safari zooms the page when it takes the focus.
+- Numbers are typed into `type="text"` with `inputmode`, never `type="number"`: an iPhone set to German or French types a comma, and
+  `parseKm` takes both.
+- The page reaches under the edges of the screen (`viewport-fit=cover`), so the shell and the tab bar add `env(safe-area-inset-*)` on
+  the left, right and bottom. Anything new that is fixed to an edge must do the same.
+- Back and Forward can bring a page back from memory with its answers. `main.jsx` hears `pageshow` and `returnToPage` drops them.
+- Cookies are set by the server only, `SameSite=Lax`, and the way back from a brand is a plain top-level GET, so Safari sends them.
+  Nothing is kept in browser storage, so private browsing loses nothing but the session when the window closes.
+
+On the home screen (`public/manifest.webmanifest`): the icon opens `/today`, which sends a visitor who is not signed in to `/connect`.
+There is no service worker and nothing is stored for use without a connection. On an iPhone the icon has cookies of its own, apart
+from Safari's, so a runner signs in once more there; a brand's page opens inside the same window and comes back to it.
+
+`E2E_BROWSERS=firefox,webkit,mobile-safari,mobile-chrome npm run test:e2e` runs the browser tests in those too (`all` for every one).
+Without it they run in Chromium only. `.github/workflows/browsers.yml` runs the others for pull requests to main.

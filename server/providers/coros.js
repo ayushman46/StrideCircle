@@ -4,8 +4,8 @@ import {
   nameSaysRun, readActivities, readInlineFile, readLinks, readSleep, runKind,
 } from './coros-parse.js'
 import { ProviderError } from './errors.js'
-import { FORM_HEADERS, failFor, formBody, isOk, parseJson } from './http.js'
-import { createMcpClient, isCorosUrl } from './mcp.js'
+import { FORM_HEADERS, failFor, formBody, isOk, openFileJob, parseJson } from './http.js'
+import { createMcpClient, isCorosUrl, FILE_TOOLS } from './mcp.js'
 import {
   DAY_MS, buildUrl, createPkce, emptyWebhook, expiresWithin, isPublicHttpsUrl, readTokens, refreshFailure,
   resolveUrl, timeBudget,
@@ -15,7 +15,7 @@ const MCP_URL = 'https://mcp.coros.com/mcp'
 const SCOPES = 'openid mcp.tools offline_access'
 const BRAND = 'COROS'
 // COROS allows 50 files per person in 24 hours. One sync takes at most 40, which leaves a first day room for a
-// second look. The caller counts what every sync used and passes what is left of the day as `maxFiles`.
+// second look. The caller books the files before a sync and passes what it may use as `maxFiles`.
 const MAX_FILES_PER_SYNC = 40
 const MAX_FILES_PER_DAY = 50
 const SLEEP_BUDGET_MS = 7_500
@@ -46,6 +46,33 @@ export function weekWindows(sinceIso, nowIso) {
     first = false
   }
   return windows
+}
+
+/**
+ * Counts what one sync asks COROS's tools for, at the moment it asks. `usage` belongs to the caller, who can stop
+ * waiting at any time and still has to know: `files` asked for, and whether a tool was `polled`, which is false
+ * only when none of the requests got as far as a tool. After `isOver` nothing more is asked.
+ */
+const createMeter = ({ usage, maxFiles, isOver }) => {
+  let polls = 0
+  Object.assign(usage, { files: 0, polled: false })
+  return {
+    ask(tool) {
+      if (isOver()) return Object.assign(new ProviderError('temporary', 'Ran out of time'), { outOfTime: true })
+      if (FILE_TOOLS.has(tool)) {
+        if (usage.files >= maxFiles) return new ProviderError('temporary', 'No files are left for today')
+        usage.files += 1
+      }
+      polls += 1
+      usage.polled = true
+      return null
+    },
+    // A file stays counted: COROS may have counted it before it failed.
+    missed() {
+      polls -= 1
+      usage.polled = polls > 0
+    },
+  }
 }
 
 export function createCoros({ http, now }) {
@@ -168,15 +195,13 @@ export function createCoros({ http, now }) {
     return null
   }
 
-  async function getFit(client, { labelId, sportType }, quota) {
-    quota.used += 1
+  async function getFit(client, { labelId, sportType }, hasFilesLeft) {
     const reply = await client.callTool('queryActivityFitFileDownloadUrls', { labelId, sportType })
     const inline = readInlineFile(reply)
     if (inline) return inline
     const link = readLinks(reply).find(isPublicHttpsUrl)
     if (link) return downloadFit(link)
-    if (quota.used >= quota.max) return null
-    quota.used += 1
+    if (!hasFilesLeft()) return null
     const direct = await client.callTool('downloadActivityFitFiles', { labelId, sportType })
     const file = readInlineFile(direct)
     if (file) return file
@@ -205,15 +230,18 @@ export function createCoros({ http, now }) {
     return { activities: [...newer.activities, ...older.activities], full: newer.full || older.full }
   }
 
-  const connect = ({ tokens, meta }) =>
-    createMcpClient({ http, url: trusted(meta?.mcpUrl ?? MCP_URL), accessToken: tokens.accessToken })
+  const connect = ({ tokens, meta }, meter) =>
+    createMcpClient({ http, url: trusted(meta?.mcpUrl ?? MCP_URL), accessToken: tokens.accessToken, meter })
 
   return {
     id: 'coros',
     name: BRAND,
     sendsHistory: true,
     minSyncIntervalSec: 3600,
+    // "Poll at most once an hour" is about the account, so it also holds after a failure and after linking again.
+    strictInterval: true,
     filesPerDay: MAX_FILES_PER_DAY,
+    filesPerSync: MAX_FILES_PER_SYNC,
     pushOnly: false,
 
     async startAuth({ redirectUri, state, store }) {
@@ -287,16 +315,22 @@ export function createCoros({ http, now }) {
     },
 
     /**
-     * `maxFiles` is how many files the brand's day still has room for. The answer says how many were asked for
-     * (`filesUsed`, also on an error), and `fileLimit` when that allowance is what stopped it.
+     * `maxFiles` is how many files this sync may ask for. The answer says how many it did (`filesUsed`, also on an
+     * error), and `fileLimit` when that allowance is what stopped it. `usage` holds the same while it works, see
+     * createMeter, and nothing more is asked once `signal` is aborted or this has answered.
      */
-    async fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds = [], deadlineAt, utcOffsetMin = null, maxFiles = MAX_FILES_PER_SYNC }) {
-      const client = connect({ tokens, meta })
+    async fetchRuns({
+      tokens, meta, sinceIso, nowIso, knownIds = [], deadlineAt, utcOffsetMin = null, maxFiles: allowed = MAX_FILES_PER_SYNC,
+      usage = {}, signal,
+    }) {
+      let over = false
+      const maxFiles = Math.max(0, Math.min(MAX_FILES_PER_SYNC, allowed))
+      const hasFilesLeft = () => usage.files < maxFiles
+      const client = connect({ tokens, meta }, createMeter({ usage, maxFiles, isOver: () => over || Boolean(signal?.aborted) }))
       const known = new Set(knownIds)
       const budget = timeBudget(now, deadlineAt)
       const sinceMs = Date.parse(sinceIso)
-      const quota = { used: 0, max: Math.max(0, Math.min(MAX_FILES_PER_SYNC, maxFiles)) }
-      const cutShort = (extra = {}) => ({ runs, partial: true, filesUsed: quota.used, ...extra })
+      const cutShort = (extra = {}) => ({ runs, partial: true, filesUsed: usage.files, ...extra })
       const runs = []
       const handled = new Set()
       const runTypes = new Set()
@@ -305,6 +339,7 @@ export function createCoros({ http, now }) {
       let failures = 0
       let refused = 0
       let filesRead = 0
+      let fileJob = null // counts the file being read against what all syncs may hold in memory, see http.js
 
       try {
         for (const window of weekWindows(sinceIso, nowIso)) {
@@ -321,11 +356,13 @@ export function createCoros({ http, now }) {
             // COROS does not document its sport codes. A code whose file was not a run is skipped
             // for the rest of this sync, so a week of rides costs one file and not seven.
             if (otherTypes.has(sportType) && !runTypes.has(sportType)) continue
-            if (quota.used >= quota.max) return cutShort({ fileLimit: true })
+            if (!hasFilesLeft()) return cutShort({ fileLimit: true })
             if (budget.spent()) return cutShort()
             let file
+            fileJob?.release()
+            fileJob = openFileJob()
             try {
-              file = await budget.guard(getFit(client, activity, quota))
+              file = await budget.guard(fileJob.run(() => getFit(client, activity, hasFilesLeft)))
               failures = 0
             } catch (error) {
               if (error.code !== 'temporary' || error.outOfTime) throw error
@@ -358,12 +395,15 @@ export function createCoros({ http, now }) {
         }
       } catch (error) {
         // Keep what we already have. The next sync carries on from there.
-        if (!runs.length || error.code === 'reconnect' || error.code === 'denied') throw Object.assign(error, { filesUsed: quota.used })
+        if (!runs.length || error.code === 'reconnect' || error.code === 'denied') throw Object.assign(error, { filesUsed: usage.files })
         // With the wait COROS asked for, so that nobody calls it again before then.
         return cutShort({ retryAfterSec: error.code === 'rate_limited' ? error.retryAfterSec : null })
+      } finally {
+        over = true
+        fileJob?.release()
       }
       // Nothing but refusals looks like a changed tool, so this period is asked for again next time.
-      return { runs, partial: partial || (refused >= 3 && filesRead === 0), filesUsed: quota.used }
+      return { runs, partial: partial || (refused >= 3 && filesRead === 0), filesUsed: usage.files }
     },
 
     async fetchSleep({ tokens, meta, sinceIso, nowIso, deadlineAt }) {

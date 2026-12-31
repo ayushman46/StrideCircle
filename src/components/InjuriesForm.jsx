@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AREAS } from '../lib/constants.js'
 import { useSaveProfile } from '../lib/queries.js'
+import Button from './Button.jsx'
 import Choices from './Choices.jsx'
 import FormError from './FormError.jsx'
 
@@ -23,11 +24,16 @@ const InjuriesForm = ({ initial = [], submitLabel = 'Save past injuries', onSave
         onChange={setAreas}
         multiple
       />
+      {/* A statement, not a question: nothing about a runner's health is asked for or kept. */}
+      <p className="notice">
+        If you have a heart condition, or have been told to be careful with exercise, ask a doctor before running
+        harder. We do not ask about your health here and keep nothing about it.
+      </p>
       <FormError error={save.error} />
       <div className="actions">
-        <button className="button" type="submit" disabled={save.isPending}>
+        <Button className="button" type="submit" busy={save.isPending}>
           {submitLabel}
-        </button>
+        </Button>
         {children}
       </div>
     </form>

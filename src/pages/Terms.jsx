@@ -71,8 +71,9 @@ const Terms = () => {
 
       <Part id="leaving" title="Leaving">
         <p>
-          You can delete everything in <Link to="/settings">Settings</Link> whenever you like. We may close an account that
-          is used to attack the site or to reach another person’s data.
+          You can delete everything in <Link to="/settings">Settings</Link> whenever you like. We then ask your watch brand
+          to end our access. If the brand does not confirm, we say so, and you can remove Stride Circle in the brand’s own
+          app. We may close an account that is used to attack the site or to reach another person’s data.
         </p>
       </Part>
 

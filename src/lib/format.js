@@ -1,28 +1,40 @@
 // One formatter for the whole product: the engine's strings and the screens must never disagree.
+import { runClock } from '../../shared/engine/format.js'
+
 export { formatClock, formatDuration, formatKm, formatKmExact, formatPace } from '../../shared/engine/format.js'
 
 const show = (date, options, timeZone = 'UTC') =>
   new Intl.DateTimeFormat('en-GB', { ...options, timeZone }).format(date)
 
-// The day and time where the run happened, not where the phone is now.
-function localDate(run) {
-  return new Date(Date.parse(run.startAt) + (run.utcOffsetMin ?? 0) * 60_000)
+const DATE = { day: 'numeric', month: 'long', year: 'numeric' }
+
+/**
+ * The day and time a run had on its runner's own clock, never where the phone reading it is now. `run` is anything
+ * the API sends with the start of a run and its offset: a run, a record, a run before a pain. The clock is worked
+ * out by the engine's own function, so a page and a sentence cannot name different days.
+ */
+function showRun({ startAt, utcOffsetMin }, options) {
+  const clock = runClock(startAt, utcOffsetMin)
+  return clock === null ? '' : show(new Date(`${clock}Z`), options)
 }
 
-export const formatRunDay = (run) =>
-  show(localDate(run), { weekday: 'long', day: 'numeric', month: 'long' })
+export const formatRunDay = (run) => showRun(run, { weekday: 'long', day: 'numeric', month: 'long' })
 
-export const formatRunDayShort = (run) =>
-  show(localDate(run), { weekday: 'short', day: 'numeric', month: 'short' })
+export const formatRunDayShort = (run) => showRun(run, { weekday: 'short', day: 'numeric', month: 'short' })
 
-export const formatRunMonth = (run) => show(localDate(run), { month: 'long', year: 'numeric' })
+export const formatRunDate = (run, options = DATE) => showRun(run, options)
 
-export const formatRunTime = (run) => show(localDate(run), { hour: '2-digit', minute: '2-digit' })
+export const formatRunMonth = (run) => showRun(run, { month: 'long', year: 'numeric' })
+
+export const formatRunTime = (run) => showRun(run, { hour: '2-digit', minute: '2-digit' })
 
 const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone
 
-/** A plain day ('2026-05-31') is that day everywhere. A moment in time is shown as the day it was here. */
-export function formatDay(iso, options = { day: 'numeric', month: 'long', year: 'numeric' }, timeZone = HERE) {
+/**
+ * A plain day ('2026-05-31') is that day everywhere. A moment in time is shown as the day it was here: today, a
+ * check-in, a notice. Never for the start of a run, which has a day of its own: see formatRunDate.
+ */
+export function formatDay(iso, options = DATE, timeZone = HERE) {
   const ms = Date.parse(iso)
   if (Number.isNaN(ms)) return ''
   return show(new Date(ms), options, /^\d{4}-\d{2}-\d{2}$/.test(iso) ? 'UTC' : timeZone)

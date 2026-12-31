@@ -1,5 +1,5 @@
 import { ProviderError } from './errors.js'
-import { failFor, isOk, readLimited } from './http.js'
+import { countFileBytes, failFor, isOk, readLimited } from './http.js'
 import { resolveUrl } from './util.js'
 
 /** The only COROS tools this app may call. mcp.tools also covers writes, so this list is the guard. */
@@ -13,7 +13,8 @@ export const ALLOWED_TOOLS = Object.freeze([
 const PROTOCOL_VERSION = '2025-11-25'
 const MAX_REPLY_BYTES = 512 * 1024 // lists and sleep: a few kilobytes of text in practice
 const MAX_FILE_REPLY_BYTES = 40 * 1024 * 1024 // a base64 FIT file can come back inside a reply
-const FILE_TOOLS = new Set(['queryActivityFitFileDownloadUrls', 'downloadActivityFitFiles'])
+/** Every call of these counts against the files COROS hands out in a day. */
+export const FILE_TOOLS = new Set(['queryActivityFitFileDownloadUrls', 'downloadActivityFitFiles'])
 const MAX_REDIRECTS = 3
 const LIMIT_WORDS = /quota|allowance|too many|rate.?limit|limit\W+(\w+\W+){0,3}(reached|exceeded|used)|(daily|download|usage|call|file)s?\W+limit|exceed\w*\W+(\w+\W+){0,4}limit/i
 
@@ -69,6 +70,12 @@ async function readEvents(response, id, maxBytes) {
       reader.cancel().catch(() => {})
       throw new ProviderError('temporary', 'The reply was too large')
     }
+    try {
+      countFileBytes(value?.byteLength ?? 0)
+    } catch (error) {
+      reader.cancel().catch(() => {})
+      throw error
+    }
     const pieces = decoder.decode(value, { stream: !done }).split('\n')
     for (const [i, piece] of pieces.entries()) {
       if (i > 0) {
@@ -84,17 +91,22 @@ async function readEvents(response, id, maxBytes) {
   }
 }
 
+/** For a request that never got as far as a tool. */
+const unreached = (code, message) => Object.assign(new ProviderError(code, message), { unreached: true })
+
 /**
  * A small MCP client over streamable HTTP. It can only initialise and call allow-listed read tools.
+ * `meter` is asked before each request for a tool, repeats included, and returns an error to stop it. It is told
+ * when a request surely did not get as far as the tool.
  */
-export function createMcpClient({ http, url, accessToken = null, brand = 'COROS' }) {
+export function createMcpClient({ http, url, accessToken = null, brand = 'COROS', meter = null }) {
   if (!isCorosUrl(url)) throw new ProviderError('denied', 'That is not a COROS address')
   let currentUrl = url
   let sessionId = null
   let version = null
   let nextId = 1
 
-  async function send(message, { retry, maxBytes = MAX_REPLY_BYTES }) {
+  async function send(message, { retry, onRetry, maxBytes = MAX_REPLY_BYTES }) {
     const { id } = message
     const body = JSON.stringify({ jsonrpc: '2.0', ...message })
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -107,6 +119,7 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
         headers,
         body,
         retry,
+        onRetry,
         maxBytes,
         readBody: async (response) => {
           if (!response.body) return null
@@ -123,13 +136,13 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
       if (result.status !== 307 && result.status !== 308) return result
       const location = result.headers.get('location')
       const target = location ? resolveUrl(location, currentUrl) : ''
-      if (target === null) throw new ProviderError('temporary', 'COROS sent us to an address we could not read')
+      if (target === null) throw unreached('temporary', 'COROS sent us to an address we could not read')
       // Checked before anything is sent: the token only ever goes to coros.com over https.
-      if (!isCorosUrl(target)) throw new ProviderError('denied', 'COROS sent us to an address we do not trust')
+      if (!isCorosUrl(target)) throw unreached('denied', 'COROS sent us to an address we do not trust')
       currentUrl = target
       sessionId = null
     }
-    throw new ProviderError('temporary', 'COROS redirected too many times')
+    throw unreached('temporary', 'COROS redirected too many times')
   }
 
   async function open() {
@@ -152,6 +165,28 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
     return result
   }
 
+  /** One request for a tool, with the meter told what became of it. */
+  async function askTool(name, args) {
+    const refusal = meter?.ask(name)
+    if (refusal) throw refusal
+    const onRetry = ({ missed }) => {
+      if (meter?.ask(name)) return false
+      if (missed) meter?.missed()
+      return true
+    }
+    let result
+    try {
+      result = await send({ id: nextId++, method: 'tools/call', params: { name, arguments: args } }, {
+        retry: true, onRetry, maxBytes: FILE_TOOLS.has(name) ? MAX_FILE_REPLY_BYTES : MAX_REPLY_BYTES,
+      })
+    } catch (error) {
+      if (error.unreached) meter?.missed()
+      throw error
+    }
+    if (!isOk(result)) meter?.missed()
+    return result
+  }
+
   async function callTool(name, args = {}) {
     if (!ALLOWED_TOOLS.includes(name)) throw new ProviderError('denied', 'That COROS tool is not on our read-only list')
     for (let attempt = 0; ; attempt += 1) {
@@ -159,9 +194,7 @@ export function createMcpClient({ http, url, accessToken = null, brand = 'COROS'
         const opened = await open()
         if (!isOk(opened)) throw failFor(opened, brand)
       }
-      const result = await send({ id: nextId++, method: 'tools/call', params: { name, arguments: args } }, {
-        retry: true, maxBytes: FILE_TOOLS.has(name) ? MAX_FILE_REPLY_BYTES : MAX_REPLY_BYTES,
-      })
+      const result = await askTool(name, args)
       if (result.status === 404 && sessionId && attempt === 0) {
         // The server forgot our session. Start one new one.
         version = null

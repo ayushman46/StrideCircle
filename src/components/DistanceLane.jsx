@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react'
 import { formatKm, formatKmExact } from '../lib/format.js'
 import { useWidth } from '../lib/measure.js'
+import { isPastFlag } from '../lib/words.js'
 import LaneFlag from './LaneFlag.jsx'
 
 // The stage is 80 px tall: the flag on top, the 28 px track from 44 px down, and the pin standing a little proud.
@@ -12,14 +13,18 @@ const ROOM = 1.46
 const STILL = 1.75
 
 const km = (value) => formatKm(value * 1000)
-// Shown as the engine's sentence shows it, so that this figure plus 10% is always the limit beside it.
+// Shown as the engine's sentence shows it, so that this figure plus 10% is always the limit beside it. The plan too:
+// 10.15 km must not turn into 10.2.
 const exactKm = (value) => formatKmExact(value * 1000)
 
 function describe({ longestKm, limitKm, plannedKm, over }) {
   const parts = []
   if (longestKm) parts.push(`Longest recent run ${exactKm(longestKm)}.`)
   parts.push(`Limit ${km(limitKm)}.`)
-  if (plannedKm) parts.push(`Plan ${km(plannedKm)}, ${over ? 'past' : 'inside'} the limit.`)
+  if (plannedKm) {
+    const where = over ? 'past' : isPastFlag(plannedKm, limitKm) ? 'at' : 'inside'
+    parts.push(`Plan ${exactKm(plannedKm)}, ${where} the limit.`)
+  }
   return parts.join(' ')
 }
 
@@ -85,7 +90,7 @@ const DistanceLane = ({ longestKm, limitKm, plannedKm = null, over = false }) =>
         {plannedKm > 0 && (
           <li>
             <span className={over ? 'swatch ring over' : 'swatch ring'} />
-            Your plan <b>{km(plannedKm)}</b>
+            Your plan <b>{exactKm(plannedKm)}</b>
           </li>
         )}
       </ul>

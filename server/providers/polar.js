@@ -2,7 +2,7 @@ import {
   MAX_FILE_BYTES, cleanPoints, gunzipIfNeeded, parseFit, parseTcx, toRun, usableTrack,
 } from '../import/index.js'
 import { ProviderError } from './errors.js'
-import { FORM_HEADERS, failFor, formBody, isOk, parseJson } from './http.js'
+import { FORM_HEADERS, failFor, formBody, isOk, parseJson, withFileMemory } from './http.js'
 import { buildUrl, emptyWebhook, readTokens, refreshFailure, timeBudget, toNumber } from './util.js'
 
 const API = 'https://www.polaraccesslink.com/v3'
@@ -42,7 +42,8 @@ export function isoDurationSec(text) {
 
 /** start_time is the runner's local time without an offset. The offset is in minutes. */
 function startOf(exercise, fallbackOffsetMin) {
-  const offset = toNumber(exercise.start_time_utc_offset) ?? fallbackOffsetMin ?? 0
+  // An offset that is no time zone is left out. It once made a date that cannot be written, which ended the whole sync.
+  const offset = [toNumber(exercise.start_time_utc_offset), fallbackOffsetMin].find((min) => Number.isFinite(min) && Math.abs(min) <= 14 * 60) ?? 0
   const local = Date.parse(`${String(exercise.start_time).replace(/Z$/, '')}Z`)
   return Number.isFinite(local) ? { startAt: new Date(local - offset * 60_000).toISOString(), utcOffsetMin: offset } : null
 }
@@ -110,11 +111,14 @@ export function createPolar({ http, env, now }) {
     let later = false
     for (const [kind, accept, parse] of kinds) {
       try {
-        const result = await read(`/exercises/${id}/${kind}`, tokens, { maxBytes: MAX_FILE_BYTES, headers: { Accept: accept } })
+        // Fetched and read in one go, so the file counts as in memory only for that long.
+        const { result, parsed } = await withFileMemory(async () => {
+          const reply = await read(`/exercises/${id}/${kind}`, tokens, { maxBytes: MAX_FILE_BYTES, headers: { Accept: accept } })
+          return { result: { status: reply.status, headers: reply.headers }, parsed: isOk(reply) ? parse(reply.body) : null }
+        })
         if (result.status === 401 || result.status === 429) throw failFor(result, BRAND)
         if (result.status >= 500) later = true
         if (!isOk(result)) continue
-        const parsed = parse(result.body)
         if (parsed.track) return { parsed, later: false }
       } catch (error) {
         if (error.code === 'reconnect' || error.code === 'rate_limited') throw error

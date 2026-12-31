@@ -168,7 +168,8 @@ export const createSupabaseStore = ({ getClient }) => {
     async listConnections(userId, { includeUnlinked = false } = {}) {
       const rows = await readAll(() => {
         const query = from('sc_connections').select('*').eq('user_id', userId)
-        return (includeUnlinked ? query : query.in('status', LINKED)).order('created_at').order('id')
+        // Two links made in the same instant keep one order, here and in the memory store.
+        return (includeUnlinked ? query : query.in('status', LINKED)).order('created_at').order('provider').order('provider_user_id')
       })
       return rows.map((row) => fromRow(row, CONNECTION))
     },
@@ -185,8 +186,11 @@ export const createSupabaseStore = ({ getClient }) => {
       const row = toRow(patch, [
         'tokens', 'meta', 'status', 'lastSyncAt', 'syncedTo', 'coarseIds', 'syncFreeAt', 'syncFailures', 'syncRetryAt', 'caughtUpAt',
       ])
-      const query = from('sc_connections').update(row).eq('id', id).in('status', LINKED)
-      return one((linkId ? query.eq('link_id', linkId) : query).select(), CONNECTION)
+      // An update that changes nothing is not run by the API at all and gives no row back. Read the link then.
+      const table = from('sc_connections')
+      const query = (Object.keys(row).length ? table.update(row) : table.select('*')).eq('id', id).in('status', LINKED)
+      const mine = linkId ? query.eq('link_id', linkId) : query
+      return one(Object.keys(row).length ? mine.select() : mine, CONNECTION)
     },
     async unlinkConnection(userId, id) {
       const row = {
@@ -329,13 +333,14 @@ export const createSupabaseStore = ({ getClient }) => {
       return fromRow(row, CHECK_IN)
     },
     /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made. */
-    async listCheckIns(userId, { sinceIso, beforeIso, runIds } = {}) {
+    async listCheckIns(userId, { sinceIso, beforeIso, runIds, area } = {}) {
       const read = (ids) =>
         readAll(() => {
           let query = from('sc_check_ins').select('*').eq('user_id', userId)
           if (sinceIso) query = query.gte('at', sinceIso)
           if (beforeIso) query = query.lt('at', beforeIso)
           if (ids) query = query.in('run_id', ids)
+          if (area) query = query.eq('area', area)
           return query.order('at', { ascending: false }).order('id')
         })
       const pages = runIds ? await Promise.all(chunks(runIds, CHUNK).map(read)) : [await read()]

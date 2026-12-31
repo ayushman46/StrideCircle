@@ -91,7 +91,8 @@ describe('pain', () => {
     assert.match(safe(input).caveat, /sore spot/)
   })
   test('no test effort or fast run within two weeks of a niggle, even a cleared one', () => {
-    const quiet = runs.map((run) => ({ ...run, efforts: [] }))
+    // No efforts to go by, and a quicker run in every three: only somebody who already runs hard is asked for a strong effort.
+    const quiet = runs.map((run, i) => ({ ...run, efforts: [], ...(i % 3 ? {} : { timerSec: Math.round(run.timerSec * 0.85), elapsedSec: Math.round(run.elapsedSec * 0.85) }) }))
     const input = { runs: quiet, checkIns: [check(4, 1), check(1, 0)] }
     assert.equal(weekly({ runs: quiet }).kind, 'test_effort')
     assert.equal(weekly(input).kind, 'keep_going')
@@ -205,7 +206,7 @@ describe('explanations that claim no more than was checked', () => {
   })
   test('a higher heart rate is not waved away and then pointed out', () => {
     const { detail } = explain({ pace: 400, avgHr: 160 }, { avgHr: 150 })
-    assert.match(detail, /Your heart rate was higher than usual/)
+    assert.match(detail, /Your heart rate averaged 160, about 10 beats above your usual 150\. That can mean a harder effort, but heat, illness or a loose watch can do it too\./)
     assert.doesNotMatch(detail, /[Hh]eart rate[^.]* not explain/)
   })
   test('a cool day after months of heat is mentioned for a faster run', () => {

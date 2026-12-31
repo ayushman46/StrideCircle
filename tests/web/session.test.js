@@ -5,7 +5,8 @@ import { request } from '../../src/lib/api.js'
 import { keys } from '../../src/lib/keys.js'
 import { queryClient as client } from '../../src/lib/queryClient.js'
 import {
-  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, markSignedOut,
+  applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, markSignedOut, refreshRunner,
+  returnToPage,
 } from '../../src/lib/session.js'
 
 const realFetch = globalThis.fetch
@@ -19,7 +20,7 @@ const meFor = (id) => ({
   onboarded: Boolean(id),
   demoAvailable: true,
 })
-const PRIVATE = [keys.today(null), keys.today(12), keys.runs(50), keys.run('r1'), keys.records, keys.race(5000), keys.checkIns, keys.plan]
+const PRIVATE = [keys.today(null), keys.today(12), keys.runs, keys.run('r1'), keys.records, keys.race(5000), keys.checkIns, keys.plan]
 
 const signIn = (id) => {
   client.setQueryData(keys.me, meFor(id))
@@ -32,6 +33,64 @@ beforeEach(() => client.clear())
 afterEach(() => {
   globalThis.fetch = realFetch
   client.clear()
+})
+
+describe('after something is saved', () => {
+  it('drops the answers that are not on screen, so the next page cannot show an old limit', async () => {
+    signIn('a')
+    refreshRunner(client)
+    for (const key of [keys.today(null), keys.today(12), keys.run('r1'), keys.records, keys.race(5000), keys.checkIns, keys.plan]) {
+      assert.equal(client.getQueryData(key), undefined, JSON.stringify(key))
+    }
+    assert.ok(client.getQueryState(keys.runs).isInvalidated, 'the list stays, but is asked for again')
+    assert.ok(client.getQueryData(keys.me))
+  })
+
+  it('keeps the page that is on screen, and asks for it again', async () => {
+    signIn('a')
+    let asked = 0
+    const stop = new QueryObserver(client, { queryKey: keys.plan, queryFn: async () => ({ asked: (asked += 1) }), staleTime: Infinity }).subscribe(() => {})
+    refreshRunner(client)
+    assert.ok(client.getQueryData(keys.plan))
+    await new Promise((resolve) => { setTimeout(resolve, 20) })
+    assert.deepEqual(client.getQueryData(keys.plan), { asked: 1 })
+    stop()
+  })
+})
+
+describe('an answer that never comes', () => {
+  // Listens to the signal and does nothing else, as a request on a lost connection does.
+  const silent = (_url, { signal } = {}) =>
+    new Promise((_resolve, reject) => { signal?.addEventListener('abort', () => reject(signal.reason)) })
+
+  it('ends in words, and is not asked for three times', async () => {
+    globalThis.fetch = silent
+    const error = await request('/today', { waitMs: 10 }).catch((caught) => caught)
+    assert.equal(error.code, 'slow')
+    assert.match(error.message, /too long to answer/)
+    const { retry } = client.getDefaultOptions().queries
+    assert.equal(retry(0, error), false)
+    assert.equal(retry(0, { status: 503 }), true)
+  })
+
+  it('is not blamed for a page that was left', async () => {
+    globalThis.fetch = silent
+    const stop = new AbortController()
+    const asked = request('/today', { signal: stop.signal, waitMs: 1000 }).catch((caught) => caught)
+    stop.abort()
+    assert.notEqual((await asked).code, 'slow')
+  })
+})
+
+describe('a second press', () => {
+  it('finds the button busy, because the page hears of the first one before the next event', async () => {
+    const observer = new MutationObserver(client, { mutationFn: () => new Promise(() => {}) })
+    let pending = false
+    observer.subscribe((result) => { pending = result.isPending })
+    observer.mutate()
+    await Promise.resolve()
+    assert.equal(pending, true)
+  })
 })
 
 describe('forgetting a runner', () => {
@@ -159,5 +218,23 @@ describe('no connection', () => {
     await assert.rejects(request('/sync', { method: 'POST' }), { status: 429, message: /Wait a few minutes/ })
     globalThis.fetch = async () => new Response('<html>504</html>', { status: 504 })
     await assert.rejects(request('/sync', { method: 'POST' }), { status: 504, message: /try again/ })
+  })
+})
+
+describe('a page the browser brings back from memory (Back in Safari)', () => {
+  it('shows no answer from before, and asks again who is signed in', async () => {
+    signIn('a')
+    reply(200, meFor('a'))
+    const onScreen = new QueryObserver(client, { queryKey: keys.today(null), queryFn: () => new Promise(() => {}) })
+    const stop = onScreen.subscribe(() => {})
+    try {
+      returnToPage(client)
+      for (const key of PRIVATE) assert.equal(client.getQueryData(key), undefined, key.join('/'))
+      assert.equal(onScreen.getCurrentResult().isPending, true)
+      assert.equal(client.getQueryState(keys.me).isInvalidated, true)
+      assert.deepEqual(client.getQueryData(keys.providers), { providers: [] })
+    } finally {
+      stop()
+    }
   })
 })

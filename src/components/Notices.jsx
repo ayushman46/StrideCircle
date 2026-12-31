@@ -1,36 +1,54 @@
 import { unreadNotices } from '../lib/account.js'
 import { formatDay } from '../lib/format.js'
 import { useMe, useReadNotice } from '../lib/queries.js'
+import Button from './Button.jsx'
+import Drawer from './Drawer.jsx'
 import FormError from './FormError.jsx'
 
-const Notice = ({ notice, onRead }) => {
+/** What a message says and the button that marks it as read. The title stands above this, or is the row that opens it. */
+const NoticeBody = ({ notice, onRead }) => {
   const read = useReadNotice({ onRead })
   return (
-    <div className="notice warn">
-      <p className="notice-title">
-        <strong>{notice.title}</strong>
-      </p>
+    <>
       {notice.at && <p className="muted small">{formatDay(notice.at)}</p>}
       {String(notice.body ?? '').split(/\n+/).filter(Boolean).map((line, index) => (
         <p key={index}>{line}</p>
       ))}
       <FormError error={read.error} />
-      <button type="button" className="button tonal" disabled={read.isPending} onClick={() => read.mutate(notice.id)}>
+      <Button className="button tonal" busy={read.isPending} onClick={() => read.mutate(notice.id)}>
         I have read this
-      </button>
-    </div>
+      </Button>
+    </>
   )
 }
 
-/** Messages the runner must see, above every page until each one is marked as read. */
+/**
+ * Messages the runner must see, above every page until each one is marked as read. The first is shown whole. Any
+ * others wait under it as one row each, their titles in view, so that the answer of the page stays on the first
+ * screen of a phone. What a page says about pain or rest is part of that page and is never one of these.
+ */
 const Notices = ({ onRead }) => {
   const { data: me } = useMe()
-  const notices = unreadNotices(me)
+  const [first, ...rest] = unreadNotices(me)
   return (
     <div className="notices" role="alert">
-      {notices.map((notice) => (
-        <Notice key={notice.id} notice={notice} onRead={onRead} />
-      ))}
+      {first && (
+        <div className="notice warn" key={first.id}>
+          <p className="notice-title">
+            <strong>{first.title}</strong>
+          </p>
+          <NoticeBody notice={first} onRead={onRead} />
+        </div>
+      )}
+      {rest.length > 0 && (
+        <div className="notice warn folded">
+          {rest.map((notice) => (
+            <Drawer label={notice.title} key={notice.id}>
+              <NoticeBody notice={notice} onRead={onRead} />
+            </Drawer>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

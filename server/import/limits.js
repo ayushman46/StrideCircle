@@ -82,6 +82,44 @@ export function inTimeOrder(items, timeOf) {
   return kept.slice(from, to).map((i) => items[i])
 }
 
+const NO_STEPS = 20 // strides a minute. A slow walk is 45 or more, whether the watch counts one foot or both.
+const RIDE_SPEED = 5 // m/s, 3:20 per km
+const RIDE_MS = 60_000
+const MAX_STEP_MS = 10_000
+export const SHORTEST_RUN_M = 200
+
+/**
+ * Where a ride begins: the index of the first item of a stretch without steps that holds a minute or more at a speed
+ * nobody reaches without steps. A car ride home left on the watch would otherwise be a record. -1 when there is no such
+ * stretch, or when the file never counted a step, which says nothing either way.
+ * `rows` are in time order: { at, d, cad }, `at` in ms and `cad` in strides a minute or null.
+ */
+export function rideStart(rows) {
+  if (!rows.some((row) => row.cad > NO_STEPS)) return -1
+  let from = -1
+  let fastMs = 0
+  let last = null
+  for (const [i, row] of rows.entries()) {
+    if (row.cad > NO_STEPS) from = -1
+    else if (from === -1 && row.cad !== null) [from, fastMs, last] = [i, 0, null]
+    if (from === -1 || row.d === null) continue
+    const stepMs = last ? row.at - last.at : 0
+    if (stepMs > 0 && stepMs <= MAX_STEP_MS && (row.d - last.d) / stepMs >= RIDE_SPEED / 1000) fastMs += stepMs
+    if (fastMs >= RIDE_MS) return from
+    last = row
+  }
+  return -1
+}
+
+// More than any recording of a run on foot can hold. One absurd reading must not become a million kilometre splits.
+export const MAX_DISTANCE_M = 1_000_000
+export const MAX_SEC = 30 * 86_400
+export const MAX_SPEED = 12.5 // m/s. Nobody has run faster, over any distance.
+const MAX_START_M = 200
+const MIN_ALT_M = -500 // the shore of the Dead Sea is at -430 m
+const MAX_ALT_M = 9000
+const START_SPEED = 8 // m/s. Up to here a late first reading is taken as running since the start.
+
 /**
  * Turns raw samples ({ t, d, alt, hr }) into Track points: time always moves forward and impossible
  * values become null. Bad distances are left for buildRunFacts, which handles GPS errors itself.
@@ -91,10 +129,11 @@ export function cleanPoints(raw) {
   let lastT = -Infinity
   for (const point of raw) {
     const t = finite(point.t)
-    if (t === null || t < 0 || t < lastT) continue
+    if (t === null || t < 0 || t < lastT || t > MAX_SEC) continue
     const distance = finite(point.d)
-    const d = distance !== null && distance >= 0 ? distance : null
-    const alt = finite(point.alt)
+    const d = distance !== null && distance >= 0 && distance <= MAX_DISTANCE_M ? distance : null
+    const height = finite(point.alt)
+    const alt = height !== null && height >= MIN_ALT_M && height <= MAX_ALT_M ? height : null
     const heart = positive(point.hr)
     const hr = heart !== null && heart < 260 ? heart : null
     if (t === lastT) {
@@ -108,6 +147,13 @@ export function cleanPoints(raw) {
     lastT = t
     points.push({ t, d, alt, hr })
     if (points.length > MAX_POINTS) throw new ImportError('File has too many points')
+  }
+  // A recording can begin in the middle of a count, as the second half of a longer one does. What came before is
+  // not in it, and nobody covers that much ground before the first reading.
+  const first = points.find((point) => point.d > 0)
+  if (first && first.d > Math.max(MAX_START_M, first.t * START_SPEED)) {
+    const before = first.d
+    for (const point of points) if (point.d > 0) point.d = point.d >= before ? point.d - before : null
   }
   return points
 }

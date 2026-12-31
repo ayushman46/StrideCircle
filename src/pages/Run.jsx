@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Answer from '../components/Answer.jsx'
+import Button from '../components/Button.jsx'
 import CheckInForm from '../components/CheckInForm.jsx'
 import Choices from '../components/Choices.jsx'
 import ErrorState from '../components/ErrorState.jsx'
@@ -10,6 +11,7 @@ import Loading from '../components/Loading.jsx'
 import { HeatScene, RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
 import SplitsChart from '../components/SplitsChart.jsx'
+import Stale from '../components/Stale.jsx'
 import StopLane from '../components/StopLane.jsx'
 import TimeField from '../components/TimeField.jsx'
 import { areaName, painName, raceName } from '../lib/constants.js'
@@ -28,7 +30,6 @@ const KINDS = {
   harder_effort: 'a harder effort',
   stops: 'stops',
   sleep: 'short sleep',
-  fast_start: 'a fast start',
   day_before: 'a long run the day before',
 }
 
@@ -37,9 +38,10 @@ const AI_OFF = {
   no_consent: 'AI wording is off in Settings.',
   not_set_up: 'AI is not set up on this site yet.',
   busy: 'You have used AI wording many times this hour. Try again in an hour.',
-  brand_rules: 'AI wording is not available yet for Garmin runs, or for runs we compared with them.',
+  brand_rules: 'AI wording is not available yet for Garmin or Fitbit runs, or for runs we compared with them.',
   failed: 'The AI provider did not answer.',
   check_failed: 'The AI wording did not match our numbers, so we dropped it.',
+  health: 'This answer mentions a doctor, so we keep it in our own words.',
 }
 
 // The tile and the picture for each kind of reason. Any other kind gets the route.
@@ -143,14 +145,16 @@ const Reasons = ({ reasons, told }) => (
 const AiWording = ({ id }) => {
   const wording = useWording(id)
   const result = wording.data
+  // The button goes away once there is a wording, so the focus moves on to the wording.
+  const said = useFocusOnChange(Boolean(result))
   return (
     <section className="ai-wording">
       {!result && (
-        <button type="button" className="link-button" onClick={() => wording.mutate()} disabled={wording.isPending}>
+        <Button className="link-button" onClick={() => wording.mutate()} busy={wording.isPending}>
           {wording.isPending ? 'Rewording' : 'Reword this with AI'}
-        </button>
+        </Button>
       )}
-      <div aria-live="polite" className="ai-said">
+      <div aria-live="polite" className="ai-said" ref={said} tabIndex={-1}>
         {wording.isError && <p className="field-error">{wording.error.message}</p>}
         {result && (
           <div className="card">
@@ -233,6 +237,18 @@ const RaceForm = ({ run }) => {
   const [error, setError] = useState(null)
   const mark = useMarkRace(run.id)
   const box = useFocusOnChange(`${open} ${run.isRace}`)
+  // Always from what is saved. A time typed and then cancelled must not look like the saved one.
+  const start = () => {
+    setDistanceM(initial)
+    setTime(toFields(run.officialTimeSec))
+    setError(null)
+    mark.reset()
+    setOpen(true)
+  }
+  const cancel = () => {
+    mark.reset()
+    setOpen(false)
+  }
 
   const submit = (event) => {
     event.preventDefault()
@@ -266,23 +282,17 @@ const RaceForm = ({ run }) => {
       )}
       {!open && (
         <div className="actions">
-          <button type="button" className="button tonal" onClick={() => setOpen(true)}>
+          <button type="button" className="button tonal" onClick={start}>
             {run.isRace ? 'Change the race time' : 'This was a race'}
           </button>
           {run.isRace && (
-            <button
-              type="button"
+            <Button
               className="link-button"
-              disabled={mark.isPending}
-              onClick={() =>
-                mark.mutate(
-                  { isRace: false, raceDistanceM: null, officialTimeSec: null },
-                  { onSuccess: () => setTime(toFields(null)) },
-                )
-              }
+              busy={mark.isPending}
+              onClick={() => mark.mutate({ isRace: false, raceDistanceM: null, officialTimeSec: null })}
             >
               This was not a race
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -293,14 +303,17 @@ const RaceForm = ({ run }) => {
             legend="Official time, from the results"
             hint="Leave it blank if you do not have it yet."
             value={time}
-            onChange={setTime}
+            onChange={(value) => {
+              setTime(value)
+              setError(null)
+            }}
             error={error}
           />
           <div className="actions">
-            <button type="submit" className="button" disabled={mark.isPending}>
+            <Button type="submit" className="button" busy={mark.isPending}>
               Save race time
-            </button>
-            <button type="button" className="link-button" onClick={() => setOpen(false)}>
+            </Button>
+            <button type="button" className="link-button" onClick={cancel}>
               Cancel
             </button>
           </div>
@@ -383,6 +396,7 @@ const Run = () => {
   return (
     <div className="page wide run-page">
       {back}
+      <Stale query={query} />
       <div className="column">
         <Answer
           question={`${formatRunDay(run)}, ${formatRunTime(run)}. Why did it go that way?`}

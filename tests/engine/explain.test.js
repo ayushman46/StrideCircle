@@ -78,7 +78,8 @@ describe('reasons', () => {
   test('slow on a hot day', () => {
     const answer = explain(today({ pace: 360, weather: weather(30), avgHr: 154 }))
     assert.deepEqual(kinds(answer), ['heat'])
-    assert.equal(answer.reasons[0].strength, 'likely')
+    // Possible, not likely: this runner has no hot runs of their own to show what heat does to them.
+    assert.equal(answer.reasons[0].strength, 'possible')
     assert.match(answer.reasons[0].text, /^It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs\./)
     assert.match(answer.detail, /It felt like 30 \u00b0C, against 15 \u00b0C/)
     // The rows of figures use the same degree sign as the sentences.
@@ -202,16 +203,16 @@ describe('reasons', () => {
 
   const splits = (secs) => secs.map((sec, i) => ({ km: i + 1, sec, pausedSec: 0, avgHr: null }))
   const even = (n = 8) => splits(Array.from({ length: n }, () => 330))
-  test('a fast start that faded is a possible reason, with both paces', () => {
+  test('a quicker first part is described with both paces, and is never a reason', () => {
     const runs = history({ splits: even(5) })
     const answer = explain(today({ pace: 356, splits: splits([305, 310, 385, 390, 390]) }), { runs })
-    assert.deepEqual(answer.reasons.map((r) => [r.kind, r.strength]), [['fast_start', 'possible']])
-    assert.match(answer.reasons[0].text, /first 2 km at 5:08 \/km and the rest at 6:28 \/km/)
-    // Repeats, a steady slow run, and a runner who always fades.
-    assert.ok(!kinds(explain(today({ pace: 356, splits: splits([300, 420, 300, 420, 340]) }), { runs })).includes('fast_start'))
-    assert.ok(!kinds(explain(today({ pace: 356, splits: splits([356, 356, 356, 356, 356]) }), { runs })).includes('fast_start'))
-    const fader = history({ splits: splits([305, 310, 345, 345, 345]) })
-    assert.ok(!kinds(explain(today({ pace: 356, splits: splits([305, 310, 350, 360, 360]) }), { runs: fader })).includes('fast_start'))
+    assert.deepEqual(answer.reasons, [])
+    assert.match(answer.detail, /You ran the first 2 km faster than the rest: 5:08 \/km, then 6:28 \/km\./)
+    assert.match(answer.headline, /the data does not show why/)
+    // Repeats and a steady slow run show no such thing.
+    for (const secs of [[300, 420, 300, 420, 340], [356, 356, 356, 356, 356]]) {
+      assert.doesNotMatch(explain(today({ pace: 356, splits: splits(secs) }), { runs }).detail, /faster than the rest/)
+    }
   })
   test('a very long run the day before is a possible reason, unless that is this runner\'s routine', () => {
     const long = makeRun({ startAt: ago(2), distanceM: 16000, pace: 350 })
@@ -345,8 +346,9 @@ describe('temperatures, for 2,000 invented runners', () => {
       ]
       for (const text of reworded) assert.equal(check(text), null, text)
       const changed = [
-        ours.replace(/-?\d+(?= \u00b0C)/, (degrees) => String(Number(degrees) + 1)),
-        ours.replace(/-?\d+(?= \u00b0C on)/, (degrees) => String(Number(degrees) - 1)),
+        // By enough that it is not the other temperature in the sentence: the two can be a degree apart.
+        ours.replace(/-?\d+(?= \u00b0C)/, (degrees) => String(Number(degrees) + 50)),
+        ours.replace(/-?\d+(?= \u00b0C on)/, (degrees) => String(Number(degrees) - 50)),
         ours.replaceAll('\u00b0C', '\u00b0F'),
         ours.replaceAll('\u00b0C', 'degrees Fahrenheit'),
       ]

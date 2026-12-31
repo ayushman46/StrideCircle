@@ -8,12 +8,14 @@ import ErrorState from '../components/ErrorState.jsx'
 import { Arrow, GlyphRun, GlyphSun, GlyphTick } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import LongestForm from '../components/LongestForm.jsx'
-import PainAnswer from '../components/PainAnswer.jsx'
+import PainAnswer, { RunAgain } from '../components/PainAnswer.jsx'
 import PlanInput from '../components/PlanInput.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
+import Stale from '../components/Stale.jsx'
 import SyncButton from '../components/SyncButton.jsx'
+import Waiting from '../components/Waiting.jsx'
 import { renewals } from '../lib/account.js'
 import { brandName } from '../lib/constants.js'
 import { formatDay, formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
@@ -122,11 +124,6 @@ const Today = () => {
     <>
       <div className="page-head">
         <p className="eyebrow">{formatDay(new Date(now).toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        {isSample && (
-          <p className="small">
-            You are looking at a sample runner with made-up runs. <Link to="/settings">Leave the sample</Link>
-          </p>
-        )}
       </div>
       {asked.includes('storage') && (
         <p className="notice warn span">
@@ -143,6 +140,7 @@ const Today = () => {
           {brandName(connection.provider)} stopped sending runs. <Link to="/connect">Link it again</Link>
         </p>
       ))}
+      <Waiting />
     </>
   )
 
@@ -158,6 +156,8 @@ const Today = () => {
   const over = Boolean(planned) && planned.level !== 'within'
   // Before there is a limit, the answer at the top already says to start short. Once is enough.
   const repeats = weekly?.kind === 'start_short' && safe.status !== 'ok'
+  // A chest check-in: one answer, to get medical help, and no running advice beside it.
+  const stopped = safe.status === 'stop'
   const showSaved = () => {
     window.scrollTo(0, 0)
     document.getElementById('main')?.focus({ preventScroll: true })
@@ -166,12 +166,13 @@ const Today = () => {
   return (
     <div className="page wide today-page">
       {head}
+      <Stale query={today} />
       <div className="column">
         <Answer
           question={QUESTION}
           answer={safe}
           highlight={safe.limitKm && !safe.rest ? formatKm(safe.limitKm * 1000) : false}
-          scene={safe.rest ? <RestScene /> : null}
+          scene={safe.rest && !stopped ? <RestScene /> : null}
         >
           {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
           {safe.limitKm > 0 && !safe.rest && (
@@ -194,6 +195,12 @@ const Today = () => {
             </>
           )}
         </Answer>
+        {stopped && (
+          <section className="card">
+            <h2 className="title">When a doctor has cleared you</h2>
+            <RunAgain ids={pain?.checkInIds} />
+          </section>
+        )}
         {failed && (
           <div className="notice" role="alert">
             <p className="field-error">{checked.error.message}</p>
@@ -226,9 +233,9 @@ const Today = () => {
       </div>
 
       <div className="column aside">
-        {pain && pain.status !== 'none' && <PainAnswer pain={pain} />}
+        {pain && pain.status !== 'none' && !stopped && <PainAnswer pain={pain} />}
 
-        {weekly && !repeats && !(weekly.kind === 'see_physio' && pain?.status === 'see_physio') && (
+        {weekly && !repeats && !stopped && !(weekly.kind === 'see_physio' && pain?.status === 'see_physio') && (
           <section className="card">
             <p className="eyebrow">One thing to do this week</p>
             <h2 className="title">{weekly.headline}</h2>
@@ -246,7 +253,7 @@ const Today = () => {
           <section className="card">
             <h2 className="title">No runs yet</h2>
             <p>
-              Go for a run with your watch as usual. When the watch has synced to its own app, come back here and check
+              Go for a run with your watch as usual. When the run shows in your watch brand’s own app, come back here and check
               for new runs.
             </p>
           </section>
@@ -254,8 +261,9 @@ const Today = () => {
       </div>
 
       <div className="span sync-row">
-        {connections.length || isSample ? (
-          <SyncButton lastSyncAt={sync?.lastSyncAt} auto={connections.length > 0 && !isSample} />
+        {/* A sample has no watch, so there is nothing to check for and nothing to link. */}
+        {isSample ? null : connections.length ? (
+          <SyncButton lastSyncAt={sync?.lastSyncAt} auto />
         ) : (
           <p>
             No watch is linked. <Link to="/connect">Link your watch</Link>

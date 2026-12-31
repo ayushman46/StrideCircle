@@ -6,6 +6,7 @@ import { createMemoryStore } from '../../server/store/memory.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
 import { makeRun } from './helpers/data.js'
+import { onPostgres, postgresStore } from '../support/postgres/client.js'
 import { FASTEST_KM_SEC } from '../../shared/engine/util.js'
 
 const NOW = '2026-12-30T10:00:00.000Z'
@@ -15,6 +16,8 @@ const drivers = {
   memory: (now) => createMemoryStore({ now }),
   supabase: (now) => createSupabaseStore({ getClient: () => createFakeSupabase({ now }) }),
 }
+// npm run test:postgres adds the same driver on a real Postgres, each store on a database of its own.
+if (onPostgres) drivers.postgres = (now) => postgresStore({ now })
 
 for (const [name, create] of Object.entries(drivers)) {
   describe(`store contract: ${name}`, () => {
@@ -347,6 +350,10 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.deepEqual(checkIn, { id: checkIn.id, userId: ann.id, runId: run.id, at: NOW, pain: 2, area: 'shin', side: 'left', effort: 6, note: 'Tight' })
       assert.equal((await store.listCheckIns(ann.id)).length, 2)
       assert.equal((await store.listCheckIns(ann.id, { sinceIso: '2026-12-15T00:00:00.000Z' })).length, 1)
+      // One place alone, however old: a chest check-in is read whatever its date.
+      await store.addCheckIn({ userId: ann.id, at: '2025-06-01T08:00:00.000Z', pain: 1, area: 'chest' })
+      assert.deepEqual((await store.listCheckIns(ann.id, { beforeIso: '2026-12-15T00:00:00.000Z', area: 'chest' })).map((item) => item.at), ['2025-06-01T08:00:00.000Z'])
+      assert.equal(await store.deleteCheckIn(ann.id, (await store.listCheckIns(ann.id, { area: 'chest' }))[0].id), true)
       await store.deleteRunsByProvider(ann.id, 'coros')
       assert.equal((await store.listCheckIns(ann.id))[0].runId, null)
       assert.equal(await store.deleteCheckIn(ben.id, checkIn.id), false)
@@ -801,6 +808,122 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.equal(await store.getUser(oldDemo.id), null)
       assert.ok(await store.getUser(real.id))
       assert.ok(await store.getUser(newDemo.id))
+    })
+
+    // What follows was found by running one random sequence of calls against the memory store and a real Postgres.
+    it('reads a time as a moment, however it is written, and gives it back one way', async () => {
+      const { store, ann } = await setup()
+      await store.upsertRuns(ann.id, [
+        makeRun({ providerRunId: 'early', startAt: '2026-10-25T02:30:00+02:00' }), // 00:30 UTC
+        makeRun({ providerRunId: 'late', startAt: '2026-10-25T01:30:00Z' }),
+      ])
+      const ids = async (options) => (await store.listRuns(ann.id, options)).map((run) => run.providerRunId)
+      assert.deepEqual((await store.listRuns(ann.id)).map((run) => run.startAt), ['2026-10-25T01:30:00.000Z', '2026-10-25T00:30:00.000Z'])
+      // As text, 01:00+01:00 comes after 00:30Z. As a moment it is midnight, half an hour before it.
+      assert.deepEqual(await ids({ sinceIso: '2026-10-25T01:00:00+01:00', beforeIso: '2026-10-25T02:30:00+01:00' }), ['early'])
+      assert.deepEqual(await ids({ sinceIso: '2026-10-25T02:00:00+01:00' }), ['late'])
+      assert.deepEqual(await ids({ beforeIso: '2026-10-25T02:30:00+02:00' }), [])
+
+      const checkIn = await store.addCheckIn({ userId: ann.id, at: '2026-10-25T07:00:00+05:30', pain: 1 })
+      assert.equal(checkIn.at, '2026-10-25T01:30:00.000Z')
+      assert.equal((await store.listCheckIns(ann.id, { sinceIso: '2026-10-25T03:00:00+02:00' })).length, 1)
+      assert.equal((await store.listCheckIns(ann.id, { beforeIso: '2026-10-25T03:30:00+02:00' })).length, 0)
+      await store.endSessions(ann.id, '2026-10-25T07:00:00+05:30')
+      assert.equal((await store.getUser(ann.id)).sessionsValidFrom, '2026-10-25T01:30:00.000Z')
+      const consent = await store.addConsent({ userId: ann.id, kind: 'ai', granted: true, version: 'v1', at: '2026-10-25T07:00:00+05:30' })
+      assert.equal(consent.at, '2026-10-25T01:30:00.000Z')
+    })
+
+    it('gives the link back when there is nothing to change', async () => {
+      const { store, ann } = await setup()
+      const linked = await link(store, ann)
+      assert.deepEqual(await store.updateConnection(linked.id, {}), linked)
+      assert.deepEqual(await store.updateConnection(linked.id, {}, { linkId: linked.linkId }), linked)
+      assert.equal(await store.updateConnection(linked.id, {}, { linkId: NOBODY }), null)
+      assert.equal(await store.updateConnection(NOBODY, {}), null)
+      await store.unlinkConnection(ann.id, linked.id)
+      assert.equal(await store.updateConnection(linked.id, {}), null)
+    })
+
+    it('treats a runner who is gone the same way in every store', async () => {
+      const { store, ann } = await setup()
+      // Nothing to save asks nothing.
+      assert.deepEqual(await store.upsertRuns(NOBODY, []), { added: 0, updated: 0 })
+      assert.deepEqual(await store.upsertSleep(NOBODY, 'coros', []), [])
+      await assert.rejects(store.upsertRuns(NOBODY, [makeRun()]), { code: 'missing_user' })
+      await assert.rejects(store.upsertSleep(NOBODY, 'coros', [{ date: '2026-12-29', minutes: 400 }]), { code: 'missing_user' })
+      // Who holds the brand account is looked at first.
+      await link(store, ann)
+      await assert.rejects(link(store, { id: NOBODY, displayName: 'Ann' }), { code: 'already_linked' })
+      await assert.rejects(link(store, { id: NOBODY, displayName: 'Nobody' }), { code: 'missing_user' })
+    })
+
+    it('lists links made in the same instant in one order', async () => {
+      const { store, ann } = await setup()
+      for (const [provider, account] of [['polar', 'p'], ['coros', 'z'], ['fitbit', 'f'], ['coros', 'a']]) {
+        const other = provider === 'coros' && account === 'z' ? ann : (await store.createUser({ displayName: 'x' }))
+        await store.upsertConnection({ userId: other.id, provider, providerUserId: `held-${account}`, tokens: 'sealed' })
+        if (other !== ann) await store.deleteUser(other.id)
+        if (provider !== 'coros' || account !== 'z') await store.upsertConnection({ userId: ann.id, provider, providerUserId: account, tokens: 'sealed' })
+      }
+      assert.deepEqual(
+        (await store.listConnections(ann.id)).map((item) => `${item.provider}:${item.providerUserId}`),
+        ['coros:a', 'coros:held-z', 'fitbit:f', 'polar:p'],
+      )
+    })
+
+    // The small stand-in in helpers/fake-supabase.js knows the schema's lists and ranges, not what a column type can hold.
+    const knowsTypes = name !== 'supabase'
+    it('refuses what the database cannot hold, and stores nothing of that batch', async () => {
+      const { store, ann } = await setup()
+      const run = (fields) => store.upsertRuns(ann.id, [makeRun({ providerRunId: 'fine' }), makeRun({ providerRunId: 'odd', ...fields })])
+      const checkIn = (fields) => store.addCheckIn({ userId: ann.id, at: NOW, pain: 1, ...fields })
+      const refused = {
+        'an unknown sport': () => run({ sport: 'bike' }),
+        'an unknown level of detail': () => run({ detail: 'everything' }),
+        'pain out of range': () => checkIn({ pain: 4 }),
+        'effort out of range': () => checkIn({ effort: 11 }),
+        'an unknown side': () => checkIn({ side: 'front' }),
+        'a night longer than a day': () => store.upsertSleep(ann.id, 'coros', [{ date: '2026-12-29', minutes: 1441 }]),
+        'an unknown brand': () => store.upsertConnection({ userId: ann.id, provider: 'strava', providerUserId: 'x', tokens: 'sealed' }),
+        'an unknown consent': () => store.addConsent({ userId: ann.id, kind: 'marketing', granted: true, version: 'v1', at: NOW }),
+        ...(knowsTypes && {
+          'half a second in a whole-number column': () => run({ elapsedSec: 1500.5 }),
+          'a number too large for its column': () => run({ timerSec: 2 ** 31 }),
+          'a distance that is not a number': () => run({ distanceM: NaN }),
+          'a zero character in a name': () => run({ name: 'a\u0000b' }),
+          'half an emoji in a name': () => run({ name: 'cut \ud83d' }),
+          'half an emoji inside JSON': () => run({ weather: { words: 'cut \ud83d' } }),
+          'a year no database reads': () => run({ startAt: '+275000-01-01T00:00:00.000Z' }),
+          'a note of 501 characters': () => checkIn({ note: 'x'.repeat(501) }),
+          'a zero character in a note': () => checkIn({ note: 'a\u0000b' }),
+          'an id that is not one': () => store.getUser('not-an-id'),
+          'a run id that is not one': () => store.getRun(ann.id, '17'),
+          'no meta at all': () => store.upsertConnection({ userId: ann.id, provider: 'coros', providerUserId: 'x', tokens: 'sealed', meta: null }),
+          'a date that is not one': () => store.upsertSleep(ann.id, 'coros', [{ date: '2026-02-30', minutes: 400 }]),
+          'a time that is not one': () => store.listRuns(ann.id, { sinceIso: 'half past nine' }),
+          'a display name with a zero character': () => store.nameUser(ann.id, 'a\u0000b'),
+        }),
+      }
+      for (const [what, attempt] of Object.entries(refused)) await assert.rejects(attempt(), { code: 'database' }, what)
+      assert.deepEqual(await store.listRuns(ann.id), [])
+      assert.deepEqual(await store.listCheckIns(ann.id), [])
+      assert.deepEqual(await store.listSleep(ann.id), [])
+      assert.deepEqual(await store.listConnections(ann.id), [])
+
+      // What it can hold: an emoji is one character, and a number that JSON cannot carry arrives as nothing.
+      const note = '\u{1F3C3}'.repeat(500)
+      assert.equal((await checkIn({ note })).note, note)
+      if (!knowsTypes) return
+      await store.upsertRuns(ann.id, [makeRun({ providerRunId: 'kept', elevationGainM: NaN, startLat: -0, weather: { tempC: Infinity, wind: undefined } })])
+      const [kept] = await store.listRuns(ann.id)
+      assert.deepEqual([kept.elevationGainM, Object.is(kept.startLat, 0), kept.weather], [null, true, { tempC: null }])
+    })
+
+    it('fails a check-in on a run that is not there, and reading a notice that is not there', async () => {
+      const { store, ann } = await setup()
+      await assert.rejects(store.addCheckIn({ userId: ann.id, runId: NOBODY, at: NOW, pain: 1 }), { code: 'missing_user' })
+      await assert.rejects(store.markNoticeRead(ann.id, NOBODY, NOW), { code: 'missing_user' })
     })
   })
 }

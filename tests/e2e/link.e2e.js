@@ -21,6 +21,9 @@ test('linking COROS: consent, first sync, the four questions, then every answer'
   await page.getByRole('button', { name: 'Save and continue' }).click()
 
   await expect(heading(page)).toHaveText('Any past injuries?')
+  // A statement about health, with nothing to answer, and no Chest among the past injuries.
+  await expect(page.getByText(/If you have a heart condition, or have been told to be careful with exercise, ask a doctor before running\s+harder\./)).toBeVisible()
+  await expect(page.getByLabel('Chest')).toHaveCount(0)
   await page.getByLabel('Calf').check()
   await page.getByRole('button', { name: 'Save and continue' }).click()
 
@@ -42,13 +45,13 @@ test('linking COROS: consent, first sync, the four questions, then every answer'
 
   await page.getByRole('link', { name: /Mon,? 16 Nov/ }).click()
   await expect(heading(page)).toContainText('slower')
-  await expect(page.getByText(/Likely: heat\./)).toBeVisible()
+  await expect(page.getByText(/Possible: heat\./)).toBeVisible()
   await expect(page.getByText('Monday 16 November, 07:30.', { exact: false })).toBeVisible()
   await expect(page.getByText('8.0 km, 0 m of climbing, average heart rate 150, 29 °C')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Kilometre by kilometre' })).toBeVisible()
 
   await nav(page, 'Race').click()
-  await expect(heading(page)).toContainText('You can honestly aim for a 5 km race in')
+  await expect(heading(page)).toContainText('Your training points to a 5 km race in')
   await page.getByLabel('Half', { exact: true }).check()
   await expect(heading(page)).toContainText('a half marathon')
 

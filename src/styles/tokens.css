@@ -215,7 +215,8 @@
   --dur-arrive: 420ms; /* an answer arriving */
 }
 
-@media (prefers-color-scheme: dark) {
+/* On a screen only: paper is always the light theme, whatever the reader's system is set to. */
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --ground: #141815;
     --surface: #1d2320;
@@ -253,6 +254,26 @@
     /* After dark the sky is the charcoal of the wells, with the last of the sun along the hills. */
     --sky: linear-gradient(to top, var(--sun-soft), var(--sunken) 85%);
     --scrim: rgb(20 24 21 / 0.86);
+  }
+}
+
+/*
+  More contrast, where the reader's system asks for it: quiet words darker, hairlines as strong as the edge of a
+  control, and the edge of a control as strong as words. After the two themes, so it wins over both.
+*/
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #3b4540;
+    --control: #5c564a;
+    --line: var(--control);
+    --edge: var(--control);
+  }
+}
+
+@media screen and (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --muted: #ccd2ca;
+    --control: #a9b2ab;
   }
 }
 

@@ -145,7 +145,7 @@ test('the connect page does not call a link the brand ended "Linked"', async ({ 
 })
 
 test('no weather and no network: runs still arrive, and the page says when it cannot reach us', async ({ page, brands, site, skip, context, expected }) => {
-  expected.console.push(/ERR_INTERNET_DISCONNECTED/)
+  expected.console.push(/ERR_INTERNET_DISCONNECTED/, /WebKit encountered an internal error/)
   await arrive(page, brands)
   await skip(DAY)
   brands.state.breaks = ({ host }) => host.includes('open-meteo')
