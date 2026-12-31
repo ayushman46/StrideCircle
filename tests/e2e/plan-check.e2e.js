@@ -16,6 +16,13 @@ const answer = (page) => page.locator('.plan-result h2.voice')
 const box = (page) => page.getByLabel('Your plan')
 const longest = (page) => page.getByLabel('Your longest run in the past 30 days')
 
+/** Whether whatever holds the focus shows it: on itself, or on the box around it. */
+const showsFocus = (target) => target.evaluate((node) => {
+  const style = getComputedStyle(node)
+  const around = getComputedStyle(node.closest('.field-box') ?? node)
+  return style.outlineStyle !== 'none' || style.boxShadow !== 'none' || around.outlineStyle !== 'none' || around.boxShadow !== 'none'
+})
+
 async function open(page) {
   await page.goto('/plan-check')
   await expect(heading(page)).toHaveText('Check a plan before you run it')
@@ -129,6 +136,7 @@ test('plan check: with the keyboard only', async ({ page }) => {
   for (const label of ['Week', 'Day', 'Distance']) {
     await page.keyboard.press('Tab')
     await expect(page.locator('.read-edit').getByLabel(label)).toBeFocused()
+    expect(await showsFocus(page.locator('.read-edit').getByLabel(label)), `${label} shows the focus`).toBe(true)
   }
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('6.5')
@@ -139,11 +147,7 @@ test('plan check: with the keyboard only', async ({ page }) => {
   // Whatever holds the focus shows it.
   for (const target of [box(page), longest(page), change, page.getByRole('button', { name: 'Copy this check' }), page.locator('.read-edit select')]) {
     await target.focus()
-    const shown = await target.evaluate((node) => {
-      const style = getComputedStyle(node)
-      const around = getComputedStyle(node.closest('.field-box') ?? node)
-      return style.outlineStyle !== 'none' || style.boxShadow !== 'none' || around.outlineStyle !== 'none' || around.boxShadow !== 'none'
-    })
+    const shown = await showsFocus(target)
     expect(shown, await target.evaluate((node) => node.outerHTML.slice(0, 80))).toBe(true)
   }
 })
