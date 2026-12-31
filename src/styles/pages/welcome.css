@@ -1,14 +1,102 @@
 /*
-  The questions after linking a watch. Rules for this page only.
-
-  Start every selector with .welcome-page (add that class to the page's root element): a page's stylesheet stays loaded
-  after the visitor moves on, so an unscoped rule would leak into the next page. Shared pieces are not restyled
-  here; if one is missing or wrong, tell the owner of styles/components.css.
+  The four questions after linking a watch. Everything here starts with .welcome-page: a page's stylesheet stays
+  loaded after the visitor moves on, so an unscoped rule would leak into the next page.
 */
 
+/* The question, on the bare page: where it is among the four, the question in the coach's voice, and why we ask. */
+.welcome-page .question-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-1) var(--space-2);
+}
+
+.welcome-page .hello {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
 .welcome-page .step-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
   font-weight: var(--weight-strong);
+}
+
+/* Four marks, one for each question. They repeat the words beside them. */
+.welcome-page .progress {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.welcome-page .progress span {
+  width: 1.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1.5px var(--control);
+}
+
+.welcome-page .progress .done {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.welcome-page .ai-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.welcome-page [role='alert']:empty {
+  display: none;
+}
+
+.welcome-page .skip-rest {
+  padding-inline: var(--space-1);
+}
+
+.welcome-page .skip-rest .link-button {
+  gap: var(--space-1);
+}
+
+.welcome-page .skip-rest svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* On a desk the question stands on the left and its answer is filled in on the right. */
+@media (min-width: 65rem) {
+  .welcome-page {
+    max-width: var(--page-wide);
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: var(--space-9);
+    align-items: start;
+    padding-top: var(--space-6);
+  }
+
+  .welcome-page .question-side {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    gap: var(--space-4);
+    padding-top: var(--space-2);
+  }
+
+  .welcome-page > .card,
+  .welcome-page .skip-rest {
+    grid-column: 2;
+  }
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AiFacts from '../components/AiFacts.jsx'
 import FormError from '../components/FormError.jsx'
+import { Arrow, GlyphTick } from '../components/icons.jsx'
 import InjuriesForm from '../components/InjuriesForm.jsx'
 import LongestForm from '../components/LongestForm.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
@@ -19,25 +20,34 @@ const STEPS = [
 const AiStep = ({ on, onDone }) => {
   const save = useSaveAiChoice()
   return (
-    <div className="stack">
+    <div className="ai-step">
       <AiFacts />
       <FormError error={save.error} />
       <div className="actions">
+        <button type="button" className="button" disabled={save.isPending} onClick={onDone}>
+          {on ? 'Leave it on and finish' : 'Leave it off and finish'}
+        </button>
         <button
           type="button"
-          className="button plain"
+          className="button tonal"
           disabled={save.isPending}
           onClick={() => save.mutate(!on, { onSuccess: onDone })}
         >
           {on ? 'Turn off AI wording' : 'Turn on AI wording'}
         </button>
-        <button type="button" className="button" disabled={save.isPending} onClick={onDone}>
-          {on ? 'Leave it on and finish' : 'Leave it off and finish'}
-        </button>
       </div>
     </div>
   )
 }
+
+/** Where this question is among the four, for the eye. The words beside it say the same. */
+const Progress = ({ step }) => (
+  <span className="progress" aria-hidden="true">
+    {STEPS.map((item, index) => (
+      <span key={item.title} className={index <= step ? 'done' : undefined} />
+    ))}
+  </span>
+)
 
 const Welcome = () => {
   useTitle('Welcome')
@@ -73,17 +83,31 @@ const Welcome = () => {
     </button>
   )
 
+  const linked = Boolean(me?.connections?.length)
+
   return (
     <div className="page welcome-page">
-      {step === 0 && <p className="notice">{me?.connections?.length ? 'Your watch is linked. ' : ''}Four short questions, and you can skip any of them.</p>}
-      <p className="step-count">
-        Question {step + 1} of {STEPS.length}
-      </p>
-      <h1 ref={heading} tabIndex={-1}>
-        {title}
-      </h1>
-      <p className="lead">{why}</p>
-      <div className="section quiet">
+      <div className="question-side">
+        {step === 0 && (
+          <p className="hello">
+            {linked && (
+              <span className="glyph small">
+                <GlyphTick />
+              </span>
+            )}
+            <span>{linked ? 'Your watch is linked. ' : ''}Four short questions, and you can skip any of them.</span>
+          </p>
+        )}
+        <p className="step-count">
+          <Progress step={step} />
+          Question {step + 1} of {STEPS.length}
+        </p>
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+        <p className="lead">{why}</p>
+      </div>
+      <div className="card">
         {step === 0 && (
           <LongestForm
             initialKm={profile.declaredLongestKm}
@@ -106,9 +130,10 @@ const Welcome = () => {
         )}
         {step === 3 && <AiStep on={Boolean(me?.consents?.ai)} onDone={next} />}
       </div>
-      <p>
+      <p className="skip-rest">
         <button type="button" className="link-button" onClick={finish}>
           Skip the rest and open Today
+          <Arrow />
         </button>
       </p>
     </div>

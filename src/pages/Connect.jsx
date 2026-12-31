@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import FormError from '../components/FormError.jsx'
 import HealthData from '../components/HealthData.jsx'
+import { Arrow, GlyphTick } from '../components/icons.jsx'
 import InviteForm from '../components/InviteForm.jsx'
 import Loading from '../components/Loading.jsx'
 import SampleButton from '../components/SampleButton.jsx'
@@ -11,6 +12,7 @@ import { connectUrl } from '../lib/api.js'
 import { utcOffsetMin } from '../lib/dates.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useProviders } from '../lib/queries.js'
+import { moreToCome } from '../lib/sync.js'
 import '../styles/pages/connect.css'
 
 const ERRORS = {
@@ -25,48 +27,90 @@ const ERRORS = {
 }
 const UNKNOWN = 'The link did not finish and nothing was saved. Try again in a few minutes.'
 
-const Brand = ({ provider, allowed, link }) => (
-  <li>
-    <div className="row-head">
-      <h3>{provider.name}</h3>
-      <span className="brand-status small">{link ? (link.needsReconnect ? 'Needs linking again' : 'Linked') : 'Works now'}</span>
-    </div>
-    {provider.note && <p>{provider.note}</p>}
-    {!provider.sendsHistory && (
-      <p className="muted">
-        {provider.name} sends no past runs, so your first answers will use the distance you type in.
-      </p>
-    )}
-    {allowed ? (
-      <a className="button" href={connectUrl(provider.id, utcOffsetMin())}>
-        {link ? `Link ${provider.name} again` : `Link ${provider.name}`}
-      </a>
-    ) : (
-      <button type="button" className="button" disabled aria-describedby="tick-first">
-        {link ? `Link ${provider.name} again` : `Link ${provider.name}`}
-      </button>
-    )}
-  </li>
+const Status = ({ link }) => {
+  if (!link) {
+    return (
+      <span className="chip accent">
+        <span className="dot" />
+        Works now
+      </span>
+    )
+  }
+  if (link.needsReconnect) return <span className="chip again">Needs linking again</span>
+  return (
+    <span className="chip accent">
+      <GlyphTick />
+      Linked
+    </span>
+  )
+}
+
+const Brand = ({ provider, allowed, link }) => {
+  const action = link ? `Link ${provider.name} again` : `Link ${provider.name}`
+  const more = moreToCome(link)
+  return (
+    <li className="brand">
+      <div className="brand-head">
+        <span className="brand-letter" aria-hidden="true">
+          {provider.name.slice(0, 1)}
+        </span>
+        <h3 className="brand-name">{provider.name}</h3>
+        <Status link={link} />
+      </div>
+      {(provider.note || !provider.sendsHistory) && (
+        <p className="small">
+          {provider.note}
+          {provider.note && !provider.sendsHistory && ' '}
+          {!provider.sendsHistory && (
+            <span className="muted">
+              {provider.name} sends no past runs, so your first answers will use the distance you type in.
+            </span>
+          )}
+        </p>
+      )}
+      {more && <p className="notice">{more}</p>}
+      {allowed ? (
+        <a className="button wide" href={connectUrl(provider.id, utcOffsetMin())}>
+          {action}
+        </a>
+      ) : (
+        <button type="button" className="button wide" disabled aria-describedby="tick-first">
+          {action}
+        </button>
+      )}
+    </li>
+  )
+}
+
+/** The number of a step, for the eye. The words beside it already say "first" and "then". */
+const Step = ({ number }) => (
+  <span className="step-number" aria-hidden="true">
+    {number}
+  </span>
 )
 
 /** The site before watches can be linked. It says so first and offers what does work: nothing to tick, no dead buttons. */
 const NotOpen = ({ me, sentHere }) => (
   <div className="page connect-page">
-    <h1>Linking a watch is not open yet</h1>
-    <p className="lead">There is nothing to sign up for here, and we store nothing about you or your running.</p>
-    <section className="section">
-      <h2>Look around with a sample runner</h2>
+    <div className="page-intro">
+      <h1>Linking a watch is not open yet</h1>
+      <p className="lead">There is nothing to sign up for here, and we store nothing about you or your running.</p>
+    </div>
+    <section className="card">
+      <h2 className="title big">Look around with a sample runner</h2>
       <p>
         {sentHere && 'The page you asked for shows a runner’s own runs. '}
         The sample runner shows every answer, worked out from made-up runs. You do not need an account.
       </p>
-      {me.user ? (
-        <Link className="button" to="/today">
-          Open Today
-        </Link>
-      ) : (
-        <SampleButton look="button" />
-      )}
+      <div className="actions">
+        {me.user ? (
+          <Link className="button" to="/today">
+            Open Today
+          </Link>
+        ) : (
+          <SampleButton look="button" />
+        )}
+      </div>
     </section>
   </div>
 )
@@ -93,36 +137,44 @@ const LinkPage = ({ me }) => {
   const agreeing = useFocusOnChange(askInvite)
 
   return (
-    <div className="page connect-page">
+    <div className={askInvite ? 'page connect-page' : 'page two-up connect-page'}>
       {state?.from && !me?.user && (
-        <p className="notice">
+        <p className="notice span">
           You are not signed in, and that page shows your own runs. Link your watch below to open it. If you have linked
           it before, link the same one again.
         </p>
       )}
       {code && (
-        <div className="notice warn" role="alert">
+        <div className="notice warn span" role="alert">
           <p className="notice-title">
             <strong>Your watch is not linked</strong>
           </p>
           <p>{Object.hasOwn(ERRORS, code) ? ERRORS[code] : UNKNOWN}</p>
-          {code === 'already_linked' && me?.user && <Link to="/settings">Open Settings</Link>}
+          {code === 'already_linked' && me?.user && (
+            <Link className="text-link" to="/settings">
+              Open Settings
+              <Arrow />
+            </Link>
+          )}
         </div>
       )}
-      <h1>Link your watch</h1>
-      <p className="lead">
-        Do it once and your runs arrive by themselves. You sign in on the brand’s own page, so we never see your
-        password. Been here before? Link the same watch to log back in.
-      </p>
-      {me?.user?.isDemo && (
+      <div className="page-intro span">
+        <h1>Link your watch</h1>
         <p className="lead">
+          Do it once and your runs arrive by themselves. You sign in on the brand’s own page, so we never see your
+          password. Been here before? Link the same watch to log back in.
+        </p>
+      </div>
+      {me?.user?.isDemo && (
+        <p className="notice span">
           You are in the sample runner now. Linking your own watch leaves the sample and opens an account of your own.
         </p>
       )}
 
       {askInvite ? (
-        <section className="section">
-          <h2 ref={agreeing} tabIndex={-1}>
+        <section className="card">
+          <h2 className="steps-label" ref={agreeing} tabIndex={-1}>
+            <Step number="1" />
             First, your invite code
           </h2>
           <p>Stride Circle is open by invitation for now. A new account needs a code.</p>
@@ -130,57 +182,75 @@ const LinkPage = ({ me }) => {
         </section>
       ) : (
         <>
-          <section className="section">
-            <h2 ref={agreeing} tabIndex={-1}>
+          <section className="card">
+            <h2 className="steps-label" ref={agreeing} tabIndex={-1}>
+              <Step number="1" />
               First, two things to agree
             </h2>
             {wantsInvite(me) && (
-              <p>
+              <p className="small">
                 Link the same watch as last time. If it has no account here yet, you need a code.{' '}
                 <button type="button" className="link-button" onClick={() => setReturning(false)}>
                   Enter an invite code
                 </button>
               </p>
             )}
-            <div>
-              <label className="check">
-                <input type="checkbox" checked={isAdult} onChange={(event) => setAdult(event.target.checked)} />
-                <span>I am 18 or over.</span>
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={agreed} onChange={(event) => setStorage(event.target.checked)} />
-                <span>
-                  I agree that Stride Circle stores my runs, heart rate, sleep and what I say about pain and injuries. This is
-                  health data. It is used only to work out my answers.
-                </span>
-              </label>
-            </div>
+            <label className="check">
+              <input type="checkbox" checked={isAdult} onChange={(event) => setAdult(event.target.checked)} />
+              <span>I am 18 or over.</span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={agreed} onChange={(event) => setStorage(event.target.checked)} />
+              <span>
+                I agree that Stride Circle stores my runs, heart rate, sleep and what I say about pain and injuries. This
+                is health data. It is used only to work out my answers.
+              </span>
+            </label>
             <HealthData />
           </section>
 
-          <section className="section">
-            <h2>Then pick your watch</h2>
-            {!allowed && ready.length > 0 && <p id="tick-first">Tick both boxes above to switch the buttons on.</p>}
+          <section className="card">
+            <h2 className="steps-label">
+              <Step number="2" />
+              Then pick your watch
+            </h2>
+            {!allowed && ready.length > 0 && (
+              <p className="tick-first" id="tick-first">
+                Tick both boxes<span className="when-stacked"> above</span> to switch the buttons on.
+              </p>
+            )}
             {providers.isPending && <p className="muted">Loading the list of watches</p>}
-            {providers.isError && !providers.data && <FormError error={providers.error} />}
             {providers.isError && !providers.data && (
-              <button type="button" className="button plain" onClick={() => providers.refetch()}>
-                Try again
-              </button>
+              <>
+                <FormError error={providers.error} />
+                <div className="actions">
+                  <button type="button" className="button tonal" onClick={() => providers.refetch()}>
+                    Try again
+                  </button>
+                </div>
+              </>
             )}
             {providers.data && !ready.length && <p>None is ready yet. We are still setting up the links.</p>}
-            <ul className="rows">
-              {ready.map((provider) => (
-                <Brand key={provider.id} provider={provider} allowed={allowed} link={(me?.connections ?? []).find((connection) => connection.provider === provider.id)} />
-              ))}
-            </ul>
+            {ready.length > 0 && (
+              <ul className="brands">
+                {ready.map((provider) => (
+                  <Brand
+                    key={provider.id}
+                    provider={provider}
+                    allowed={allowed}
+                    link={(me?.connections ?? []).find((connection) => connection.provider === provider.id)}
+                  />
+                ))}
+              </ul>
+            )}
             {notReady.length > 0 && (
               <>
-                <h3>Not ready yet</h3>
-                <ul className="stack-tight muted">
+                <hr className="divide" />
+                <h3 className="eyebrow">Not ready yet</h3>
+                <ul className="later">
                   {notReady.map((provider) => (
                     <li key={provider.id}>
-                      {provider.name}
+                      <b>{provider.name}</b>
                       {provider.note && `: ${provider.note}`}
                     </li>
                   ))}
@@ -192,10 +262,14 @@ const LinkPage = ({ me }) => {
       )}
 
       {me?.demoAvailable && !me.user && (
-        <section className="section">
-          <h2>Not ready to link?</h2>
-          <p>Open a sample runner with made-up runs. You do not need an account.</p>
-          <SampleButton />
+        <section className="offer span">
+          <div className="offer-copy">
+            <h2 className="title">Not ready to link?</h2>
+            <p className="muted">Open a sample runner with made-up runs. You do not need an account.</p>
+          </div>
+          <div className="actions">
+            <SampleButton />
+          </div>
         </section>
       )}
     </div>
