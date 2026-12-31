@@ -5,6 +5,10 @@ import { inventedRunner, seeded } from './helpers.js'
 
 const PAIN = 'You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see a physiotherapist.'
 const PHYSIO = 'Please see a physiotherapist first. Until then, rest or keep any run short and easy.'
+// Pain in no named place may be anything, so a doctor is named first.
+const anyone = (text) => text.replace('a physiotherapist', 'a doctor or a physiotherapist')
+const REASONS = [PAIN, PHYSIO, anyone(PAIN), anyone(PHYSIO)]
+const SAME_PLACE = /^Your \w+ is where you told us about a past injury\. In one study of 224 runners, those who had been injured before were about twice as likely to be injured again, so it is worth being extra careful with it\. /
 const GUIDE = 'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
 
 const nowIso = '2026-05-20T08:00:00Z'
@@ -60,10 +64,11 @@ test('pain that needs a physiotherapist opens the answer in the same way', () =>
   assert.equal(answer.caveat, GUIDE)
 })
 
-test('a niggle is a caution, not a reason to rest, so it stays where it was', () => {
+test('a niggle is not a reason to rest: it opens the headline, and the detail stays where it was', () => {
   const answer = safeDistance({ runs, checkIns: [checkIn(1)], nowIso })
+  assert.equal(answer.headline, 'You reported a calf niggle. Keep today short and easy, well under 8.8 km.')
   assert.ok(answer.detail.startsWith('Your longest run in the last 30 days was 8.0 km'))
-  assert.equal(answer.caveat, `You reported a niggle in the last 7 days, so stay well inside this and keep it easy. ${GUIDE}`)
+  assert.equal(answer.caveat, GUIDE)
 })
 
 describe('rest, for 2,000 invented runners', () => {
@@ -73,7 +78,7 @@ describe('rest, for 2,000 invented runners', () => {
     // The same runner without a single check-in: what the answer is made of when nothing hurts.
     calm: safeDistance({ ...input, checkIns: [] }),
   }))
-  const reasonIn = ({ detail }) => [PAIN, PHYSIO].find((text) => detail.startsWith(`${text} `)) ?? null
+  const reasonIn = ({ detail }) => REASONS.find((text) => detail.startsWith(`${text} `)) ?? null
   const each = (check) => {
     for (const [i, pair] of answers.entries()) {
       try {
@@ -86,7 +91,7 @@ describe('rest, for 2,000 invented runners', () => {
   }
 
   test('every kind of rest answer comes up often enough for this to mean something', () => {
-    const count = { [PAIN]: 0, [PHYSIO]: 0, limit: 0, none: 0, calm: 0 }
+    const count = { ...Object.fromEntries(REASONS.map((reason) => [reason, 0])), limit: 0, none: 0, calm: 0 }
     for (const { answer } of answers) {
       if (!answer.rest) count.calm += 1
       else {
@@ -102,7 +107,7 @@ describe('rest, for 2,000 invented runners', () => {
   test('the reason is said once, and never again in the caution', () => {
     each(({ answer }) => {
       const text = `${answer.detail} ${answer.caveat ?? ''}`
-      const said = [PAIN, PHYSIO].reduce((sum, reason) => sum + text.split(reason).length - 1, 0)
+      const said = REASONS.reduce((sum, reason) => sum + text.split(reason).length - 1, 0)
       assert.equal(said, answer.rest ? 1 : 0)
       if (answer.rest) assert.doesNotMatch(answer.caveat ?? '', /pain|physiotherapist|\brest\b/i)
     })
@@ -121,10 +126,14 @@ describe('rest, for 2,000 invented runners', () => {
       assert.equal(answer.detail, reason ? `${reason} ${calm.detail}` : calm.detail)
     })
   })
-  test('the caution of a rest answer is the guide sentence, or nothing when there is no distance', () => {
+  test('the caution of a rest answer is the guide sentence, after an old injury in the same place, or nothing when there is no distance', () => {
+    let samePlace = 0
     each(({ answer }) => {
-      if (answer.rest) assert.equal(answer.caveat, answer.limitKm === null ? null : GUIDE)
+      if (!answer.rest) return
+      if (SAME_PLACE.test(answer.caveat ?? '')) samePlace += 1
+      assert.equal(answer.caveat?.replace(SAME_PLACE, '') ?? null, answer.limitKm === null ? null : GUIDE)
     })
+    assert.ok(samePlace >= 10, `in the place of an old injury: ${samePlace}`)
   })
   test('pain changes the words and never a number', () => {
     each(({ answer, calm }) => {

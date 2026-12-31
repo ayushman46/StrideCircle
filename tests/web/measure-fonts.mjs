@@ -15,7 +15,7 @@ const BODY =
   'today, why a run went the way it did, and what time you can honestly race.'
 const VOICE =
   'Up to 11.4 km is a sensible limit today. Your plan says 14 km. Is that too far today? Rest today, or keep any ' +
-  'run short and easy. You can honestly aim for a 10 km race in 54:15 to 1:00:25.'
+  'run short and easy. Your training points to a 10 km race in 54:15 to 1:00:25.'
 
 const browser = await chromium.launch(chooseBrowser())
 try {

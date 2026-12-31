@@ -48,6 +48,7 @@ Track = {                                     // lives only in memory during imp
 CheckIn = { id, userId, runId, at, pain, area, side, effort, note }
   // pain: 0 none, 1 niggle, 2 sore, 3 made me stop. effort: 1..10 or null. runId may be null.
   // area: 'foot'|'ankle'|'achilles'|'calf'|'shin'|'knee'|'it_band'|'hamstring'|'quad'|'hip'|'glute'|'groin'|'back'|'other'|null
+  // A check-in may also say 'chest' (chest pain, trouble breathing, feeling faint). A past injury may not.
   // side: 'left'|'right'|'both'|null
 Profile = { declaredLongestKm, declaredLongestAt, declaredRace: { distanceM, timeSec, date }|null,
             pastInjuries: [area], goalDistanceM, planWanted,
@@ -129,7 +130,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Similar runs: same sport, distance within 25%, previous 120 days, excluding this run; need 3. Compare timer pace with the median.
   - 'usual' when the difference is under max(2%, 1.5 x median absolute deviation %): half of all ordinary runs are further from
     the middle than the deviation itself. `deltaSecPerKm` is the gap between the two paces as shown, each rounded to a second.
-  - `reasons: [{ kind, strength: 'likely'|'possible', text, numbers }]`, best first. Kinds: `hills`, `heat`, `easier_effort`, `harder_effort`, `fast_start`, `day_before`, `stops`, `sleep`.
+  - `reasons: [{ kind, strength: 'likely'|'possible', text, numbers }]`, best first. Kinds: `hills`, `heat`, `easier_effort`, `harder_effort`, `day_before`, `stops`, `sleep`.
     A reason must point the same way as the verdict, except `stops`, which explains clock time rather than pace.
     `heat`: this run at least 4 C (apparent) hotter than the similar-run median and at least 22 C. Use the runner's own hot runs for a number if there are 3 or more.
     A reason is named only when it explains a fifth of the change or more, and is 'likely' from 35% (heat: 0.35% per degree, or the runner's own hot runs).
@@ -137,11 +138,16 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     Not named when 3+ of their own short nights were no slower. Strength is always 'possible', with no number for the effect.
     `easier_effort`: average HR 6+ bpm below the median, or effort <= 3. An easy run is not a bad run: say so. Never call a hard effort "recovery".
   - No matching reason: say plainly that the data does not explain it.
-- `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio', area, side, count, headline, detail, runsBefore }`
+- `painPattern({ checkIns, runs, nowIso })` -> `{ status: 'none'|'watch'|'see_physio'|'stop', area, side, count, headline, detail, runsBefore }`
+  - `stop`: any check-in with area 'chest' and pain >= 1, however old, until the runner removes it (`checkInIds`). Then every answer
+    about running stops and says the same thing: `safeDistance` and `raceRange` have `status: 'stop'`, `weeklyAction` has kind
+    `medical_stop`, `simplePlan` has `status: 'stop'` and no days. No physiotherapist, no cause, no distance. `loadRunner` reads
+    chest check-ins whatever their date. AI never rewords an answer that names a doctor (`reason: 'health'`).
+  - Pain in a named place says "a physiotherapist"; with any pain of the last 3 weeks in no named place, "a doctor or a physiotherapist".
   - `runsBefore: [{ runId, startAt, utcOffsetMin, distanceM, longestBeforeM, jumpPct }]`
   - `see_physio`: same area with pain >= 1 on 3+ separate days in 21 days, or pain 3 on any day in 14, or 2+ days rising to >= 2.
   - `runsBefore`: runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
-- `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
+- `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: medical_stop, see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
 - `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the safe limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active.
 - `mergeRuns(runs)` -> runs with duplicates from two brands removed (same start within 3 min and distance within 5%); keeps the richest `detail`.
 - `factsForAi(kind, answer)` -> small plain object of finished numbers only: no ids, names, coordinates, notes or dates finer than a day.

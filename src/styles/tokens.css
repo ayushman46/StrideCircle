@@ -215,7 +215,8 @@
   --dur-arrive: 420ms; /* an answer arriving */
 }
 
-@media (prefers-color-scheme: dark) {
+/* On a screen only: paper is always the light theme, whatever the reader's system is set to. */
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --ground: #141815;
     --surface: #1d2320;
@@ -269,7 +270,7 @@
   }
 }
 
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+@media screen and (prefers-contrast: more) and (prefers-color-scheme: dark) {
   :root {
     --muted: #ccd2ca;
     --control: #a9b2ab;

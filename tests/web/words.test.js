@@ -107,6 +107,12 @@ describe('a planned distance', () => {
     assert.equal(rest, 'Past the limit: 35% longer than your longest recent run.')
   })
 
+  it('for a standard race far past the limit, gives the note about a race and never calls it a jump', () => {
+    const { strong, rest } = ask(42.2)
+    assert.match(strong, /^42\.2 km is far past today's guide of \d+\.\d km for a training run\.$/)
+    assert.match(rest, /^A race you have trained for is a different case from a training run\. Your longest run in the past 16 weeks was .+ This guide cannot tell you whether to run it\.$/)
+  })
+
   it('says "at the limit" when the plan is a little past the limit as shown', () => {
     const at = (km) => planWords({ planned: { km, jumpPct: 10, level: 'within' }, headline: '', limitKm: 10.1 }).strong
     assert.equal(at(10.12), 'At the limit: 10% longer than your longest recent run.')

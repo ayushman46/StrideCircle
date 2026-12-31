@@ -47,9 +47,10 @@ const records = async ({ ctx, user }) =>
 
 const race = async ({ ctx, user, query }) => {
   const nowIso = ctx.nowIso()
-  const [{ runs, profile }, races] = await Promise.all([loadRunner(ctx.store, user, nowIso), loadRaces(ctx.store, user)])
+  const [{ runs, profile, checkIns }, races] = await Promise.all([loadRunner(ctx.store, user, nowIso), loadRaces(ctx.store, user)])
   const distanceM = parseRaceDistance(query, profile.goalDistanceM ?? 5000)
-  const range = raceRange({ runs, profile, distanceM, nowIso })
+  // The check-ins are there for one thing: a chest check-in stops the estimate, as it stops every other answer.
+  const range = raceRange({ runs, profile, checkIns, distanceM, nowIso })
   // A race is checked against the range the runner was shown before it, so what this page shows is saved, here as
   // after every sync. Only when it differs from the one saved last, so reloading all day adds nothing, and only for
   // the distances we keep, so trying every distance adds nothing either. The page comes whether or not it worked.

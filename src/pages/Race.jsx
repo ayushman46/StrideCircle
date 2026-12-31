@@ -5,6 +5,7 @@ import Choices from '../components/Choices.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
+import { RunAgain } from '../components/PainAnswer.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import ResultLane from '../components/ResultLane.jsx'
@@ -104,6 +105,8 @@ const Race = () => {
 
   const race = query.data?.race
   const ready = race?.status === 'ok'
+  // A chest check-in: no estimate for any distance, and no invitation to add a race.
+  const stopped = race?.status === 'stop'
   const box = useFocusOnChange(`${editing} ${saves}`)
 
   if (query.isPending) return <Loading question={QUESTION} lane wide />
@@ -173,13 +176,20 @@ const Race = () => {
       <div className="column" aria-busy={query.isPlaceholderData}>
         <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>
           {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
-          {distance}
+          {!stopped && distance}
         </Answer>
         {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
         <p className="visually-hidden" role="status">
           {picked && !query.isPlaceholderData ? race.headline : ''}
         </p>
-        {add}
+        {stopped ? (
+          <section className="card">
+            <h2 className="title">When a doctor has cleared you</h2>
+            <RunAgain />
+          </section>
+        ) : (
+          add
+        )}
       </div>
       <div className="column aside">
         <History history={query.data.history} />

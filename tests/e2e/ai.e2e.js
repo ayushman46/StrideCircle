@@ -15,11 +15,11 @@ test('AI wording: off until asked for, sends finished facts only, and drops a ma
   await expect(page.getByRole('heading', { name: 'AI wording is on' })).toBeVisible()
   expect(brands.state.aiCalls).toEqual([])
 
-  brands.state.aiReply = () => 'You were 52 s per km slower than usual. The heat is the most likely reason.'
+  brands.state.aiReply = () => 'You were 52 s per km slower than usual. The heat may be part of it.'
   await nav(page, 'Runs').click()
   await page.getByRole('link', { name: /Mon,? 16 Nov/ }).click()
   await page.getByRole('button', { name: 'Reword this with AI' }).click()
-  await expect(page.getByText('You were 52 s per km slower than usual. The heat is the most likely reason.')).toBeVisible()
+  await expect(page.getByText('You were 52 s per km slower than usual. The heat may be part of it.')).toBeVisible()
   expect(brands.state.aiCalls).toHaveLength(1)
   expect(JSON.stringify(brands.state.aiCalls)).not.toMatch(/runner-one|40\.4|-3\.7|2026|Nov/)
 

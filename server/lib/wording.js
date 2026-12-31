@@ -36,7 +36,7 @@ export const codeText = (answer) => [answer.headline, answer.detail].filter(Bool
 /**
  * Asks the model to reword a finished answer. Always resolves: whenever the model is off, slow,
  * or says something the facts do not support, the runner gets the text written by code.
- * reason: null | 'demo' | 'no_consent' | 'brand_rules' | 'not_set_up' | 'busy' | 'failed' | 'check_failed'
+ * reason: null | 'demo' | 'no_consent' | 'brand_rules' | 'not_set_up' | 'busy' | 'failed' | 'check_failed' | 'health'
  */
 export const wordAnswer = async (kind, answer, { isDemo, aiConsent, brandAllows, allowed, logError, env, fetchImpl }) => {
   const byCode = (reason) => ({ text: codeText(answer), source: 'code', reason })
@@ -50,6 +50,8 @@ export const wordAnswer = async (kind, answer, { isDemo, aiConsent, brandAllows,
   if (!aiConsent) return byCode('no_consent')
   if (!brandAllows) return byCode('brand_rules')
   if (!env.GROQ_API_KEY) return byCode('not_set_up')
+  // A sentence about feeling unwell is never handed over to be reworded, shortened or left out.
+  if (/\bdoctor\b/.test(codeText(answer))) return byCode('health')
   try {
     if (!(await allowed())) return byCode('busy')
   } catch (error) {

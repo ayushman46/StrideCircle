@@ -134,9 +134,11 @@ li > .numbers > .numbers-body {
   display: none;
 }
 
-.numbers > summary:hover,
-.drawer > summary:hover {
-  color: var(--accent-press);
+@media (hover: hover) {
+  .numbers > summary:hover,
+  .drawer > summary:hover {
+    color: var(--accent-press);
+  }
 }
 
 .numbers > summary:focus-visible {
@@ -157,8 +159,10 @@ li > .numbers > .numbers-body {
     transform var(--dur-move) var(--ease-settle);
 }
 
-summary:hover .chev {
-  background: var(--accent-soft-press);
+@media (hover: hover) {
+  summary:hover .chev {
+    background: var(--accent-soft-press);
+  }
 }
 
 .chev svg {
@@ -260,9 +264,11 @@ details[open] > summary .chev {
     transform var(--dur-press) var(--ease-soft);
 }
 
-.button:hover {
-  background: var(--accent-press);
-  color: var(--on-accent);
+@media (hover: hover) {
+  .button:hover {
+    background: var(--accent-press);
+    color: var(--on-accent);
+  }
 }
 
 .button:active {
@@ -283,9 +289,11 @@ details[open] > summary .chev {
   color: var(--accent-ink);
 }
 
-.button.tonal:hover {
-  background: var(--accent-soft-press);
-  color: var(--accent-ink);
+@media (hover: hover) {
+  .button.tonal:hover {
+    background: var(--accent-soft-press);
+    color: var(--accent-ink);
+  }
 }
 
 /* Deleting and unlinking. */
@@ -294,10 +302,12 @@ details[open] > summary .chev {
   color: var(--surface);
 }
 
-.button.danger:hover {
-  background: var(--caution);
-  color: var(--surface);
-  box-shadow: inset 0 0 0 2px var(--ink);
+@media (hover: hover) {
+  .button.danger:hover {
+    background: var(--caution);
+    color: var(--surface);
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
 }
 
 /* On the pine panel. */
@@ -306,9 +316,11 @@ details[open] > summary .chev {
   color: var(--panel-ink);
 }
 
-.button.on-panel:hover {
-  background: var(--on-panel-soft);
-  color: var(--panel-ink);
+@media (hover: hover) {
+  .button.on-panel:hover {
+    background: var(--on-panel-soft);
+    color: var(--panel-ink);
+  }
 }
 
 .button.ghost-on-panel {
@@ -317,9 +329,11 @@ details[open] > summary .chev {
   box-shadow: inset 0 0 0 1.5px var(--on-panel-edge);
 }
 
-.button.ghost-on-panel:hover {
-  background: var(--panel-quiet);
-  color: var(--on-panel);
+@media (hover: hover) {
+  .button.ghost-on-panel:hover {
+    background: var(--panel-quiet);
+    color: var(--on-panel);
+  }
 }
 
 .button:disabled,
@@ -387,8 +401,10 @@ details[open] > summary .chev {
   margin-bottom: calc((var(--line) - var(--target)) / 2);
 }
 
-.text-link:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .text-link:hover {
+    text-decoration: underline;
+  }
 }
 
 .text-link svg {
@@ -424,11 +440,13 @@ details[open] > summary .chev {
   text-align: left;
 }
 
-.link-button:hover {
-  color: var(--accent-press);
-  text-decoration: underline;
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .link-button:hover {
+    color: var(--accent-press);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+  }
 }
 
 .link-button:disabled,
@@ -737,8 +755,10 @@ input[type='date'].input {
     box-shadow var(--dur-press) var(--ease-soft);
 }
 
-.check:hover {
-  box-shadow: inset 0 0 0 1.5px var(--control);
+@media (hover: hover) {
+  .check:hover {
+    box-shadow: inset 0 0 0 1.5px var(--control);
+  }
 }
 
 .check:has(input:checked) {
@@ -858,8 +878,10 @@ input[type='date'].input {
     box-shadow var(--dur-press) var(--ease-soft);
 }
 
-.choice input:hover + span {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+@media (hover: hover) {
+  .choice input:hover + span {
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
 }
 
 .choice input:active + span {
@@ -906,9 +928,11 @@ input[type='date'].input {
   font-weight: var(--weight-strong);
 }
 
-.choices.segments .choice input:hover + span {
-  box-shadow: none;
-  color: var(--ink);
+@media (hover: hover) {
+  .choices.segments .choice input:hover + span {
+    box-shadow: none;
+    color: var(--ink);
+  }
 }
 
 .choices.segments .choice input:checked + span {
@@ -1025,6 +1049,32 @@ fieldset:has(> .choices.segments) {
   padding: var(--card-pad);
 }
 
+/* Further messages, folded: one row each, the first and the last flush with the card as the rows of any card are. */
+.notice.folded {
+  padding-block: var(--space-3);
+}
+
+.notice.folded > .drawer {
+  margin: 0;
+}
+
+.notice.folded > .drawer:first-child {
+  margin-top: calc(var(--space-2) * -1);
+  border-top: 0;
+}
+
+.notice.folded > .drawer:last-child {
+  margin-bottom: calc(var(--space-2) * -1);
+}
+
+.notice.folded .drawer-body > p {
+  max-width: var(--measure);
+}
+
+.notice.folded .drawer-body > .button {
+  justify-self: start;
+}
+
 /* However wide the page, a message is read in lines of a comfortable length. */
 .notices > .notice > p {
   max-width: var(--measure);
@@ -1122,14 +1172,18 @@ fieldset:has(> .choices.segments) {
   margin-left: auto;
 }
 
-.run-row:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .run-row:hover {
+    color: var(--ink);
+  }
 }
 
-.run-row:hover .when b {
-  text-decoration: underline;
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .run-row:hover .when b {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+  }
 }
 
 .run-row .when {
@@ -1156,8 +1210,10 @@ fieldset:has(> .choices.segments) {
   white-space: nowrap;
 }
 
-.run-row:hover .dist svg {
-  stroke: var(--accent);
+@media (hover: hover) {
+  .run-row:hover .dist svg {
+    stroke: var(--accent);
+  }
 }
 
 .run-row .dist svg {
@@ -1456,11 +1512,12 @@ fieldset:has(> .choices.segments) {
 /* On a phone the save button stays in reach, above the tab bar, while the form scrolls under it. */
 .checkin-save {
   position: sticky;
-  bottom: calc(min(3.5rem, 18vw) + var(--space-6) + env(safe-area-inset-bottom, 0px));
+  /* Its foot is tucked behind the tab bar, so no strip of the form shows between the two. */
+  bottom: calc(min(3.5rem, 18vw) + var(--space-3) + env(safe-area-inset-bottom, 0px));
   z-index: 1;
   /* Its own room above and below is for when it is pinned. In its place it takes no more than any other row. */
-  margin-block: calc(var(--space-3) * -1);
-  padding: var(--space-3) 0;
+  margin-block: calc(var(--space-3) * -1) calc(var(--space-5) * -1);
+  padding: var(--space-3) 0 var(--space-5);
   background: var(--ground);
   /* Hides the hairline some browsers draw around a pinned layer. */
   box-shadow: 0 0 0 2px var(--ground);
@@ -1469,6 +1526,28 @@ fieldset:has(> .choices.segments) {
 .card .checkin-save {
   background: var(--surface);
   box-shadow: 0 0 0 2px var(--surface);
+}
+
+/*
+  The pinned button cannot leave the form. While only the top of the form is in view it would stand on the first
+  question, so that question lies over it: the button comes out from under it once there is room below.
+*/
+.checkin > fieldset:first-child {
+  position: relative;
+  z-index: 2;
+  margin-block: calc(var(--space-3) * -1);
+  padding-block: var(--space-3);
+  background: var(--ground);
+}
+
+.card .checkin > fieldset:first-child {
+  background: var(--surface);
+}
+
+/* A fieldset is painted from the middle of its legend down, so the legend covers its own upper half. */
+.checkin > fieldset:first-child > legend {
+  width: 100%;
+  background: inherit;
 }
 
 @media (max-width: 64.99rem) {

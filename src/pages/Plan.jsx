@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import ErrorState from '../components/ErrorState.jsx'
 import { GlyphMoon, GlyphRun } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
+import PainAnswer from '../components/PainAnswer.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
 import Stale from '../components/Stale.jsx'
@@ -51,7 +52,7 @@ const Plan = () => {
   if (query.isPending) return <Loading wide />
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />
 
-  const { days, note } = query.data.plan
+  const { days, note, status } = query.data.plan
   const intro = (
     <div className="page-intro span">
       <h1>A simple plan for the next 7 days</h1>
@@ -60,6 +61,17 @@ const Plan = () => {
       </p>
     </div>
   )
+
+  // A chest check-in: no plan, and the same words as on Today.
+  if (status === 'stop') {
+    const [headline, detail] = split(note)
+    return (
+      <div className="page plan-page">
+        {intro}
+        <PainAnswer pain={{ status, headline, detail }} />
+      </div>
+    )
+  }
 
   if (!days?.length) {
     return (

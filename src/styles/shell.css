@@ -35,8 +35,10 @@
   transform: translateY(-200%);
 }
 
-.skip-link:hover {
-  color: var(--surface);
+@media (hover: hover) {
+  .skip-link:hover {
+    color: var(--surface);
+  }
 }
 
 .skip-link:focus {
@@ -70,8 +72,10 @@
   min-width: 0;
 }
 
-.wordmark:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .wordmark:hover {
+    color: var(--ink);
+  }
 }
 
 .wordmark svg {
@@ -98,6 +102,14 @@
   min-width: 0;
 }
 
+/*
+  The header's button arrives once the account is known. On the narrowest phones its words take two lines, and
+  those fit inside the height it already has: so the header, and the page under it, hold still when it arrives.
+*/
+.top-links .button.compact {
+  padding-block: calc(var(--space-1) / 2);
+}
+
 /* Our accuracy, Privacy: in the header only where there is room. They are always in the footer. */
 .quiet-link {
   display: none;
@@ -115,8 +127,10 @@
   color: var(--ink);
 }
 
-.icon-button:hover {
-  color: var(--accent);
+@media (hover: hover) {
+  .icon-button:hover {
+    color: var(--accent);
+  }
 }
 
 .icon-button:active {
@@ -186,8 +200,10 @@ main {
   font-weight: var(--weight-medium);
 }
 
-.foot a:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .foot a:hover {
+    color: var(--ink);
+  }
 }
 
 /* ------------------------------------------------------------------ navigation: a bar under the thumb */
@@ -240,8 +256,10 @@ main {
   height: min(1.5rem, 7vw);
 }
 
-.tab:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--ink);
+  }
 }
 
 .tab:active {
@@ -309,7 +327,9 @@ main {
   .tabs {
     position: absolute;
     inset: var(--space-2) 0 auto;
-    padding: 0 calc(var(--gutter) + var(--target) + var(--space-3)) 0 calc(var(--gutter) + 10rem);
+    /* Clear of the name on the left and the settings button on the right, and of a camera notch on either side. */
+    padding: 0 calc(var(--gutter) + var(--target) + var(--space-3) + env(safe-area-inset-right, 0px)) 0
+      calc(var(--gutter) + 10rem + env(safe-area-inset-left, 0px));
     background: none;
   }
 
@@ -401,9 +421,11 @@ main {
     text-decoration: none;
   }
 
-  .quiet-link:hover {
-    color: var(--ink);
-    text-decoration: underline;
+  @media (hover: hover) {
+    .quiet-link:hover {
+      color: var(--ink);
+      text-decoration: underline;
+    }
   }
 }
 
@@ -516,12 +538,16 @@ main {
     height: 1.5rem;
   }
 
-  .tab:hover {
-    background: var(--sunken);
+  @media (hover: hover) {
+    .tab:hover {
+      background: var(--sunken);
+    }
   }
 
-  .tab[aria-current='page']:hover {
-    background: var(--accent-soft);
+  @media (hover: hover) {
+    .tab[aria-current='page']:hover {
+      background: var(--accent-soft);
+    }
   }
 
   .tab:focus-visible {
@@ -645,5 +671,26 @@ main {
 @media (forced-colors: active) and (max-width: 64.99rem) {
   .tabs ul {
     border: 1px solid CanvasText;
+  }
+}
+
+/* The fade behind the bar is a picture, which this setting takes away: the page would show under the bar. */
+@media (forced-colors: active) and (max-width: 64.99rem) and (min-height: 449px) {
+  .tabs {
+    background: Canvas;
+  }
+}
+
+/* ------------------------------------------------------------------ a very wide screen */
+
+/*
+  Past what the rail and the widest page need, the two stay together in the middle of the screen. Otherwise the
+  rail holds on to the left edge while the page drifts to the centre, with half a screen between them.
+*/
+@media (min-width: 100rem) {
+  .has-tabs {
+    width: 100%;
+    max-width: calc(var(--rail-width) + var(--page-wide) + 2 * var(--gutter) + var(--space-10));
+    margin-inline: auto;
   }
 }

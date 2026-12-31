@@ -8,6 +8,11 @@
 }
 
 @media print {
+  /* The dark theme is for screens (see tokens.css). This keeps the browser's own pieces, a date field, light too. */
+  :root {
+    color-scheme: light;
+  }
+
   html,
   body {
     background: none;

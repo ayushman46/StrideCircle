@@ -341,14 +341,14 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       createdAt.set(row.id, madeAt)
       return copy(pick(row, ['id', 'userId', 'runId', 'at', 'pain', 'area', 'side', 'effort', 'note']))
     },
-    /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made. */
-    async listCheckIns(userId, { sinceIso, beforeIso, runIds } = {}) {
+    /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made, and `area` those for one place. */
+    async listCheckIns(userId, { sinceIso, beforeIso, runIds, area } = {}) {
       const [since, before] = [maybe.time(sinceIso || null, 'sinceIso'), maybe.time(beforeIso || null, 'beforeIso')]
       for (const id of runIds ?? []) uuid(id, 'runId')
       return copy(
         ofUser(checkIns, userId)
           .filter((row) => (!since || row.at >= since) && (!before || row.at < before))
-          .filter((row) => !runIds || runIds.includes(row.runId))
+          .filter((row) => (!runIds || runIds.includes(row.runId)) && (!area || row.area === area))
           .sort(newestFirst('at')),
       )
     },

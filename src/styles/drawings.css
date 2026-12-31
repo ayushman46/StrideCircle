@@ -283,9 +283,11 @@
   fill: transparent;
 }
 
-.split-hit:hover {
-  fill: var(--surface);
-  fill-opacity: 0.5;
+@media (hover: hover) {
+  .split-hit:hover {
+    fill: var(--surface);
+    fill-opacity: 0.5;
+  }
 }
 
 .split-text {
@@ -423,8 +425,14 @@
     outline-offset: -1px;
   }
 
-  /* The key to a drawing keeps the drawing's colours. */
+  /* A scene is a picture, and the key to a drawing shows the drawing's colours: both keep their own. */
+  .scene,
   .swatch {
     forced-color-adjust: none;
+  }
+
+  /* Across the top of a card, the card's own outline is the edge. */
+  .scene.banner {
+    outline: 0;
   }
 }

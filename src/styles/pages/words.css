@@ -39,11 +39,13 @@
   text-decoration: none;
 }
 
-.words-page .contents a:hover {
-  color: var(--accent);
-  text-decoration: underline;
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .words-page .contents a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+  }
 }
 
 /* ------------------------------------------------------------------ the words */
@@ -140,8 +142,10 @@
     line-height: var(--lh-sm);
   }
 
-  .words-page .contents-side a:hover {
-    color: var(--ink);
+  @media (hover: hover) {
+    .words-page .contents-side a:hover {
+      color: var(--ink);
+    }
   }
 
   .words-page .part {

@@ -240,3 +240,11 @@
     --card-pad: var(--space-7);
   }
 }
+
+/* With the system's own colours the panel has no fill: an outline keeps it a panel. */
+@media (forced-colors: active) {
+  .landing-page .closing {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+}

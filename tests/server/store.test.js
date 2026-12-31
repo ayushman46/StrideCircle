@@ -350,6 +350,10 @@ for (const [name, create] of Object.entries(drivers)) {
       assert.deepEqual(checkIn, { id: checkIn.id, userId: ann.id, runId: run.id, at: NOW, pain: 2, area: 'shin', side: 'left', effort: 6, note: 'Tight' })
       assert.equal((await store.listCheckIns(ann.id)).length, 2)
       assert.equal((await store.listCheckIns(ann.id, { sinceIso: '2026-12-15T00:00:00.000Z' })).length, 1)
+      // One place alone, however old: a chest check-in is read whatever its date.
+      await store.addCheckIn({ userId: ann.id, at: '2025-06-01T08:00:00.000Z', pain: 1, area: 'chest' })
+      assert.deepEqual((await store.listCheckIns(ann.id, { beforeIso: '2026-12-15T00:00:00.000Z', area: 'chest' })).map((item) => item.at), ['2025-06-01T08:00:00.000Z'])
+      assert.equal(await store.deleteCheckIn(ann.id, (await store.listCheckIns(ann.id, { area: 'chest' }))[0].id), true)
       await store.deleteRunsByProvider(ann.id, 'coros')
       assert.equal((await store.listCheckIns(ann.id))[0].runId, null)
       assert.equal(await store.deleteCheckIn(ben.id, checkIn.id), false)

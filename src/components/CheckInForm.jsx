@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { AREAS, PAIN } from '../lib/constants.js'
+import { CHECK_IN_AREAS, CHEST, PAIN } from '../lib/constants.js'
 import { useSaveCheckIn } from '../lib/queries.js'
 import Button from './Button.jsx'
 import Choices from './Choices.jsx'
@@ -29,6 +29,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
   const [error, setError] = useState(null)
   const save = useSaveCheckIn()
   const hurts = pain > 0
+  const chest = hurts && area === CHEST
 
   // What was missing is being filled in, so it no longer says that it is missing.
   const answer = (set) => (value) => {
@@ -52,7 +53,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
         runId,
         pain,
         area: hurts ? area : null,
-        side: hurts ? side : null,
+        side: hurts && !chest ? side : null,
         effort: runId ? effort : null,
         note: note.trim() || null,
       },
@@ -62,13 +63,36 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
 
   return (
     <form className="checkin" onSubmit={submit} noValidate>
-      <Choices legend="Any pain?" options={PAIN} value={pain} onChange={answer(setPain)} />
+      <Choices
+        legend="Any pain?"
+        hint="For chest pain, trouble breathing or feeling faint, stop and get medical help now."
+        options={PAIN}
+        value={pain}
+        onChange={answer(setPain)}
+      />
       {hurts && (
-        <>
-          <Choices legend="Where?" options={AREAS} value={area} onChange={answer(setArea)} />
-          <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />
-        </>
+        <Choices
+          legend="Where?"
+          hint="Pick Chest for chest pain, trouble breathing or feeling faint, however mild."
+          options={CHECK_IN_AREAS}
+          value={area}
+          onChange={answer(setArea)}
+        />
       )}
+      {hurts && !chest && <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />}
+      <div role="status">
+        {chest && (
+          <div className="notice care">
+            <p className="notice-title">
+              <strong>Stop running and get medical help now.</strong>
+            </p>
+            <p>
+              For chest pain, trouble breathing or feeling faint, call your local emergency number. If you save this, we
+              give no running advice until a doctor has said you can run again.
+            </p>
+          </div>
+        )}
+      </div>
       {runId && (
         <div>
           {about}

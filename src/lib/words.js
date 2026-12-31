@@ -64,5 +64,6 @@ export function planWords({ planned, headline, limitKm }, painful = false) {
   if (painful) return { strong: headline, rest: `That is ${gap}` }
   if (level === 'within') return { strong: `${isPastFlag(planned.km, limitKm) ? 'At' : 'Inside'} the limit: ${gap}`, rest: null }
   // The limit itself is already on the screen, so only the first sentence is new.
-  return { strong: /^.*?\.(?=\s[A-Z]|$)/.exec(headline)?.[0] ?? headline, rest: `Past the limit: ${gap}` }
+  // `note` is what the engine adds when the distance is a standard race far past the limit.
+  return { strong: /^.*?\.(?=\s[A-Z]|$)/.exec(headline)?.[0] ?? headline, rest: planned.note ?? `Past the limit: ${gap}` }
 }

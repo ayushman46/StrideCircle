@@ -90,19 +90,23 @@ const Runs = () => {
     return (
       <div className="page runs-page">
         <Waiting />
-        <div className="card">
-          <h1 className="title big">No runs here yet</h1>
-          <p>
-            Run with your watch as usual and wait until the run shows in your watch brand’s own app. Then open Today and press
-            Check for new runs.
-            Some brands only send runs recorded after you linked them.
-          </p>
+        <section className="card answer">
+          <div className="answer-head">
+            <p className="eyebrow">{QUESTION}</p>
+            <h1>No runs here yet</h1>
+          </div>
+          <div className="answer-body">
+            <p>
+              Run with your watch as usual and wait until the run shows in your watch brand’s own app. Then open Today and
+              press Check for new runs. Some brands only send runs recorded after you linked them.
+            </p>
+          </div>
           <div className="actions">
             <Link className="button" to="/today">
               Open Today
             </Link>
           </div>
-        </div>
+        </section>
       </div>
     )
   }

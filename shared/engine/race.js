@@ -1,5 +1,6 @@
 import { formatClock, formatDay, formatKm } from './format.js'
 import { recentBreak, WINDOW_MS } from './jumps.js'
+import { medicalStop } from './pain.js'
 import {
   credibleRuns, DAY_MS, DISTANCES, distanceLabel, isPossibleTime, list, median, num, offsetOf, paceOf, positive, round1, runId,
   toMs, usableRuns,
@@ -156,7 +157,8 @@ function lostToConditions(run) {
   return Math.min(0.06, Math.max(0, feels - 16) * 0.003 + Math.max(0, climb - 5) * 0.0025)
 }
 
-export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
+/** `checkIns` are only read for one thing: Chest chosen in one of them, which stops this answer like the others. */
+export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const target = positive(distanceM)
   const nowMs = toMs(nowIso)
   if (target === null || nowMs === null) {
@@ -164,7 +166,12 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
   }
   const name = distanceName(target)
   const { usable } = credibleRuns(runs, nowMs)
-  const { best, ends, longestM, found, hadStops } = bestEffort({ usable, profile, nowMs, target })
+  const stop = medicalStop({ checkIns, nowMs, offset: num(usable[usable.length - 1]?.run.utcOffsetMin) ?? 0 })
+  if (stop) return { ...needsInput(target, stop.headline, stop.detail), status: 'stop' }
+  const unbroken = bestEffort({ usable, profile, nowMs, target })
+  const { found, hadStops } = unbroken
+  // No unbroken stretch long enough, but runs with stops in them: the whole time of one of those, on the clock.
+  const { best, ends, longestM } = unbroken.best || !hadStops ? unbroken : clockRange({ usable, profile, nowMs, target })
 
   if (!best) {
     // Runs are timed over the distances in DISTANCES, so the shortest of those that would do is the one to ask for.
@@ -191,7 +198,8 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
   }
 
   const { doublings, ageDays, indoors, room, isKnown, daysOff } = best
-  const isRace = best.kind !== 'effort'
+  const isClock = best.kind === 'clock'
+  const isRace = !isClock && best.kind !== 'effort'
   const looksEasy = room >= EASY_ROOM
   const { lowSec, midSec, highSec } = ends
 
@@ -205,11 +213,12 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
   if (shortOnDistance) doubts.push('your longest recent run is under half the race distance')
   if (isAway) doubts.push('we have no runs from the last 30 days')
   else if (daysOff) doubts.push('you have had a break since then')
-  if (!looksEasy && !isRace) doubts.push('it comes from a training run')
+  if (isClock) doubts.push('it counts the time you were stopped')
+  else if (!looksEasy && !isRace) doubts.push('it comes from a training run')
   if (indoors) doubts.push('it was on a treadmill')
   if (doublings > 1.25) doubts.push('the race is a very different distance')
   if (ageDays > 45) doubts.push('that effort is more than 45 days old')
-  const confidence = looksEasy ? 'low' : (['high', 'medium'][doubts.length] ?? 'low')
+  const confidence = looksEasy || isClock ? 'low' : (['high', 'medium'][doubts.length] ?? 'low')
   // A doubt that begins with "it" goes in front, so that "it" is read as the estimate and not as the run named before it.
   const told = doubts.slice(0, 2).sort((a, b) => Number(b.startsWith('it ')) - Number(a.startsWith('it ')))
   const sure = {
@@ -225,7 +234,9 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
     race: `your ${basisWords} race`,
     declared: `the ${basisWords} race you told us about`,
     effort: `your fastest ${basisWords} without stopping`,
+    clock: `the whole time of your ${formatKm(best.distanceM)} run`,
   }[best.kind]
+  const wide = isTooWide({ lowSec, midSec, highSec })
 
   const caveats = []
   if (isAway) {
@@ -239,23 +250,27 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
       `Your longest recent run is ${formatKm(longestM)}, less than half the race distance, so the last part may be harder than this suggests.`,
     )
   }
-  if (looksEasy) caveats.push('Most people race faster than they train, so we left room at the fast end. A race result will narrow this.')
+  // A wide range already names the result that would narrow it, in `detail`.
+  if (looksEasy) caveats.push(`Most people race faster than they train, so we left room at the fast end.${wide ? '' : ' A race result will narrow this.'}`)
   caveats.push(RACE_CAVEAT)
 
-  const range = `${formatClock(lowSec)} to ${formatClock(highSec)}`
   return {
     status: 'ok',
-    headline: looksEasy
-      ? `A fair range for ${name} is ${range}, ${isKnown ? 'as we have not seen you run hard' : 'from the few runs we have'}.`
-      : `You can honestly aim for ${name} in ${range}.`,
-    detail: `This comes from ${source}, ${formatClock(best.sec)} on ${basisDay}. ${sure}`,
+    headline: rangeHeadline({ name, lowSec, highSec, wide, isClock, isRace, looksEasy, isKnown }),
+    detail: [
+      `This comes from ${source}, ${formatClock(best.sec)} ${isClock ? 'from start to finish, stops included, ' : ''}on ${basisDay}.`,
+      isClock ? 'None of your recent runs has an unbroken stretch long enough, so your breaks are counted as part of the race.' : null,
+      sure,
+      // Not an instruction to race: after pain or a break, a hard effort is the wrong thing to be sent off to do.
+      wide ? `A recent ${narrowingRace(target)} would narrow it most, when you are ready to run one.` : null,
+    ].filter(Boolean).join(' '),
     confidence,
     sure,
     numbers: [
       { label: 'Fast end', value: formatClock(lowSec) },
       { label: 'Most likely', value: formatClock(midSec) },
       { label: 'Slow end', value: formatClock(highSec) },
-      { label: 'Based on', value: `${basisName} in ${formatClock(best.sec)}` },
+      { label: 'Based on', value: `${basisName} in ${formatClock(best.sec)}${isClock ? ', stops included' : ''}` },
       { label: 'Date of that effort', value: basisDay },
     ],
     caveat: caveats.join(' '),
@@ -268,6 +283,56 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
       kind: best.kind, distanceM: best.distanceM, sec: best.sec, date: best.date, utcOffsetMin: best.utcOffsetMin, runId: best.runId,
     },
   }
+}
+
+// ---- words for the range, and the estimate for a runner who takes walk breaks. Nothing here changes how a time is worked out. ----
+
+// From here on the fast and the slow end are too far apart to pace a race by, or to pick a goal from: at 20% of the
+// middle time that is 6 minutes over a 30-minute 5 km, and 48 minutes over a 4-hour marathon.
+const TOO_WIDE = 0.2
+
+function isTooWide({ lowSec, midSec, highSec }) {
+  return (highSec - lowSec) / midSec > TOO_WIDE
+}
+
+/** The one result that would narrow a wide range most: a race of about half the distance, or of the distance itself. */
+function narrowingRace(target) {
+  const half = [...DISTANCES].reverse().find((d) => d.distanceM >= 5000 && d.distanceM <= target * 0.55)
+  const label = half ? half.label : distanceLabel(target)
+  return /marathon/i.test(label) ? `${label.toLowerCase()} result` : `${label} race result`
+}
+
+/** "You can honestly aim for" is kept for a range that rests on a race. A training run is given in softer words. */
+function rangeHeadline({ name, lowSec, highSec, wide, isClock, isRace, looksEasy, isKnown }) {
+  const range = `${formatClock(lowSec)} to ${formatClock(highSec)}`
+  if (isClock) return `With your walk breaks counted, ${name} may take about ${range}.`
+  if (wide) return `${name[0].toUpperCase()}${name.slice(1)} could take you anywhere from ${range}. That is too wide to plan on.`
+  if (looksEasy) return `A fair range for ${name} is ${range}, ${isKnown ? 'as we have not seen you run hard' : 'from the few runs we have'}.`
+  return isRace ? `You can honestly aim for ${name} in ${range}.` : `Your training points to ${name} in ${range}.`
+}
+
+const CLOCK_RUNS = 3 // fewer runs with stops than this say too little about what a usual day is
+
+/**
+ * For a runner with no unbroken stretch long enough: a whole run on the clock, start to finish, stops and all. They
+ * would take those breaks in a race as well. Of their recent runs with stops it is the middle one, not the best, and
+ * the slower of two middle ones. `best` is null when there are fewer than three.
+ */
+function clockRange({ usable, profile, nowMs, target }) {
+  const runs = usable
+    .filter((r) => stoppedOnTheWay(r, target, nowMs))
+    .map(({ run, startMs, distanceM }) => ({ run, distanceM, sec: positive(run.elapsedSec), ms: startMs }))
+    .filter((e) => e.sec !== null && isPossibleTime(e.distanceM, e.sec))
+    .sort((a, b) => a.sec / a.distanceM ** EXPONENT - b.sec / b.distanceM ** EXPONENT)
+  if (runs.length < CLOCK_RUNS) return { best: null }
+  const { run, ...middle } = runs[Math.floor(runs.length / 2)]
+  const best = { ...middle, run, kind: 'clock', date: run.startAt, utcOffsetMin: offsetOf(run.utcOffsetMin), runId: runId(run) }
+  // The same sum as for every other effort, with no room at the fast end: this is not a run to be beaten by racing.
+  const longestM = longestRecent({ usable, profile, nowMs })
+  const lacking = Math.min(1, Math.max(0, 1 - longestM / (target * 0.7)))
+  Object.assign(best, rangeFrom(best, { target, nowMs, lacking, gap: recentBreak(usable, nowMs), races: [], usual: null, racedLow: null }))
+  const midSec = Math.round(best.mid)
+  return { best, ends: { lowSec: Math.min(midSec - 1, Math.round(best.low)), midSec, highSec: Math.max(midSec + 1, Math.round(best.high)) }, longestM }
 }
 
 function needsInput(distanceM, headline, detail) {

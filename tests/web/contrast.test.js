@@ -9,7 +9,7 @@ const hexes = (block) => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#
 
 // The light theme is the first :root block. The dark theme is the :root block inside the dark media query, and
 // changes only what it names.
-const darkAt = css.indexOf('@media (prefers-color-scheme: dark)')
+const darkAt = css.indexOf('@media screen and (prefers-color-scheme: dark)')
 const light = hexes(css.slice(0, darkAt))
 const dark = { ...light, ...hexes(css.slice(darkAt, css.indexOf('\n}\n', darkAt))) }
 

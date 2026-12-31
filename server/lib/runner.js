@@ -1,7 +1,7 @@
 import { mergeRuns } from '../../shared/engine/index.js'
 import { newestFirst, pageOf, runsAfter } from '../../shared/runs-page.js'
 import { DAY_MS, isoMinusDays } from './time.js'
-import { emptyProfile } from './validate.js'
+import { CHEST, emptyProfile } from './validate.js'
 
 const SAME_START_MS = 180_000 // the window mergeRuns uses
 // Twice that window: far enough to hold every copy of a run, whichever copy we started from.
@@ -90,7 +90,8 @@ const withWholeSpell = async (store, userId, recent, { sinceIso, nowMs }) => {
 
 /**
  * What the answers about today need: the last 150 days, not a runner's whole history. Before that it reads only
- * what a rule asks for: the last runs before a break, and the runs around the day a lasting pain began.
+ * what a rule asks for: the last runs before a break, the runs around the day a lasting pain began, and any chest
+ * check-in, which stops all running advice until the runner removes it, however long ago it was.
  */
 export const loadRunner = async (store, user, nowIso) => {
   const nowMs = Date.parse(nowIso)
@@ -101,9 +102,10 @@ export const loadRunner = async (store, user, nowIso) => {
   ])
   const backFrom = isoMinusDays(nowIso, BACK_DAYS)
   const missing = RUNS_BEFORE - recent.filter((run) => run.startAt < backFrom).length
-  const [older, { checkIns, began }] = await Promise.all([
+  const [older, { checkIns, began }, chest] = await Promise.all([
     missing > 0 ? store.listRuns(user.id, { beforeIso: sinceIso, limit: missing }) : [],
     withWholeSpell(store, user.id, recentCheckIns, { sinceIso, nowMs }),
+    store.listCheckIns(user.id, { beforeIso: sinceIso, area: CHEST }),
   ])
   // Everything from here on is loaded. Fewer old runs than asked for means there are no more.
   const readFrom = missing <= 0 ? sinceIso : older.length < missing ? null : older.at(-1).startAt
@@ -112,7 +114,7 @@ export const loadRunner = async (store, user, nowIso) => {
     readFrom !== null && wantFrom !== null && wantFrom < readFrom
       ? await store.listRuns(user.id, { sinceIso: wantFrom, beforeIso: iso(Math.min(Date.parse(readFrom) + 1, began + COPY_MS)) })
       : []
-  return together(user, [...recent, ...older, ...around], checkIns)
+  return together(user, [...recent, ...older, ...around], unique([...checkIns, ...chest]))
 }
 
 /**

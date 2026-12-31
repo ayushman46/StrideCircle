@@ -7,6 +7,11 @@ export const AREAS = [
   'foot', 'ankle', 'achilles', 'calf', 'shin', 'knee', 'it_band', 'hamstring', 'quad', 'hip', 'glute', 'groin', 'back', 'other',
 ]
 export const SIDES = ['left', 'right', 'both']
+/**
+ * A check-in can also say "chest", which stands for chest pain, trouble breathing or feeling faint and stops all
+ * running advice. It is not a past injury, and nothing about a runner's health is kept in the profile.
+ */
+export const CHEST = 'chest'
 
 const PROFILE_FIELDS = [
   'declaredLongestKm', 'declaredLongestAt', 'declaredRace', 'pastInjuries', 'goalDistanceM', 'planWanted', 'utcOffsetMin',
@@ -127,7 +132,7 @@ export const parseProfilePatch = (body, nowIso) => {
 
 export const parseCheckIn = (body, nowIso) => {
   const pain = wholeIn(body.pain, 0, 3, 'Pain must be a number from 0 to 3.')
-  if (body.area != null && !AREAS.includes(body.area)) throw badRequest('Pick the sore area from the list.')
+  if (body.area != null && body.area !== CHEST && !AREAS.includes(body.area)) throw badRequest('Pick the sore area from the list.')
   if (body.side != null && !SIDES.includes(body.side)) throw badRequest('Side must be left, right or both.')
   if (body.runId != null && !isUuid(body.runId)) throw badRequest('We could not find that run.')
   const effort = body.effort == null ? null : wholeIn(body.effort, 1, 10, 'Effort must be a number from 1 to 10.')
@@ -142,7 +147,7 @@ export const parseCheckIn = (body, nowIso) => {
     at: at > nowIso ? nowIso : at,
     pain,
     area: pain > 0 ? (body.area ?? null) : null,
-    side: pain > 0 && body.area ? (body.side ?? null) : null,
+    side: pain > 0 && body.area && body.area !== CHEST ? (body.side ?? null) : null,
     effort,
     note: cleanText(body.note),
   }

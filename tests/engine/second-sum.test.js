@@ -26,8 +26,8 @@ describe('found by a second, separate sum', () => {
     assert.ok(fifty.lowSec > marathon.lowSec, `50 km fast end ${fifty.lowSec} s, marathon ${marathon.lowSec} s`)
     assert.ok(fifty.lowSec / 50 >= marathon.lowSec / 42.195, 'the longer race has the faster pace at the fast end')
     assert.ok(fifty.midSec / 50 >= marathon.midSec / 42.195, 'the longer race has the faster pace in the middle')
-    assert.match(marathon.headline, /^You can honestly aim/)
-    assert.match(fifty.headline, /^You can honestly aim/)
+    assert.match(marathon.headline, /^Your training points to/)
+    assert.match(fifty.headline, /^Your training points to/)
   })
   test('a faster race never makes the most likely time slower', () => {
     const everyday = Array.from({ length: 8 }, (_, i) => makeRun({ startAt: ago(6 + i * 4), distanceM: 12000, pace: 330 }))

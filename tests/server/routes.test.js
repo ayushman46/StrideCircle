@@ -442,7 +442,72 @@ describe('profile', () => {
   })
 })
 
+describe('chest, breathing, dizziness', () => {
+  const STOP = 'Stop running and get medical help now.'
+  const stores = () => [undefined, createSupabaseStore({ getClient: () => createFakeSupabase() })]
+
+  it('stops every piece of running advice in both stores, for somebody who never agreed to AI, until the check-in is removed', async () => {
+    for (const store of stores()) {
+      const app = createTestApp({ store })
+      const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(5), daysAgo(8)] })
+      await browser.put('/profile', { goalDistanceM: 5000, planWanted: true })
+      assert.equal((await browser.get('/today')).json.safe.status, 'ok')
+      // The mildest level, a side that means nothing for a chest, and 200 days ago: outside the 150 days the pages
+      // read, because it does not wear off.
+      const at = new Date(Date.parse(NOW) - 200 * 86_400_000).toISOString()
+      const added = await browser.post('/checkins', { pain: 1, area: 'chest', side: 'left', at })
+      assert.deepEqual([added.status, added.json.checkIn.area, added.json.checkIn.side], [201, 'chest', null])
+      assert.deepEqual([added.json.pain.status, added.json.pain.headline], ['stop', STOP])
+      assert.deepEqual(added.json.pain.checkInIds, [added.json.checkIn.id])
+
+      const stopped = async () => {
+        const today = (await browser.get('/today?plannedKm=5')).json
+        const { plan } = (await browser.get('/plan')).json
+        const { race } = (await browser.get('/race?distanceM=5000')).json
+        assert.deepEqual([today.safe.status, today.safe.headline, today.safe.limitKm, today.safe.numbers.length], ['stop', STOP, null, 0])
+        assert.deepEqual([today.weekly.kind, today.weekly.headline], ['medical_stop', STOP])
+        assert.deepEqual([plan.status, plan.days.length], ['stop', 0])
+        assert.deepEqual([race.status, race.headline], ['stop', STOP])
+        const said = JSON.stringify([today.safe, today.weekly, today.pain, plan, race])
+        assert.match(said, /call your local emergency number/)
+        assert.doesNotMatch(said, /physiotherapist|\d km\b|sensible limit/)
+      }
+      await stopped()
+      // A later check-in without pain does not clear it either. Only removing it does.
+      await browser.post('/checkins', { pain: 0 })
+      await stopped()
+      const exported = (await browser.get('/export')).json
+      assert.equal(exported.checkIns.find((item) => item.id === added.json.checkIn.id).area, 'chest')
+
+      assert.deepEqual((await browser.delete(`/checkins/${added.json.checkIn.id}`)).json, { ok: true })
+      assert.notEqual((await browser.get('/today')).json.safe.status, 'stop')
+      assert.notEqual((await browser.get('/plan')).json.plan.status, 'stop')
+    }
+  })
+
+  it('is a place for a check-in only: a past injury cannot be "chest", and no health condition is kept', async () => {
+    const browser = await signedIn(createTestApp())
+    assert.equal((await browser.put('/profile', { pastInjuries: ['chest'] })).status, 400)
+    const saved = (await browser.put('/profile', { pastInjuries: ['knee'], heartCondition: true })).json
+    assert.doesNotMatch(JSON.stringify(saved), /heart/i)
+  })
+})
+
 describe('AI wording', () => {
+  it('leaves an explanation that names a doctor in our own words, and sends nothing', async () => {
+    const steady = [3, 5, 8, 10, 12, 15].map((days) => daysAgo(days, { avgHr: 130 }))
+    const app = createTestApp({ env: { GROQ_API_KEY: 'groq-key' }, fetchImpl: async () => Response.json({ choices: [{ message: { content: 'Fine.' } }] }) })
+    const browser = await signedIn(app, { runs: [daysAgo(1, { avgHr: 160 }), ...steady] })
+    await browser.put('/consents', { ai: true })
+    const [{ id }] = (await browser.get('/runs')).json.runs
+    const { explanation } = (await browser.get(`/runs/${id}`)).json
+    assert.match(explanation.detail, /If you felt unwell during or after this run, talk to a doctor\./)
+    assert.deepEqual((await browser.post(`/runs/${id}/wording`)).json, {
+      text: `${explanation.headline} ${explanation.detail}`, source: 'code', reason: 'health',
+    })
+    assert.equal(app.requests.filter((item) => item.url.includes('groq')).length, 0)
+  })
+
   const reply = (content) => async (url) =>
     url.includes('groq') ? Response.json({ choices: [{ message: { content } }] }) : new Response('', { status: 503 })
   const setup = async (content, options = {}) => {

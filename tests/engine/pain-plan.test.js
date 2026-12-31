@@ -80,6 +80,9 @@ describe('painPattern', () => {
   })
 })
 
+/** The same runs for somebody whose weeks already hold harder running: every third run is clearly quicker. */
+const used = (runs) => runs.map((run, i) => (i % 3 === 1 ? { ...run, timerSec: Math.round(run.timerSec * 0.85), elapsedSec: Math.round(run.elapsedSec * 0.85) } : run))
+
 describe('weeklyAction, in order of importance', () => {
   const kind = (input) => weeklyAction({ profile: {}, checkIns: [], runs: [], nowIso: NOW, ...input }).kind
   const jumpRuns = [...regular({ distanceM: 6000, first: 8 }), makeRun({ startAt: ago(2), distanceM: 9000 })]
@@ -94,13 +97,15 @@ describe('weeklyAction, in order of importance', () => {
     const goal = { goalDistanceM: 21097.5 }
     const longAgo = [...regular({ distanceM: 6000 }), makeRun({ startAt: ago(12), distanceM: 9000 })]
     assert.equal(kind({ runs: longAgo, profile: goal }), 'stretch_long_run')
-    assert.equal(kind({ runs: regular() }), 'test_effort')
-    assert.equal(kind({ runs: regular({ efforts: [effort(5000, 1700)] }) }), 'keep_going')
+    // A strong effort is only for somebody whose weeks already hold harder running.
+    assert.equal(kind({ runs: regular() }), 'keep_going')
+    assert.equal(kind({ runs: used(regular()) }), 'test_effort')
+    assert.equal(kind({ runs: used(regular({ efforts: [effort(5000, 1700)] })) }), 'keep_going')
   })
   test('a fresh effort close to an older best does not ask for another test', () => {
     const old = makeRun({ startAt: ago(60), distanceM: 6000, efforts: [effort(5000, 1500)] })
-    assert.equal(kind({ runs: [...regular({ efforts: [effort(5000, 1550)] }), old] }), 'keep_going')
-    assert.equal(kind({ runs: [...regular({ efforts: [effort(5000, 1700)] }), old] }), 'test_effort')
+    assert.equal(kind({ runs: [...used(regular({ efforts: [effort(5000, 1550)] })), old] }), 'keep_going')
+    assert.equal(kind({ runs: [...used(regular({ efforts: [effort(5000, 1700)] })), old] }), 'test_effort')
   })
   test('a niggle that has cleared is not still pain', () => {
     const runs = regular({ efforts: [effort(5000, 1700)] })
@@ -131,7 +136,7 @@ describe('simplePlan', () => {
     assert.equal(running(plan({ runs: regular({ perWeek: 7 }) })).length, 5)
   })
   test('one long and at most one faster run in a normal week', () => {
-    const kinds = plan({ runs: regular({ perWeek: 4 }) }).days.map((d) => d.kind)
+    const kinds = plan({ runs: used(regular({ perWeek: 4 })) }).days.map((d) => d.kind)
     assert.equal(kinds.filter((k) => k === 'long').length, 1)
     assert.equal(kinds.filter((k) => k === 'quality').length, 1)
   })

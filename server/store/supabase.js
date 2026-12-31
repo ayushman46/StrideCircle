@@ -333,13 +333,14 @@ export const createSupabaseStore = ({ getClient }) => {
       return fromRow(row, CHECK_IN)
     },
     /** Newest first. `runIds` gives the check-ins on those runs, whenever they were made. */
-    async listCheckIns(userId, { sinceIso, beforeIso, runIds } = {}) {
+    async listCheckIns(userId, { sinceIso, beforeIso, runIds, area } = {}) {
       const read = (ids) =>
         readAll(() => {
           let query = from('sc_check_ins').select('*').eq('user_id', userId)
           if (sinceIso) query = query.gte('at', sinceIso)
           if (beforeIso) query = query.lt('at', beforeIso)
           if (ids) query = query.in('run_id', ids)
+          if (area) query = query.eq('area', area)
           return query.order('at', { ascending: false }).order('id')
         })
       const pages = runIds ? await Promise.all(chunks(runIds, CHUNK).map(read)) : [await read()]

@@ -1,4 +1,5 @@
-import { jumpBefore } from './jumps.js'
+import { formatDay } from './format.js'
+import { isJump, jumpBefore } from './jumps.js'
 import { credibleRuns, DAY_MS, latestOffset, list, localDay, num, offsetOf, runId, toMs } from './util.js'
 
 const AREA_NAMES = {
@@ -20,6 +21,31 @@ const AREA_NAMES = {
 /** Words for a body area, in lower case. */
 export function areaName(area) {
   return AREA_NAMES[area] ?? null
+}
+
+/**
+ * A sore leg is a physiotherapist's work. Pain we cannot place may be anything, so a doctor is named first: whenever any
+ * pain of the last 3 weeks was "somewhere else" or had no place given, and in every answer alike.
+ */
+export function whoToSee({ checkIns, nowMs }) {
+  const unplaced = usableCheckIns(checkIns, nowMs).some((c) => c.pain >= 1 && c.ms >= nowMs - 21 * DAY_MS && !areaName(c.area))
+  return unplaced ? 'a doctor or a physiotherapist' : 'a physiotherapist'
+}
+
+/**
+ * Chest chosen in a check-in, at any level and however long ago. Every answer that would say how to run says this
+ * instead. Nothing clears it but the runner taking that check-in away: not time, and not a later day without pain,
+ * because neither tells us that somebody has looked at it. Never a cause, and never a physiotherapist.
+ */
+export function medicalStop({ checkIns, nowMs, offset = 0 }) {
+  const chest = nowMs === null ? [] : usableCheckIns(checkIns, nowMs).filter((c) => c.area === 'chest' && c.pain >= 1)
+  if (!chest.length) return null
+  return {
+    headline: 'Stop running and get medical help now.',
+    detail: `You chose Chest in your check-in on ${formatDay(chest[chest.length - 1].checkIn.at, offset)}. For chest pain, trouble breathing or feeling faint, call your local emergency number. This site cannot tell what it is, so it gives no running advice until a doctor has said you can run again. Then remove that check-in, and your answers come back.`,
+    count: chest.length,
+    checkInIds: chest.map((c) => c.checkIn.id).filter((id) => id != null),
+  }
 }
 
 /** Check-ins with a time and a pain score, up to now, oldest first. */
@@ -53,6 +79,8 @@ export function painPattern({ checkIns, runs, nowIso } = {}) {
 
 /** The same answer for callers that have already sorted the runs out. */
 export function patternFrom({ checkIns, nowMs, usable }) {
+  const stop = medicalStop({ checkIns, nowMs, offset: latestOffset(usable) })
+  if (stop) return { status: 'stop', area: 'chest', side: null, runsBefore: [], ...stop }
   const all = nowMs === null ? [] : usableCheckIns(checkIns, nowMs).filter((c) => c.pain >= 1)
   const recent = all.filter((c) => c.ms >= nowMs - 21 * DAY_MS)
   if (!recent.length) {
@@ -86,7 +114,7 @@ export function patternFrom({ checkIns, nowMs, usable }) {
   let headline
   let detail
   if (status === 'see_physio') {
-    headline = `Please see a physiotherapist about your ${where}.`
+    headline = `Please see ${whoToSee({ checkIns, nowMs })} about your ${where}.`
     const why = {
       3: 'You reported pain that made you stop a run in the last 14 days.',
       2: `You reported it on ${days} in the last 3 weeks.`,
@@ -95,9 +123,11 @@ export function patternFrom({ checkIns, nowMs, usable }) {
     detail = `${why} That is worth having checked in person. This site cannot tell you what is causing it. Until then, rest or keep runs short and easy, and stop if it hurts.`
   } else {
     headline = name ? `Keep an eye on your ${sideWord(top.side)}${name}.` : 'Keep an eye on that pain.'
-    detail = `You reported ${where} on ${days} in the last 3 weeks. That is not a clear pattern yet. Keep runs easy while you feel it, and check in after each one.`
+    // Sore this week means rest on Today and in the plan, so it does here as well.
+    const sore = recentPain({ checkIns, nowMs }).max >= 2
+    detail = `You reported ${where} on ${days} in the last 3 weeks. That is not a clear pattern yet. ${sore ? 'Rest until it settles, then keep runs easy' : 'Keep runs easy while you feel it'}, and check in after each one.`
   }
-  if (runsBefore.some((r) => r.jumpPct !== null && r.jumpPct > 10)) {
+  if (runsBefore.some((r) => isJump(r.distanceM, r.longestBeforeM))) {
     detail += ' A longer run than usual came shortly before it started. That does not prove it was the cause.'
   }
   return { status, area: top.area, side: top.side, count: top.count, headline, detail, runsBefore }

@@ -10,6 +10,8 @@ const range = (answer) => [answer.lowSec, answer.midSec, answer.highSec]
 
 const COURSE = 'This assumes a flat course, cool weather and a steady start. Hills, heat or a fast start will cost time.'
 const EASY = 'Most people race faster than they train, so we left room at the fast end. A race result will narrow this.'
+// A range too wide to plan on names the result that would narrow it in its detail, so the caution does not say it again.
+const EASY_WIDE = EASY.replace(' A race result will narrow this.', '')
 const AWAY = 'You have no recorded runs from the last 30 days. After a break, expect to be slower than this until you have built back up.'
 const SHORT = (km) => `Your longest recent run is ${km} km, less than half the race distance, so the last part may be harder than this suggests.`
 /** Eight everyday runs, more than a minute per km slower than the 5 km in `five`: beside them that effort was a hard one. */
@@ -18,7 +20,7 @@ const everyday = (more = {}) => Array.from({ length: 8 }, (_, i) => makeRun({ st
 describe('what a race estimate says', () => {
   test('from a training run that was clearly a hard one for this runner', () => {
     const answer = race([...everyday(), five(3)], 5000)
-    assert.equal(answer.headline, 'You can honestly aim for a 5 km race in 23:29 to 25:50.')
+    assert.equal(answer.headline, 'Your training points to a 5 km race in 23:29 to 25:50.')
     assert.equal(answer.sure, 'We are moderately sure, because it comes from a training run.')
     assert.equal(answer.detail, `This comes from your fastest 5 km without stopping, 25:00 on 27 Jun. ${answer.sure}`)
     assert.equal(answer.caveat, COURSE)
@@ -38,9 +40,14 @@ describe('what a race estimate says', () => {
     assert.deepEqual(range(race([five(3)], 10000)), [2615, 2940, 3244])
     // Runs that are all at the pace of the effort: we know this runner, and have not seen them go hard.
     const same = race(everyday({ pace: 305, efforts: [effort(5000, 1500)] }), 5000)
-    assert.match(same.headline, /^A fair range for a 5 km race is \d+:\d+ to \d+:\d+, as we have not seen you run hard\.$/)
+    // More than a fifth of the middle time between the two ends: said plainly, with the one result that would help.
+    assert.match(same.headline, /^A 5 km race could take you anywhere from 19:\d+ to 25:\d+\. That is too wide to plan on\.$/)
     assert.equal(same.sure, 'We are not very sure, because we have not seen you run hard lately.')
-    assert.equal(same.caveat, `${EASY} ${COURSE}`)
+    assert.equal(same.detail, `This comes from your fastest 5 km without stopping, 25:00 on 25 Jun. ${same.sure} A recent 5 km race result would narrow it most, when you are ready to run one.`)
+    const narrower = race(everyday({ pace: 330, efforts: [effort(5000, 1500)] }), 5000)
+    assert.match(narrower.headline, /^A fair range for a 5 km race is \d+:\d+ to \d+:\d+, as we have not seen you run hard\.$/)
+    assert.equal(same.caveat, `${EASY_WIDE} ${COURSE}`)
+    assert.equal(narrower.caveat, `${EASY} ${COURSE}`)
   })
 
   test('from a race, on the runner\'s own date', () => {
@@ -64,8 +71,8 @@ describe('what a race estimate says', () => {
     assert.match(half.detail, /We are not very sure, because your longest recent run is under half the race distance and the race is a very different distance\.$/)
     assert.equal(half.caveat, `${SHORT('5.0')} ${COURSE}`)
     const old = race([five(50)], 5000)
-    assert.match(old.detail, /because we cannot tell yet how hard that run was for you and we have no runs from the last 30 days\.$/)
-    assert.equal(old.caveat, `${AWAY} ${EASY} ${COURSE}`)
+    assert.match(old.detail, /because we cannot tell yet how hard that run was for you and we have no runs from the last 30 days\. A recent 5 km race result would narrow it most, when you are ready to run one\.$/)
+    assert.equal(old.caveat, `${AWAY} ${EASY_WIDE} ${COURSE}`)
     // A hard effort, but an old one, and nothing since.
     const hard = race([...everyday().map((run, i) => ({ ...run, startAt: ago(40 + i) })), five(50)], 5000)
     assert.match(hard.detail, /because it comes from a training run and we have no runs from the last 30 days\.$/)
@@ -73,9 +80,9 @@ describe('what a race estimate says', () => {
   })
 
   test('uses a or an', () => {
-    const names = [8000, 11000, 18000, 12000, 80000].map((m) => race([five(3)], m).headline.match(/(?:range for|estimate) (an? \S+)/)[1])
+    const names = [8000, 11000, 18000, 12000, 80000].map((m) => race([five(3)], m).headline.match(/\b(an? \d+)/i)[1].toLowerCase())
     assert.deepEqual(names, ['an 8', 'an 11', 'an 18', 'a 12', 'an 80'])
-    assert.match(race([...everyday(), five(3)], 8000).headline, /^You can honestly aim for an 8 km race in /)
+    assert.match(race([...everyday(), five(3)], 8000).headline, /^Your training points to an 8 km race in /)
   })
 
   test('asks for the shortest run that would do', () => {

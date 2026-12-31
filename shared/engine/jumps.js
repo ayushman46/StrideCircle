@@ -3,12 +3,25 @@ import { DAY_MS, longestBetween, median, wholePct } from './util.js'
 /** "Recent" means the last 30 days, by exact time. */
 export const WINDOW_MS = 30 * DAY_MS
 
-/** Recent runs that went more than 10% past the longest run of the 30 days before them, oldest first. */
+/** The past 16 weeks: long enough to hold the long runs of a race build, and the weeks of easing off after them. */
+export const BUILD_MS = 112 * DAY_MS
+
+// A step only counts as a jump when it is also this much further. The study behind the 10% guide followed people who
+// ran several kilometres at a time. For someone whose longest run is 2 km, 10% is 200 m: two minutes on their feet, and
+// about what a watch gets wrong on a short run. Half a kilometre is the smallest step we are willing to call a step.
+const MIN_STEP_M = 500
+
+/** More than 10% past `longestBeforeM`, and by enough metres to mean something. */
+export function isJump(distanceM, longestBeforeM) {
+  return longestBeforeM !== null && distanceM / longestBeforeM > 1.1 + 1e-9 && distanceM - longestBeforeM >= MIN_STEP_M
+}
+
+/** Recent runs that were a jump from the longest run of the 30 days before them, oldest first. */
 export function recentJumps({ usable, nowMs, days }) {
   return usable
     .filter((r) => r.startMs >= nowMs - days * DAY_MS)
     .map((r) => ({ ...r, ...jumpBefore(usable, r) }))
-    .filter((r) => r.longestBeforeM !== null && r.distanceM / r.longestBeforeM > 1.1 + 1e-9)
+    .filter((r) => isJump(r.distanceM, r.longestBeforeM))
 }
 
 /** How far a run went past the longest run in the 30 days before it. Null when there was nothing to compare with. */

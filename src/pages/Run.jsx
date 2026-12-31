@@ -30,7 +30,6 @@ const KINDS = {
   harder_effort: 'a harder effort',
   stops: 'stops',
   sleep: 'short sleep',
-  fast_start: 'a fast start',
   day_before: 'a long run the day before',
 }
 
@@ -42,6 +41,7 @@ const AI_OFF = {
   brand_rules: 'AI wording is not available yet for Garmin or Fitbit runs, or for runs we compared with them.',
   failed: 'The AI provider did not answer.',
   check_failed: 'The AI wording did not match our numbers, so we dropped it.',
+  health: 'This answer mentions a doctor, so we keep it in our own words.',
 }
 
 // The tile and the picture for each kind of reason. Any other kind gets the route.

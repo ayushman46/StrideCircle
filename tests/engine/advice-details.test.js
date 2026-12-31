@@ -11,6 +11,9 @@ const values = (answer) => answer.numbers.map((row) => row.value)
 const regular = ({ weeks = 8, perWeek = 3, distanceM = 8000, first = 2, ...more } = {}) =>
   Array.from({ length: weeks * perWeek }, (_, i) => makeRun({ startAt: ago(first + (i * 7) / perWeek), distanceM, ...more }))
 
+/** The same runs for somebody whose weeks already hold harder running: every third run is clearly quicker. */
+const used = (runs) => runs.map((run, i) => (i % 3 === 1 ? { ...run, timerSec: Math.round(run.timerSec * 0.85), elapsedSec: Math.round(run.elapsedSec * 0.85) } : run))
+
 describe('what the limit says', () => {
   test('about each size of plan', () => {
     const LIMIT = 'Up to 11.0 km is a sensible limit.'
@@ -203,11 +206,15 @@ describe('why to stay below the limit', () => {
   const past = { pastInjuries: ['knee'] }
 
   test('the most serious reason is the one given', () => {
-    const NIGGLE = 'You reported a niggle in the last 7 days, so stay well inside this and keep it easy.'
+    const SAME_PLACE = 'Your knee is where you told us about a past injury. In one study of 224 runners, those who had been injured before were about twice as likely to be injured again, so it is worth being extra careful with it.'
     const SORE = 'You reported a sore spot in the last 14 days, so stay well inside this and keep it easy.'
     const BACK = 'You are just back from a break of 46 days, so stay well inside this for now.'
     const JUMP = 'Your 9.0 km run on 27 Jun was already a big step, so keep the next few days easy.'
-    assert.equal(caveat(back, [check(7, 1)], past), NIGGLE)
+    // A niggle is told in the headline. What stays here is that it is in the place of the old injury.
+    assert.equal(caveat(back, [check(7, 1)], past), SAME_PLACE)
+    assert.equal(safe(back, { checkIns: [check(7, 1)], profile: past }).headline, 'You reported a knee niggle. Keep today short and easy, well under 5.5 km.')
+    assert.match(caveat(ten, [check(7, 1, 'hip')], past), /^You told us about a past injury\./)
+    assert.equal(caveat(back, [check(7, 1)]), BACK)
     assert.equal(caveat(back, [check(8, 1)]), SORE)
     assert.equal(caveat(jump, [check(14, 2)]), SORE)
     assert.equal(caveat(back, [check(14.1, 2)]), BACK)
@@ -218,15 +225,16 @@ describe('why to stay below the limit', () => {
     assert.match(caveat([makeRun({ startAt: ago(20) }), makeRun({ startAt: ago(7), distanceM: 9000 })]), /already a big step/)
   })
 
-  test('a reason to rest opens the answer, and the caution keeps only the guide', () => {
+  test('a reason to rest opens the answer, and the caution keeps only the guide and an old injury in the same place', () => {
     const REST = 'You reported pain in the last 7 days. Rest until it settles. If it keeps coming back, see a physiotherapist. '
     const PHYSIO = 'Please see a physiotherapist first. Until then, rest or keep any run short and easy. '
     const plain = safe(back).detail
     assert.match(plain, /^Your longest run in the last 30 days was 5\.0 km on 26 Jun\./)
     for (const [checkIns, opening] of [[[check(7, 2)], REST], [[check(8, 3)], PHYSIO], [[check(7, 2), check(8, 3)], REST]]) {
-      const answer = safe(back, { checkIns, profile: past })
+      const answer = safe(back, { checkIns, profile: { pastInjuries: ['hip'] } })
       assert.equal(answer.detail, opening + plain)
       assert.equal(answer.caveat, GUIDE.trim())
+      assert.match(safe(back, { checkIns, profile: past }).caveat, /^Your knee is where you told us about a past injury\./)
     }
     // Without a recent run there is no number to explain, and no other caution either.
     const away = [makeRun({ startAt: ago(60) })]
@@ -268,7 +276,7 @@ describe('what the pain pattern says', () => {
     ]) {
       const answer = pattern(checkIns)
       assert.equal(answer.status, 'see_physio')
-      assert.equal(answer.headline, `Please see a physiotherapist about your ${where}.`)
+      assert.equal(answer.headline, `Please see ${where === 'pain' ? 'a doctor or ' : ''}a physiotherapist about your ${where}.`)
       assert.equal(answer.detail, why + END)
     }
   })
@@ -342,12 +350,13 @@ describe('the week', () => {
     ['only a distance we were told', { profile: { declaredLongestKm: 6, declaredLongestAt: ago(2) } }, 'add_easy_run', /^Record one/, 'e3.6 - - l6 - - -', NORMAL],
     ['two runs a week', { runs: regular({ perWeek: 2 }) }, 'add_easy_run', /^Add one/, 'e3.6 - e6 - - l8 -', NORMAL],
     ['three runs, all this week', { runs: [1.5, 3, 7].map((day) => makeRun({ startAt: ago(day) })) }, 'keep_going', /^Keep the same number/, '- e3.7 - e3.7 - - l5', NORMAL],
-    ['five runs a week', { runs: regular({ perWeek: 5, ...fresh }) }, 'keep_going', /^Keep doing/, 'e6 q6 - e6 e6 - l8', NORMAL],
-    ['four a week, one of them today', { runs: regular({ perWeek: 4, first: 0.2, ...fresh }) }, 'keep_going', /./, '- e6 - q6 e6 - l8', NORMAL],
+    ['five runs a week', { runs: used(regular({ perWeek: 5, ...fresh })) }, 'keep_going', /^Keep doing/, 'e6 q6 - e6 e6 - l8', NORMAL],
+    ['four a week, one of them today', { runs: used(regular({ perWeek: 4, first: 0.2, ...fresh })) }, 'keep_going', /./, '- e6 - q6 e6 - l8', NORMAL],
     ['very short runs', { runs: regular({ distanceM: 2000 }) }, 'keep_going', /./, 'e1.5 - e1.5 - - l2 -', NORMAL],
     ['tiny runs', { runs: regular({ distanceM: 700 }) }, 'keep_going', /./, 'e0.7 - e0.7 - - l0.7 -', NORMAL],
-    ['no recent effort', { runs: regular() }, 'test_effort', /^Run one strong 5 km/, 'e6 - q6 - - l8 -', NORMAL],
-    ['no recent effort, short runs', { runs: regular({ distanceM: 5000 }) }, 'test_effort', /^Run one strong mile without stopping this week\.$/, 'e3.7 - q3.7 - - l5 -', NORMAL],
+    ['easy runs only: nothing harder is asked for', { runs: regular() }, 'keep_going', /^Keep doing/, 'e6 - e6 - - l8 -', NORMAL],
+    ['no recent effort', { runs: used(regular()) }, 'test_effort', /^Run one strong 5 km/, 'e6 - q6 - - l8 -', NORMAL],
+    ['no recent effort, short runs', { runs: used(regular({ distanceM: 5000 })) }, 'test_effort', /^Run one strong mile without stopping this week\.$/, 'e3.7 - q3.7 - - l5 -', NORMAL],
   ]) {
     test(name, () => {
       const answer = ask(input)
@@ -359,14 +368,14 @@ describe('the week', () => {
   }
 
   test('steps toward the goal, never past what the goal needs or the limit allows', () => {
-    const runs = [...regular({ distanceM: 6000, ...fresh }), makeRun({ startAt: ago(12), distanceM: 6500 })]
+    const runs = [...used(regular({ distanceM: 6000, ...fresh })), makeRun({ startAt: ago(12), distanceM: 6500 })]
     const toward = (goalDistanceM, list = runs) => {
       const { kind, headline, days } = ask({ runs: list, profile: { goalDistanceM } })
       return [kind, headline.match(/[\d.]+ km/)?.[0], days]
     }
     assert.deepEqual(toward(5000), ['stretch_long_run', '7.0 km', 'e5.2 - q5.2 - - l7 -'])
     assert.deepEqual(toward(10000), ['stretch_long_run', '7.1 km', 'e5.3 - q5.3 - - l7.1 -'])
-    const far = [...regular({ distanceM: 6000, ...fresh }), makeRun({ startAt: ago(35), distanceM: 19000 }), makeRun({ startAt: ago(20), distanceM: 20000 })]
+    const far = [...used(regular({ distanceM: 6000, ...fresh })), makeRun({ startAt: ago(35), distanceM: 19000 }), makeRun({ startAt: ago(20), distanceM: 20000 })]
     assert.deepEqual(toward(10000, far), ['keep_going', undefined, 'e6 - q6 - - l8 -'])
     assert.equal(toward(42195, far)[1], '22.0 km')
     // Far enough for a marathon is 30 km. A long run this week is not followed by a longer one at once.
@@ -386,14 +395,15 @@ describe('the week', () => {
     assert.match(ask({ runs: [1.5, 3, 7].map((day) => makeRun({ startAt: ago(day) })) }).detail, /Keep them easy/)
     assert.deepEqual(notes([1.5, 3, 7].map((day) => makeRun({ startAt: ago(day) }))), [EASY, EASY, LONG])
     // Three a week as a habit keeps its faster run.
-    assert.deepEqual(notes(regular(fresh)), [EASY, 'Warm up, run a few short faster stretches, then finish easy.', LONG])
+    assert.deepEqual(notes(regular(fresh)), [EASY, EASY, LONG])
+    assert.deepEqual(notes(used(regular(fresh))), [EASY, 'Warm up, run a few short faster stretches, then finish easy.', LONG])
   })
 
   test('says why an effort is worth doing', () => {
-    const old = ask({ runs: [...regular({ weeks: 5 }), makeRun({ startAt: ago(60), efforts: [effort(5000, 1500)] })] })
+    const old = ask({ runs: [...used(regular({ weeks: 5 })), makeRun({ startAt: ago(60), efforts: [effort(5000, 1500)] })] })
     assert.match(old.detail, /^Your race estimate rests on an effort from more than 6 weeks ago\./)
-    assert.match(ask({ runs: regular() }).detail, /^We have no recent effort to base a race estimate on\./)
-    const race = (date) => ask({ runs: regular(), profile: { declaredRace: { distanceM: 5000, timeSec: 1500, date } } }).kind
+    assert.match(ask({ runs: used(regular()) }).detail, /^We have no recent effort to base a race estimate on\./)
+    const race = (date) => ask({ runs: used(regular()), profile: { declaredRace: { distanceM: 5000, timeSec: 1500, date } } }).kind
     assert.deepEqual([race(ago(42)), race(ago(43))], ['keep_going', 'test_effort'])
   })
 
