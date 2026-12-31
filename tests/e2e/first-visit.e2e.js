@@ -10,6 +10,8 @@ async function openSample(page) {
   await page.goto('/')
   await page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first().click()
   await page.waitForURL(/\/today$/)
+  // The front page's own heading also has "km" in it, and its plan box the same name. Both can still be there for a moment.
+  await expect(heading(page)).not.toContainText('Is that too far today?')
   await expect(heading(page)).toContainText('km')
 }
 
