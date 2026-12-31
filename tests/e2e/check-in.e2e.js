@@ -192,11 +192,11 @@ test('a page left open learns of the stop by itself within a few minutes, with n
   await page.getByRole('button', { name: 'Save check-in' }).click()
   await expect(heading(page)).toHaveText('Check-in saved')
 
-  for (const other of [today, runs]) {
-    await other.bringToFront()
-    await other.clock.fastForward(5 * 60_000)
-  }
+  // Once: all tabs share this clock, and a second jump would make an answer still on its way look minutes late.
+  await today.bringToFront()
+  await today.clock.fastForward(5 * 60_000)
   await expect(heading(today)).toHaveText(STOP)
   await expect(today.getByRole('main')).not.toContainText('13.2 km')
+  await runs.bringToFront()
   await expect(runs.getByRole('region', { name: 'Medical help' })).toContainText(CALL)
 })

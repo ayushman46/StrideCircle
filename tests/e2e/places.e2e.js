@@ -35,7 +35,7 @@ for (const [zone, offsetMin, today, run1, run2] of [
       await page.getByLabel('None', { exact: true }).check()
       await page.getByRole('button', { name: 'Save check-in' }).click()
       await expect(page.getByRole('heading', { name: 'Past check-ins' })).toBeVisible()
-      await expect(page.getByText(run1.day)).toBeVisible()
+      await expect(page.getByText(run1.day, { exact: true })).toBeVisible()
 
       await page.goto('/plan')
       await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(7)
