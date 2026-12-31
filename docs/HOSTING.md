@@ -71,7 +71,7 @@ Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
 | `HOST` | Leave empty. `127.0.0.1` keeps it on this computer |
 | `VITE_CONTACT_EMAIL` | Needed while the image is built (`--build-arg`), because the page is built then |
 
-Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`, `GARMIN_AI_ALLOWED`, `FITBIT_AI_ALLOWED`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
+Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
 Anything else stops the server at the start and names the setting, so a typing mistake never quietly means off.
 
 `CRON_SECRET` is always needed with `STORE=supabase`, unless `NIGHTLY_SYNC` is on. Keep it secret: whoever has it can start a sync.
@@ -146,7 +146,7 @@ Nothing pages anybody. [INCIDENTS.md](INCIDENTS.md#is-something-wrong) lists whe
 - [ ] A second one on `https://<site>/api/status` with the header `Authorization: Bearer <CRON_SECRET>`, every 15 minutes. It answers 503
       when the database is down, when the nightly sync has not finished for 36 hours, or when most links of one brand fail.
       Set `CRON_SECRET` for this even where `NIGHTLY_SYNC` makes it optional: without one the address stays closed.
-- [ ] When the server starts, its first lines say whether the nightly sync is on, which brands can be linked and whether AI wording is on. Read them once after each change of settings.
+- [ ] When the server starts, its first lines say whether the nightly sync is on, which brands can be linked and how visitor addresses are read. Read them once after each change of settings.
 
 ### Memory: 1 GB
 

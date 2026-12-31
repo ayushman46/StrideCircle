@@ -1,46 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import AiFacts from '../components/AiFacts.jsx'
-import Button from '../components/Button.jsx'
-import FormError from '../components/FormError.jsx'
 import { Arrow, GlyphTick } from '../components/icons.jsx'
 import InjuriesForm from '../components/InjuriesForm.jsx'
 import LongestForm from '../components/LongestForm.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import { useTitle } from '../lib/hooks.js'
-import { useMe, useSaveAiChoice, useSaveProfile } from '../lib/queries.js'
+import { useMe, useSaveProfile } from '../lib/queries.js'
 import '../styles/pages/welcome.css'
 
 const STEPS = [
   { title: 'How far have you run lately?', why: 'This sets how far is safe today. Your watch may not send older runs.' },
   { title: 'Any recent race?', why: 'A finish time from the past 90 days lets us give you an honest range.' },
   { title: 'Any past injuries?', why: 'If you had one, we remind you to leave some room below the limit. It does not change any number.' },
-  { title: 'Would you like AI wording?', why: 'This is off unless you turn it on. Everything works without it.' },
 ]
 
-const AiStep = ({ on, onDone }) => {
-  const save = useSaveAiChoice()
-  return (
-    <div className="ai-step">
-      <AiFacts />
-      <FormError error={save.error} />
-      <div className="actions">
-        <Button className="button" busy={save.isPending} onClick={onDone}>
-          {on ? 'Leave it on and finish' : 'Leave it off and finish'}
-        </Button>
-        <Button
-          className="button tonal"
-          busy={save.isPending}
-          onClick={() => save.mutate(!on, { onSuccess: onDone })}
-        >
-          {on ? 'Turn off AI wording' : 'Turn on AI wording'}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** Where this question is among the four, for the eye. The words beside it say the same. */
+/** Where this question is among the three, for the eye. The words beside it say the same. */
 const Progress = ({ step }) => (
   <span className="progress" aria-hidden="true">
     {STEPS.map((item, index) => (
@@ -95,7 +69,7 @@ const Welcome = () => {
                 <GlyphTick />
               </span>
             )}
-            <span>{linked ? 'Your watch is linked. ' : ''}Four short questions, and you can skip any of them.</span>
+            <span>{linked ? 'Your watch is linked. ' : ''}Three short questions, and you can skip any of them.</span>
           </p>
         )}
         <p className="eyebrow step-label">
@@ -124,11 +98,10 @@ const Welcome = () => {
           </RaceTimeForm>
         )}
         {step === 2 && (
-          <InjuriesForm initial={profile.pastInjuries} submitLabel="Save and continue" onSaved={next}>
+          <InjuriesForm initial={profile.pastInjuries} submitLabel="Save and finish" onSaved={next}>
             {skip}
           </InjuriesForm>
         )}
-        {step === 3 && <AiStep on={Boolean(me?.consents?.ai)} onDone={next} />}
       </div>
       <p className="skip-rest">
         <button type="button" className="link-button" onClick={finish}>

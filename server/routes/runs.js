@@ -1,16 +1,9 @@
 import { explainRun } from '../../shared/engine/index.js'
 import { json, notFound } from '../lib/http.js'
 import { forgetAccuracy } from './answers.js'
-import { isOn } from '../lib/config.js'
-import { currentConsents } from '../lib/consents.js'
 import { loadLatestRuns, loadRun, loadStop, stoppedExplanation } from '../lib/runner.js'
 import { savePredictions } from '../lib/sync.js'
-import { DAY_MS } from '../lib/time.js'
 import { isUuid, parseCursor, parseLimit, parseRaceFields } from '../lib/validate.js'
-import { codeText, wordAnswer } from '../lib/wording.js'
-
-const COMPARED_DAYS = 121 // the engine looks back 120 days
-const SAME_RUN_MS = 180_000 // a second copy of this run can start a little later
 
 const listRuns = async ({ ctx, user, query }) => json(await loadLatestRuns(ctx.store, user, parseLimit(query), parseCursor(query)))
 
@@ -50,52 +43,8 @@ const updateRun = async (request) => {
   return json({ run: { ...run, ...fields } })
 }
 
-/**
- * Brands whose data may not go to the AI provider until the owner has that brand's yes in writing. Each has a setting
- * of its own, GARMIN_AI_ALLOWED and FITBIT_AI_ALLOWED, and only a clear yes there lifts it.
- */
-const AI_NEEDS_YES = ['garmin', 'fitbit']
-const brandsNotAllowed = (env) => AI_NEEDS_YES.filter((brand) => !isOn(env[`${brand.toUpperCase()}_AI_ALLOWED`]))
-
-/**
- * Whether anything the explanation rests on may have come from one of `brands`. The engine does not name the runs it
- * compared, so every run of such a brand from its period counts, and every night it sent, linked or not: the text can
- * also say that sleep was not the reason. Where sleep is a reason, a link of any age counts too. `stored` holds every
- * copy of a run two watches recorded, so one copy from such a brand forbids the run that was kept.
- */
-const usesBrand = async ({ ctx, user }, { run, stored, explanation }, brands) => {
-  if (!brands.length) return false
-  const [from, to] = [-COMPARED_DAYS * DAY_MS, SAME_RUN_MS].map((ms) => Date.parse(run.startAt) + ms)
-  const inPeriod = ({ startAt }) => Date.parse(startAt) >= from && Date.parse(startAt) <= to
-  const isTheirs = (item) => brands.includes(item.provider)
-  if (stored.some((item) => isTheirs(item) && inPeriod(item))) return true
-  if ((await ctx.store.listSleep(user.id, { sinceIso: new Date(from - DAY_MS).toISOString() })).some(isTheirs)) return true
-  if (!explanation.reasons?.some((reason) => reason.kind === 'sleep')) return false
-  return (await ctx.store.listConnections(user.id, { includeUnlinked: true })).some(isTheirs)
-}
-
-const wording = async (request) => {
-  const { ctx, user } = request
-  const explained = await explain(request)
-  // Never handed over to be reworded, and nothing of the run is sent anywhere.
-  if (explained.stop) return json({ text: codeText(explained.explanation), source: 'code', reason: 'health' })
-  const consents = currentConsents(await ctx.store.listConsents(user.id))
-  return json(
-    await wordAnswer('run', explained.explanation, {
-      isDemo: user.isDemo,
-      aiConsent: consents.ai,
-      brandAllows: !(await usesBrand(request, explained, brandsNotAllowed(ctx.env))),
-      allowed: () => ctx.limiter.allow('wording', user.id),
-      logError: ctx.logError,
-      env: ctx.env,
-      fetchImpl: ctx.fetchImpl,
-    }),
-  )
-}
-
 export const runRoutes = [
   ['GET', '/runs', listRuns],
   ['GET', '/runs/:id', getRun],
   ['PUT', '/runs/:id', updateRun],
-  ['POST', '/runs/:id/wording', wording],
 ]

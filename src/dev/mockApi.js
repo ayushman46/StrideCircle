@@ -98,7 +98,6 @@ export function createState() {
     mode,
     signedIn: mode !== 'signed_out',
     onboarded: false,
-    ai: false,
     profile: {
       declaredLongestKm: null,
       declaredLongestAt: null,
@@ -144,7 +143,7 @@ function me(state) {
   return {
     user,
     connections: user ? state.connections : [],
-    consents: { storage: Boolean(user), adult: Boolean(user), ai: Boolean(user) && state.ai },
+    consents: { storage: Boolean(user), adult: Boolean(user) },
     onboarded: state.onboarded,
     demoAvailable: true,
   }
@@ -228,15 +227,6 @@ const ROUTES = [
     },
   ],
   ['PUT', '/runs/:id', (state, { params, body }) => ({ run: Object.assign(findRun(state, params.id), body) })],
-  [
-    'POST',
-    '/runs/:id/wording',
-    (state, { params }) => ({
-      text: explainRun({ run: findRun(state, params.id), runs: state.runs, checkIns: state.checkIns }).detail,
-      source: 'ai',
-      reason: null,
-    }),
-  ],
   ['GET', '/records', (state) => honestRecords({ runs: state.runs })],
   [
     'GET',
@@ -303,14 +293,7 @@ const ROUTES = [
       return { profile: state.profile }
     },
   ],
-  [
-    'PUT',
-    '/consents',
-    (state, { body }) => {
-      state.ai = body.ai
-      return { consents: me(state).consents }
-    },
-  ],
+  ['PUT', '/consents', (state) => ({ consents: me(state).consents })],
   ['POST', '/sync', (state) => ({ results: syncResults(state) })],
   [
     'DELETE',

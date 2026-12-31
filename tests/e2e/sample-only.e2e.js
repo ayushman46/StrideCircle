@@ -47,7 +47,7 @@ test('sample only: every page opens with answers, by menu and by address', async
   // For WebKit the proxy takes the word Secure off, see support/door.js.
   const secure = browserName !== 'webkit'
   expect(cookie).toMatchObject({ name: 'sc_session', httpOnly: true, secure, sameSite: 'Lax' })
-  expect(brands.state.calls, 'no brand, weather or AI service is called').toEqual([])
+  expect(brands.state.calls, 'no brand or weather service is called').toEqual([])
 })
 
 test('sample only: another server instance shows the same runner, and a check-in works', async ({ page, site }) => {

@@ -113,52 +113,6 @@ describe('limits', () => {
   })
 })
 
-describe('AI wording request', () => {
-  const setup = async (answer, env = {}) => {
-    const app = createTestApp({
-      env: { GROQ_API_KEY: 'groq-key', ...env },
-      fetchImpl: async (url) => (url.includes('groq') ? answer() : new Response('', { status: 503 })),
-    })
-    const browser = await signedIn(app, { runs: [1, 3, 5, 8].map((days) => daysAgo(days)) })
-    await browser.put('/consents', { ai: true })
-    const [{ id }] = (await browser.get('/runs')).json.runs
-    const ask = async () => (await browser.post(`/runs/${id}/wording`)).json
-    return { app, browser, id, ask, sent: () => app.requests.filter((item) => item.url.includes('groq')) }
-  }
-  const fine = (init) => Response.json({ choices: [{ message: { content: ' Fine. ' } }] }, init)
-
-  it('carries the key, the rules and the finished facts', async () => {
-    const { ask, sent, browser, id } = await setup(fine, { GROQ_MODEL: 'other-model' })
-    assert.equal((await ask()).text, 'Fine.')
-    const [{ init }] = sent()
-    assert.equal(init.method, 'POST')
-    assert.deepEqual(init.headers, { Authorization: 'Bearer groq-key', 'Content-Type': 'application/json' })
-    assert.ok(init.signal instanceof AbortSignal)
-    const { messages, ...options } = JSON.parse(init.body)
-    // Nothing about thinking: other models refuse those fields.
-    assert.deepEqual(options, { model: 'other-model', temperature: 0.2, max_completion_tokens: 1000 })
-    assert.deepEqual(messages.map((item) => item.role), ['system', 'user'])
-    assert.match(messages[0].content, /Do not add, change or work out any number\. Do not diagnose/)
-    const { explanation } = (await browser.get(`/runs/${id}`)).json
-    const facts = JSON.parse(messages[1].content)
-    assert.deepEqual([facts.kind, facts.headline, facts.numbers], ['run', explanation.headline, explanation.numbers])
-  })
-
-  it('never shows the text of an answer that came with an error', async () => {
-    const { ask } = await setup(() => fine({ status: 500 }))
-    assert.equal((await ask()).reason, 'failed')
-  })
-
-  it('may be asked for again an hour later', async () => {
-    const { ask, app } = await setup(fine)
-    for (let i = 0; i < 20; i += 1) await ask()
-    app.clock.now = '2026-12-30T10:59:59.000Z'
-    assert.equal((await ask()).reason, 'busy')
-    app.clock.now = '2026-12-30T11:00:00.000Z'
-    assert.equal((await ask()).source, 'ai')
-  })
-})
-
 describe('linking', () => {
   it('lists the brands with what the page needs, and nothing else', async () => {
     const listed = [{ id: 'coros', name: 'COROS', status: 'ready', note: 'A note', sendsHistory: true }]
@@ -202,10 +156,12 @@ describe('account', () => {
   it('saves a consent with its version before it answers', async () => {
     const app = createTestApp({ store: databaseStore() })
     const browser = await signedIn(app)
-    assert.deepEqual((await browser.put('/consents', { ai: true })).json.consents, { storage: true, ai: true, adult: true })
     const { user } = await browser.me()
+    await app.store.addConsent({ userId: user.id, kind: 'storage', granted: true, version: '2026-01-01', at: NOW })
+    assert.deepEqual((await browser.me()).consents, { storage: false, adult: true })
+    assert.deepEqual((await browser.put('/consents', { storage: true })).json, { consents: { storage: true, adult: true }, needsConsent: [] })
     const records = await app.store.listConsents(user.id)
-    assert.ok(records.length === 3 && records.every((item) => item.version === CONSENT_VERSION))
+    assert.deepEqual(records.map((item) => item.version === CONSENT_VERSION), [true, true, false, true])
   })
 
   it('says so when the account was deleted a moment ago', async () => {

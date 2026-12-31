@@ -1,6 +1,5 @@
 import { useId, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import AiFacts from '../components/AiFacts.jsx'
 import Button from '../components/Button.jsx'
 import Choices from '../components/Choices.jsx'
 import Drawer from '../components/Drawer.jsx'
@@ -22,7 +21,6 @@ import {
   useDeleteEverything,
   useLogOut,
   useMe,
-  useSaveAiChoice,
   useSaveProfile,
   useUnlink,
 } from '../lib/queries.js'
@@ -230,35 +228,6 @@ const StorageRenewal = () => {
   )
 }
 
-const AiChoice = ({ on, changed }) => {
-  const save = useSaveAiChoice()
-  return (
-    <section className="card">
-      <h2 className="title">AI wording is {on ? 'on' : 'off'}</h2>
-      {changed && <p className="notice warn">You had it on. This text has changed since, so please choose again.</p>}
-      {/* Before the choice, all of it is in sight. After it, the same words are one tap away. */}
-      {on && !changed ? (
-        <Drawer label="What is sent and what is not">
-          <AiFacts />
-        </Drawer>
-      ) : (
-        <AiFacts />
-      )}
-      <FormError error={save.error} />
-      <div className="actions">
-        <Button className="button tonal" busy={save.isPending} onClick={() => save.mutate(!on)}>
-          {on ? 'Turn off AI wording' : 'Turn on AI wording'}
-        </Button>
-        {changed && (
-          <Button className="link-button" busy={save.isPending} onClick={() => save.mutate(false)}>
-            Leave it off
-          </Button>
-        )}
-      </div>
-    </section>
-  )
-}
-
 const DeleteEverything = () => {
   const id = useId()
   const [typed, setTyped] = useState('')
@@ -360,7 +329,6 @@ const Settings = () => {
           )}
         </section>
         <Answers profile={profile} />
-        <AiChoice on={Boolean(me.consents?.ai)} changed={asked.includes('ai')} />
       </div>
       <div className="column aside equal">
         <section className="card">

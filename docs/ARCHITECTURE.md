@@ -3,8 +3,7 @@
 A runner links a watch account once and gets three plain answers: how far is safe today,
 why a run went the way it did, and what time they can honestly race.
 
-**Rule one: code works out every number. AI only rewords finished numbers, and only if the runner agreed.**
-Everything must work with AI off.
+**Rule one: code works out every number and writes every sentence. No AI is used, and no runner data is sent to an AI service.**
 
 ## Layout
 
@@ -195,14 +194,13 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     a date after "now" included: two servers' clocks differ. It lasts until the runner says a doctor has cleared them
     (`checkInIds`, `POST /api/checkins/:id/clear`). Then every answer about running stops and says the same thing: `safeDistance`
     and `raceRange` have `status: 'stop'`, `weeklyAction` has kind `medical_stop`, `simplePlan` has `status: 'stop'` and no days,
-    and a run's explanation is `{ status: 'stop' }` with no verdict and no reasons, on Today, on the run's page and from the
-    wording route (`source: 'code'`, `reason: 'health'`, no call to AI). The run's own numbers stay. No physiotherapist, no
+    and a run's explanation is `{ status: 'stop' }` with no verdict and no reasons, on Today and on the run's page.
+    The run's own numbers stay. No physiotherapist, no
     cause, no distance. `detail` is two lines: what to do, alone and first, then the rest. `loadRunner` reads chest check-ins
     whatever their date. A cleared one counts as pain for hard efforts for 21 days from `clearedAt`, and for nothing else.
     For those 21 days the caveat of `safeDistance` opens with "You told us a doctor has cleared you to run. If the doctor
     told you something different from this, go by what the doctor said.", and the week's `keep_going` says the same in
     place of "nothing in your data asks for a change".
-    AI never rewords an answer that names a doctor (`reason: 'health'`).
   - **After pain.** One table decides what every answer says, so that Today, the week's tip, the plan and the pain card cannot
     disagree. `care.stage` is where the most careful pain of the last 35 days stands. Days are counted from the last check-in
     that reported it.
@@ -265,8 +263,6 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     run-walk runner, and never in heat: any run of the last 7 days that felt 28 C or more, or a 4-week median of 28 C. When
     this week's runs carry no weather, the advice says "not on a hot day", because we cannot check.
 - `mergeRuns(runs)` -> runs with duplicates from two brands removed (same start within 3 min and distance within 5%); keeps the richest `detail`.
-- `factsForAi(kind, answer)` -> small plain object of finished numbers only: no ids, names, coordinates, notes or dates finer than a day.
-- `checkAiText(text, facts)` -> `{ ok, reason }`. Rejects text with any number not present in `facts` (allow rounding shown in facts and words such as "one"), over 600 characters, or medical/diagnostic or guarantee wording.
 - `format.js`: `formatClock(sec)` -> '23:48' / '1:52:03', `formatPace(secPerKm)` -> '5:12 /km', `formatKm(m)` -> '8.2 km', `formatDuration(sec)` -> '6 min 52 s',
   `runClock(startAt, utcOffsetMin)` -> '2026-03-12T00:30', `runDay` -> '2026-03-12', `formatDay(iso, utcOffsetMin)` -> '12 Mar'. See "The day of a run".
 
@@ -404,8 +400,7 @@ account id. The nightly job deletes finished windows. An IPv6 address counts as 
 | `invite` | address | 10 codes an hour | Refuses. Otherwise codes could be guessed while the database is down. |
 | `demo` | address | 10 an hour | Refuses. Every sample runner is some hundred new rows. |
 | `accuracy` | address | 60 in 10 min | Refuses. The figure is added up at most once in ten minutes per server instance (`sc_accuracy`, one statement), and the answer may be cached for an hour. |
-| `wording` | runner | 20 an hour | Refuses. It costs money, and the runner still gets the text written by code. |
-| `consent` | runner | 20 times AI on, a day | Refuses. Turning AI off is never limited. |
+| `consent` | runner | 20 times agreeing to storage again, a day | Refuses. |
 | `write` | runner | 60 saves in 10 min | Allows. A runner's own words should not be lost because a count failed. Logging out and deleting are never limited. |
 | `sync` | runner | 10 in 10 min | Allows. `claimSync` already keeps syncs of one link apart. |
 | `read` | runner | 600 pages or answers in 10 min | Allows. One a second for ten minutes: every page opened once a minute with each read tried three times is 210. A read must not cost a database write, so the count goes to the database 20 at a time, and each server instance can let up to 19 more through before it knows what the others counted. |
@@ -478,7 +473,7 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
   95 MB, so the most points we accept, 400,000, take about 360 MB. Together about 550 MB. An ordinary file is a few hundred kB, so 40
   lanes hold about 12 MB and never meet the limit. A file that would go over is refused as `temporary`: the run is asked for again at
   the next sync. Replies that are not files have their own limits: 5 MB from a
-  brand, 2 MB from the weather service, 256 kB from the AI provider.
+  brand, 2 MB from the weather service.
 - A run that starts more than a day after now is not stored, from a sync or a push (`cleanRun`). One stored earlier is never the last
   run, in no window and no record: the engine leaves out what starts after now.
 - After a sync that failed, the runner may try again after 5 minutes instead of the brand's full pause (`sync_free_at`). Not when the brand
@@ -526,7 +521,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/me` | `{ user: { id, displayName, isDemo, supportCode, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome, wait }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
+| `GET /api/me` | `{ user: { id, displayName, isDemo, supportCode, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome, wait }], consents: { storage, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
 | `GET /api/providers` | `{ providers: [{ id, name, status, note, sendsHistory }] }`, status `ready`, `needs_setup`, `awaiting_approval`, `later` |
 | `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Must be opened from one of our pages (`Sec-Fetch-Site`, or `Referer` in older browsers), otherwise it goes to `/connect`. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`; the callback adds `denied`, `already_linked` and `invite`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
 | `GET /api/connect/:provider/callback` | 302 to `/welcome` (new) or `/today`; errors go to `/connect?error=<code>` |
@@ -536,13 +531,12 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `POST /api/demo` | body `{ utcOffsetMin }`, optional: the browser's minutes east of UTC. Creates a sample runner whose days are the visitor's. 404 unless `DEMO_MODE=true` (dev default) or `STORE=sample`. |
 | `POST /api/logout` | `{ ok, everywhere }`. Signs out every device and every copy of the cookie. `everywhere` is false when only this browser could be signed out (`STORE=sample`, or a database fault). |
 | `PUT /api/profile` | body: any Profile fields -> `{ profile }` |
-| `PUT /api/consents` | body `{ ai: boolean }`, `{ storage: true }` or both -> `{ consents, needsConsent }`. `storage: false` is a 400: stopping means unlinking or deleting. |
+| `PUT /api/consents` | body `{ storage: true }` -> `{ consents, needsConsent }`. Anything else, `storage: false` included, is a 400: stopping means unlinking or deleting. |
 | `POST /api/sync` | `{ results: [{ provider, status, added, message, moreToCome, wait }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent`. `moreToCome` is true on an `ok` that was cut short, by time or by the brand's files of the day. `wait` as on a link in `/api/me`, on a result that did not bring everything. The message of an `error` says whether the brand or our side failed: ours is our database at any moment, or anything after the brand had answered. The log then says `sync <brand>, on our side` |
 | `GET /api/today?plannedKm=` | `{ safe, weekly, pain, lastRun: { run, explanation, checkedIn } or null, sync: { lastSyncAt } }` |
 | `GET /api/runs?limit=&cursor=` | `{ runs, next }`, newest first. `limit` is 1 to 500, 50 when left out. `next` is the cursor of the following page, null at the end. 400 for a cursor we did not hand out |
 | `GET /api/runs/:id` | `{ run, explanation, checkIn }` |
 | `PUT /api/runs/:id` | body `{ isRace, raceDistanceM, officialTimeSec }` -> `{ run }` |
-| `POST /api/runs/:id/wording` | `{ text, source: 'ai'\|'code', reason }`. `reason` is null, `demo`, `no_consent`, `brand_rules`, `not_set_up`, `busy`, `failed` or `check_failed` |
 | `GET /api/records` | `{ records }` |
 | `GET /api/race?distanceM=` | `{ race, history: scorePredictions result }` |
 | `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }`. The body may be `{ unwell: true }`, the yes to chest pain, trouble breathing or feeling faint. `DELETE` of such a check-in that is not cleared is 409 `needs_doctor` |
@@ -553,7 +547,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is sent on to the plain address (302, not cached, not counted, nothing added up), so a decorated link still ends at the figure and nobody can fill the shared cache or get past it |
 | `POST /api/webhooks/garmin/:secret` | 200 |
 | `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET`. `{ synced, failed, skipped, demosDeleted }`, and `alreadyRunning: true` when another start is still at work |
-| `GET /api/status` | needs `Authorization: Bearer $CRON_SECRET`. For the owner: 200 `{ ok: true, problems: [] }`, or 503 with `problems` in plain words when the database does not answer, the nightly sync has not finished for 36 hours, or most links of a brand fail. Also `database`, `nightly.lastFinished`, `links` per brand, `brandsReady`, `ai`, and `errors`: counts by fixed label since this instance started. Counts and brand names only |
+| `GET /api/status` | needs `Authorization: Bearer $CRON_SECRET`. For the owner: 200 `{ ok: true, problems: [] }`, or 503 with `problems` in plain words when the database does not answer, the nightly sync has not finished for 36 hours, or most links of a brand fail. Also `database`, `nightly.lastFinished`, `links` per brand, `brandsReady`, and `errors`: counts by fixed label since this instance started. Counts and brand names only |
 
 ### Invites, consent, notices and unlinking, for the website
 
@@ -561,10 +555,10 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
   button. `invited` says that this browser holds a valid one. People who already have an account need no code, so the page has to leave them a
   way past the field. Someone new who comes back from the brand without a code lands on `/connect?error=invite`, nothing is stored, and our
   access at the brand is given back. The code is never put in an address.
-- **Consent.** `needsConsent` lists the kinds whose wording changed since the runner agreed: `[]`, `['storage']`, `['ai']` or both.
-  Until renewed, that kind is false in `consents`. Without `storage`, syncs answer `needs_consent` and pushed runs are dropped. Without
-  `ai`, wording answers `no_consent`. Reading, checking in, exporting, unlinking and deleting keep working. Renew with `PUT /api/consents { storage: true }`
-  or `{ ai: true }`; decline AI with `{ ai: false }`. Linking a watch again renews `storage` too.
+- **Consent.** `needsConsent` lists the kinds whose wording changed since the runner agreed: `[]` or `['storage']`.
+  Until renewed, that kind is false in `consents`. Without `storage`, syncs answer `needs_consent` and pushed runs are dropped.
+  Reading, checking in, exporting, unlinking and deleting keep working. Renew with `PUT /api/consents { storage: true }`.
+  Linking a watch again renews `storage` too.
 - **Notices.** `notices` is `[{ id, title, body, at }]`, unread ones only, newest first, plain text. Usually empty. Always empty for sample
   runners. "I have read this" is `POST /api/notices/:id/read`. [INCIDENTS.md](INCIDENTS.md) says how to send one.
 - **Unlinking.** `unconfirmed` lists the brand ids that did not confirm that our access ended, such as `['coros']`, and is `[]` when all did.
@@ -594,7 +588,7 @@ Brands that send no history make the two sign-up questions essential.
 
 ## Privacy rules in code
 
-- Consent to store runs and being 18 or over are recorded before linking. AI consent is separate, off by default, and withdrawable.
+- Consent to store runs and being 18 or over are recorded before linking.
 - Tokens are encrypted with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`).
 - Unlinking deletes the tokens and everything else about the link, but keeps the brand name and the runner's account id there.
   There are no passwords, so this is how the runner gets back in. With `runs=delete` it goes too, unless it is the only way back.
@@ -605,10 +599,6 @@ Brands that send no history make the two sign-up questions essential.
 - Why past ranges go too: a range repeats the time, distance and date of the run it came from. The public accuracy figure stays honest without them.
   It only counts pairs of a range and a race that we still hold, a deletion takes hits and misses alike, and nobody can pick single ranges.
   A race that is left may then be scored against an older range, which was also made before the race.
-- Nothing that may rest on Garmin or Fitbit data goes to the AI provider until that brand approves it in writing: the run, any run
-  of that brand from the period it is compared with, any night it sent in that period, or a sleep reason once it was linked. A run two
-  watches recorded is held back when either copy came from such a brand. `GARMIN_AI_ALLOWED=true` and `FITBIT_AI_ALLOWED=true` lift
-  this, each for its own brand (`server/routes/runs.js`). Until then the runner gets the text written by code.
 - A visit is counted once a day (`/api/me` or `/api/today`), as a date only.
 - Weather lookups send a position rounded to 0.1 degree and a date, nothing about the runner.
 - Garmin sends pushes to an address that contains `GARMIN_WEBHOOK_SECRET`, and Vercel's request log shows addresses. We found nothing better in the

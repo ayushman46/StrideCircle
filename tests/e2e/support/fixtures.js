@@ -19,7 +19,7 @@ const OWN_REMARKS = {
 }
 
 export const test = base.extend({
-  /** Extra settings for the server, such as an AI key. */
+  /** Extra settings for the server, such as STORE=sample. */
   siteEnv: [{}, { option: true }],
 
   brands: [async ({}, use) => { // eslint-disable-line no-empty-pattern

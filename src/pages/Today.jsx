@@ -141,11 +141,6 @@ const Today = ({ plan: startPlan = '' }) => {
           We fetch no new runs until you agree to the new text. <Link to="/settings">Read it in Settings</Link>
         </p>
       )}
-      {asked.includes('ai') && (
-        <p className="notice span">
-          The text about AI wording changed, so it is off for now. <Link to="/settings">Read it in Settings</Link>
-        </p>
-      )}
       {broken.map((connection) => (
         <p className="notice warn span" key={connection.id}>
           {brandName(connection.provider)} stopped sending runs. <Link to="/connect">Link it again</Link>

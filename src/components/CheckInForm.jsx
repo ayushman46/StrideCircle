@@ -108,7 +108,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
         <div className="field">
           <label htmlFor={`${id}-note`}>Note</label>
           <p className="hint" id={`${id}-hint`}>
-            Only you see this. It is never sent to AI.
+            Saved with this check-in.
           </p>
           <textarea
             id={`${id}-note`}

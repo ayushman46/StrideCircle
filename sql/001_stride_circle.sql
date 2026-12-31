@@ -130,7 +130,7 @@ create index if not exists sc_predictions_latest_idx on sc_predictions (user_id,
 create table if not exists sc_consents (
   id bigint generated always as identity primary key,
   user_id uuid not null references sc_users (id) on delete cascade,
-  kind text not null check (kind in ('adult', 'storage', 'ai')),
+  kind text not null check (kind in ('adult', 'storage')),
   granted boolean not null,
   version text not null,
   at timestamptz not null

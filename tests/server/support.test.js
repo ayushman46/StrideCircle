@@ -92,8 +92,10 @@ describe('settings that are on or off', () => {
     assert.equal(readConfig({ ...env, DEMO_MODE: '1' }).demoMode, true)
     assert.equal(readConfig({ ...env, DEMO_MODE: 'False' }).demoMode, false)
     assert.throws(() => readConfig({ ...env, DEMO_MODE: 'treu' }), /DEMO_MODE must be true or false\.$/)
-    assert.throws(() => readConfig({ ...env, FITBIT_AI_ALLOWED: 'maybe' }), /FITBIT_AI_ALLOWED must be true or false/)
-    assert.throws(() => readConfig({ ...env, GARMIN_AI_ALLOWED: 'maybe' }), (error) => /GARMIN_AI_ALLOWED must be true or false/.test(error.message) && !error.message.includes('maybe'))
+    assert.throws(() => readConfig({ ...env, DEMO_MODE: 'maybe' }), (error) => /DEMO_MODE must be true or false/.test(error.message) && !error.message.includes('maybe'))
+    // Settings the old app had. Nothing reads them, so whatever they hold stops nothing.
+    const leftOver = { GROQ_API_KEY: 'left-over-key', GROQ_MODEL: 'left-over-model', GARMIN_AI_ALLOWED: 'maybe', FITBIT_AI_ALLOWED: 'maybe' }
+    assert.deepEqual(readConfig({ ...env, ...leftOver }), readConfig(env))
     assert.deepEqual(settingProblems({ ...env, STORE: 'sample', DEMO_MODE: 'treu' }), ['DEMO_MODE must be true or false.'])
 
     assert.deepEqual(readNightly('TRUE'), { hour: 1, minute: 30 })

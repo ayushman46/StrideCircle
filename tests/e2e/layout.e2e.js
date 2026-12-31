@@ -40,11 +40,10 @@ for (const width of [375, 1280]) {
     test('linked, nothing scrolls sideways', async ({ page, brands }) => {
       givePast(brands)
       await link(page)
-      for (const step of ['one', 'two', 'three', 'four']) {
+      for (const step of ['one', 'two', 'three']) {
         await fits(page, `/welcome question ${step}`)
-        if (step !== 'four') await page.getByRole('button', { name: 'Skip', exact: true }).click()
+        await page.getByRole('button', { name: 'Skip', exact: true }).click()
       }
-      await page.getByRole('button', { name: 'Leave it off and finish' }).click()
       await page.waitForURL(/\/today$/)
       await page.getByLabel('What does your plan say today?').fill('22.75')
       await expect(page.getByText(/Past the limit/)).toBeVisible()

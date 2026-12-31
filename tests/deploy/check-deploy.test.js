@@ -43,6 +43,17 @@ test('asks for a long CRON_SECRET, and only where there is a nightly job', async
   assert.doesNotMatch((await checkDeploy({ ...sample, CRON_SECRET: 'short' }, { sql, fetcher: answering(200) })).join(' '), /CRON_SECRET/)
 })
 
+test('settings left over from the old app are ignored: no problem, no warning, and never read', async () => {
+  const leftOver = { GROQ_API_KEY: 'left-over-key', GROQ_MODEL: 'left-over-model', GARMIN_AI_ALLOWED: 'maybe', FITBIT_AI_ALLOWED: 'maybe' }
+  const read = []
+  const watched = (env) => new Proxy(env, { get: (target, name) => (read.push(name), target[name]) })
+  assert.deepEqual(await checkDeploy(watched({ ...sample, ...leftOver }), { sql }), [])
+  assert.deepEqual(await checkDeploy(watched({ ...full, ...leftOver }), { sql, fetcher: answering(200) }), [])
+  assert.deepEqual(deployWarnings(watched({ ...sample, ...leftOver })), [])
+  assert.ok(read.includes('STORE'))
+  assert.deepEqual(read.filter((name) => Object.hasOwn(leftOver, name)), [])
+})
+
 test('memory is never allowed in production', async () => {
   assert.equal((await checkDeploy({ ...sample, STORE: 'memory' }, { sql })).length, 1)
 })

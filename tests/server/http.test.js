@@ -180,7 +180,7 @@ describe('same-origin check', () => {
     const evil = { headers: { origin: 'https://evil.example' } }
     for (const [method, path] of [
       ['POST', 'demo'], ['POST', 'logout'], ['POST', 'sync'], ['PUT', 'consents'], ['DELETE', 'me'], ['POST', 'checkins'],
-      ['DELETE', 'checkins/x'], ['DELETE', 'connections/x'], ['PUT', 'runs/x'], ['POST', 'runs/x/wording'],
+      ['DELETE', 'checkins/x'], ['DELETE', 'connections/x'], ['PUT', 'runs/x'],
     ]) {
       assert.equal((await send(app.handler, method, `/api/${path}`, evil)).status, 403, path)
     }

@@ -2,7 +2,7 @@ import { DAY, HOUR, run } from './support/runner.js'
 import { expect, test } from './support/fixtures.js'
 import { arrive, checkForRuns, givePast, heading, link, nav } from './support/steps.js'
 
-test('linking COROS: consent, first sync, the four questions, then every answer', async ({ page, brands, site }) => {
+test('linking COROS: consent, first sync, the three questions, then every answer', async ({ page, brands, site }) => {
   givePast(brands)
   await page.goto('/connect')
   await expect(page.getByRole('button', { name: 'Link COROS' })).toBeDisabled()
@@ -25,10 +25,7 @@ test('linking COROS: consent, first sync, the four questions, then every answer'
   await expect(page.getByText(/If you have a heart condition, or have been told to be careful with exercise, ask a doctor before running\s+harder\./)).toBeVisible()
   await expect(page.getByLabel('Chest')).toHaveCount(0)
   await page.getByLabel('Calf').check()
-  await page.getByRole('button', { name: 'Save and continue' }).click()
-
-  await expect(heading(page)).toHaveText('Would you like AI wording?')
-  await page.getByRole('button', { name: 'Leave it off and finish' }).click()
+  await page.getByRole('button', { name: 'Save and finish' }).click()
 
   await page.waitForURL(/\/today$/)
   await expect(heading(page)).toHaveText('Up to 13.2 km is a sensible limit today.')
@@ -65,7 +62,6 @@ test('linking COROS: consent, first sync, the four questions, then every answer'
   const [user] = await site.store.listActiveConnections({ limit: 10 })
   const consents = await site.store.listConsents(user.userId)
   expect(consents.map(({ kind, granted }) => [kind, granted])).toEqual([['adult', true], ['storage', true]])
-  expect(brands.state.aiCalls).toEqual([])
   expect(brands.state.weatherCalls.every(({ latitude, longitude }) => latitude === '40.4' && longitude === '-3.7')).toBe(true)
 })
 

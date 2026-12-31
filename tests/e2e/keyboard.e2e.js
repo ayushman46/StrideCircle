@@ -55,9 +55,7 @@ test('the whole main path works with the keyboard alone', async ({ page, brands 
   await press(page, page.getByRole('button', { name: 'Skip', exact: true }))
   await expect(heading(page)).toHaveText('Any past injuries?')
   await press(page, page.getByLabel('Shin', { exact: true }), 'Space')
-  await press(page, page.getByRole('button', { name: 'Save and continue' }))
-  await expect(heading(page)).toHaveText('Would you like AI wording?')
-  await press(page, page.getByRole('button', { name: 'Leave it off and finish' }))
+  await press(page, page.getByRole('button', { name: 'Save and finish' }))
 
   await page.waitForURL(/\/today$/)
   await expect(heading(page)).toContainText('13.2 km')

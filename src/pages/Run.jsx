@@ -18,7 +18,7 @@ import TimeField from '../components/TimeField.jsx'
 import { areaName, CHEST, painName, raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDay, formatRunTime } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
-import { useMarkRace, useMe, useRun, useStop, useWording } from '../lib/queries.js'
+import { useMarkRace, useRun, useStop } from '../lib/queries.js'
 import { raceChoices } from '../lib/races.js'
 import { isBlankTime, timeProblem, toFields, toSeconds } from '../lib/time.js'
 import { glue } from '../lib/words.js'
@@ -32,17 +32,6 @@ const KINDS = {
   stops: 'stops',
   sleep: 'short sleep',
   day_before: 'a long run the day before',
-}
-
-const AI_OFF = {
-  demo: 'AI is switched off for the sample runner.',
-  no_consent: 'AI wording is off in Settings.',
-  not_set_up: 'AI is not set up on this site yet.',
-  busy: 'You have used AI wording many times this hour. Try again in an hour.',
-  brand_rules: 'AI wording is not available yet for Garmin or Fitbit runs, or for runs we compared with them.',
-  failed: 'The AI provider did not answer.',
-  check_failed: 'The AI wording did not match our numbers, so we dropped it.',
-  health: 'This answer mentions a doctor, so we keep it in our own words.',
 }
 
 // The tile and the picture for each kind of reason. Any other kind gets the route.
@@ -142,35 +131,6 @@ const Reasons = ({ reasons, told }) => (
     </ul>
   </section>
 )
-
-const AiWording = ({ id }) => {
-  const wording = useWording(id)
-  const result = wording.data
-  // The button goes away once there is a wording, so the focus moves on to the wording.
-  const said = useFocusOnChange(Boolean(result))
-  return (
-    <section className="ai-wording">
-      {!result && (
-        <Button className="link-button" onClick={() => wording.mutate()} busy={wording.isPending}>
-          {wording.isPending ? 'Rewording' : 'Reword this with AI'}
-        </Button>
-      )}
-      <div aria-live="polite" className="ai-said" ref={said} tabIndex={-1}>
-        {wording.isError && <p className="field-error">{wording.error.message}</p>}
-        {result && (
-          <div className="card">
-            <p className="eyebrow">
-              {result.source === 'ai'
-                ? 'Reworded by AI. Our code worked out the numbers.'
-                : `${AI_OFF[result.reason] ?? 'AI was not used this time.'} This is our own wording.`}
-            </p>
-            <p>{result.text}</p>
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
 
 const facts = (run) =>
   [
@@ -372,7 +332,6 @@ const back = (
 
 const Run = () => {
   const { id } = useParams()
-  const { data: me } = useMe()
   const stop = useStop()
   const query = useRun(id)
   useTitle(query.data ? `Run on ${formatRunDay(query.data.run)}` : 'Run')
@@ -425,8 +384,6 @@ const Run = () => {
             {top?.kind === 'heat' && <HeatScene numbers={top.numbers} />}
           </Answer>
         )}
-        {/* A new explanation, after a check-in or a race mark, must not keep the old rewording under it. */}
-        {me?.consents?.ai && !stopped && <AiWording key={`${id} ${explanation.headline} ${explanation.detail}`} id={id} />}
         {splits.length > 1 && (
           <section className="card">
             <h2 className="title">Kilometre by kilometre</h2>

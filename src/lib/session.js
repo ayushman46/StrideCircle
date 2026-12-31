@@ -4,7 +4,7 @@ import { keys } from './keys.js'
 const NOBODY = {
   user: null,
   connections: [],
-  consents: { storage: false, ai: false, adult: false },
+  consents: { storage: false, adult: false },
   onboarded: false,
   needsConsent: [],
   notices: [],

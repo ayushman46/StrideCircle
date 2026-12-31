@@ -48,7 +48,7 @@ Rules: export files only when the person asks or agrees, and ask before storing.
 | Unlinking deletes the user (`:246`) | Also cancels the token | Match |
 
 Rules: credit Polar as the source wherever its data or results from it are shown (3.1.5), tell people the data is
-stored (3.1.6), delete tokens on request (3.3) and all data when the agreement ends (8.4). AI is not mentioned.
+stored (3.1.6), delete tokens on request (3.3) and all data when the agreement ends (8.4).
 Webhooks exist, signed with HMAC-SHA256. We do not use them.
 
 ## Fitbit, through the Google Health API
@@ -89,13 +89,10 @@ The Activity and Health API documents are only for approved developers. The sign
 | A push that says a runner left is checked with their own access: `/user/id`, then `/user/permissions` (`confirmGone`) | Both addresses are in the public guide. What they answer once access is gone is not: any 4xx but 408 and 429 counts as gone | Hardened: an old or made-up push no longer ends a working link |
 | Field names, units and sport names of runs and sleep (`:18` on) | Public descriptions only | Unknown |
 
-Rules: show "Garmin [device model]", or "Garmin", beside every view of its data and in exports. AI needs its own
-statement and a consent that can be taken back (15.10), and no company Garmin has not approved in writing may receive
-the data (5(o)). AI wording stays off for Garmin runs until then.
+Rules: show "Garmin [device model]", or "Garmin", beside every view of its data and in exports. No company
+Garmin has not approved in writing may receive the data (5(o)).
 
-Fitbit is held back in the same way. We have no written yes from Google that Fitbit runs, heart rate or sleep may go
-to an AI provider, and whether its Limited Use rules allow it is a question for a lawyer. Until there is a yes, nothing
-that may rest on Fitbit data is sent. `FITBIT_AI_ALLOWED=true` lifts this, as `GARMIN_AI_ALLOWED=true` does for Garmin.
+No AI is used, so nothing from Garmin, Fitbit or any other brand is sent to an AI service.
 
 ## Files
 

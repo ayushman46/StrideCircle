@@ -106,7 +106,7 @@ describe('the pages, read 25 hours away from the runner', () => {
     const told = { runs, checkIns, profile: {}, nowIso: NOW }
     const pain = engine.painPattern(told)
     const predictions = [{ distanceM: 5000, madeAt: '2026-06-18T00:00:00.000Z', lowSec: 1450, highSec: 1550 }]
-    const me = { user: { id: 'u', displayName: 'Ann', isDemo: false, profile: {} }, connections: [], consents: { storage: true, ai: false, adult: true }, needsConsent: [], notices: [], onboarded: true }
+    const me = { user: { id: 'u', displayName: 'Ann', isDemo: false, profile: {} }, connections: [], consents: { storage: true, adult: true }, needsConsent: [], notices: [], onboarded: true }
     const today = {
       safe: engine.safeDistance(told), weekly: engine.weeklyAction(told), pain,
       lastRun: { run: runs[0], explanation: engine.explainRun({ run: runs[0], runs, checkIns }), checkedIn: false }, sync: { lastSyncAt: NOW },

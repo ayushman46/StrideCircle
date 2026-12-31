@@ -59,9 +59,8 @@ const LIMITS = {
   invite: { max: 10, windowSec: 60 * MINUTE }, // per address, right and wrong codes alike
   demo: { max: 10, windowSec: 60 * MINUTE }, // per address
   accuracy: { max: 60, windowSec: 10 * MINUTE }, // per address
-  wording: { max: 20, windowSec: 60 * MINUTE }, // per runner
   write: { max: 60, windowSec: 10 * MINUTE, openWhenDown: true }, // per runner, everything that saves
-  consent: { max: 20, windowSec: 24 * 60 * MINUTE }, // per runner, turning AI on
+  consent: { max: 20, windowSec: 24 * 60 * MINUTE }, // per runner, agreeing to storage again
   sync: { max: 10, windowSec: 10 * MINUTE, openWhenDown: true }, // per runner
   // Per runner, every page and answer read while signed in. One a second for ten minutes: the site's own refreshing
   // and three tries of every page stay far below. Told to the database only every `batch` reads, so a read does

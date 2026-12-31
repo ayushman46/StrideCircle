@@ -124,15 +124,6 @@ describe('house style', () => {
       for (const row of answer.numbers) assert.deepEqual(Object.keys(row), ['label', 'value'])
     }
   })
-  test('our own wording passes the check we apply to AI wording', () => {
-    for (const [kind, answer] of all) {
-      if (kind === 'plan') continue
-      const facts = engine.factsForAi(kind, answer)
-      for (const text of [answer.headline, answer.detail.slice(0, 600)]) {
-        assert.deepEqual(engine.checkAiText(text, facts), { ok: true, reason: null }, text)
-      }
-    }
-  })
 })
 
 describe('robustness', () => {

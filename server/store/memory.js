@@ -401,7 +401,7 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
     async addConsent({ userId, kind, granted, version, at }) {
       uuid(userId)
       const row = {
-        userId, kind: oneOf(kind, ['adult', 'storage', 'ai'], 'kind'), granted: flag(granted, 'granted'), version: text(version, 'version'),
+        userId, kind: oneOf(kind, ['adult', 'storage'], 'kind'), granted: flag(granted, 'granted'), version: text(version, 'version'),
         at: time(at, 'at'),
       }
       requireUser(userId)

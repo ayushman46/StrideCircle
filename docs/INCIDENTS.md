@@ -91,7 +91,7 @@ Nobody is paged. These are the three places to look, and the first one can be wa
 
 1. `curl -H "Authorization: Bearer <CRON_SECRET>" https://<site>/api/status`. It answers 200 with `"ok": true`, or 503 with a list of
    `problems` in plain words: the database does not answer, the nightly sync has not finished for 36 hours, most links of one brand fail.
-   `errors` counts what failed since this copy of the server started, under fixed labels such as `sync coros` or `ai`.
+   `errors` counts what failed since this copy of the server started, under fixed labels such as `sync coros` or `refresh`.
    It holds counts and brand names only. On the sample-only site there is nothing to watch, and it says so.
 2. The host's log. Every nightly sync writes one line: `Nightly sync: 12 synced, 1 failed, 3 skipped, 4 sample runners removed.`
    No line for a day means the job did not run. Other lines look like `{"where":"sync coros","name":"ProviderError","code":"temporary"}`:
@@ -103,7 +103,6 @@ Nobody is paged. These are the three places to look, and the first one can be wa
 | `database: "down"` | The project is paused (free plan), the key was changed, or Supabase has an outage | Open the project in Supabase. Runners see "try again" meanwhile; nothing is lost |
 | "nightly sync has not finished" | The scheduler job is off or its secret is old; on a host with `NIGHTLY_SYNC`, the server was asleep | Run it by hand: `curl -H "Authorization: Bearer <CRON_SECRET>" https://<site>/api/cron/sync`. A missed night is caught up |
 | "Most … links fail to sync" | The brand's service is down, or it ended our access | Read the brand's status page. If it lasts, see [A brand withdraws access](#a-brand-withdraws-access) |
-| `errors` shows `ai` growing | Groq is down, the key is wrong, or the model was switched off | Runners already see the text written by code. Fix the key or `GROQ_MODEL`, or remove `GROQ_API_KEY` |
 
 ## Changing the token key
 

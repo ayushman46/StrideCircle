@@ -16,7 +16,7 @@ const reply = (status, body) => {
 const meFor = (id) => ({
   user: id ? { id, isDemo: false, profile: { declaredLongestKm: 8 } } : null,
   connections: id ? [{ id: 'k1' }] : [],
-  consents: { storage: Boolean(id), adult: Boolean(id), ai: false },
+  consents: { storage: Boolean(id), adult: Boolean(id) },
   onboarded: Boolean(id),
   demoAvailable: true,
 })
@@ -110,7 +110,7 @@ describe('forgetting a runner', () => {
     const me = client.getQueryData(keys.me)
     assert.equal(me.user, null)
     assert.deepEqual(me.connections, [])
-    assert.deepEqual(me.consents, { storage: false, ai: false, adult: false })
+    assert.deepEqual(me.consents, { storage: false, adult: false })
     assert.equal(me.demoAvailable, true)
     assert.equal(heldPrivately(), 0)
   })

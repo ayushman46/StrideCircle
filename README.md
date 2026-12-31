@@ -38,8 +38,7 @@ To change a setting, copy [.env.example](.env.example) to `.env.local`. The serv
 2. The server fetches their runs and works out splits, stops and fastest distances. GPS routes and second-by-second data are then
    thrown away.
 3. Code turns those numbers into the three answers. Each answer can show the numbers behind it.
-4. If the runner turns on AI wording, a model rewords the finished explanation of a run. The reply is thrown away if it
-   contains a number the code did not produce. Everything works with AI off.
+4. No AI is used. Code writes every sentence too, and no runner data is sent to an AI service.
 
 ## Where things are
 

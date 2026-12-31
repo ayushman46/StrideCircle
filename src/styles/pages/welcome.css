@@ -1,9 +1,9 @@
 /*
-  The four questions after linking a watch. Everything here starts with .welcome-page: a page's stylesheet stays
+  The three questions after linking a watch. Everything here starts with .welcome-page: a page's stylesheet stays
   loaded after the visitor moves on, so an unscoped rule would leak into the next page.
 */
 
-/* The question, on the bare page: where it is among the four, the question in the coach's voice, and why we ask. */
+/* The question, on the bare page: where it is among the three, the question in the coach's voice, and why we ask. */
 .welcome-page .question-side {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -20,7 +20,7 @@
   line-height: var(--lh-sm);
 }
 
-/* Four marks, one for each question. They repeat the words beside them. */
+/* Three marks, one for each question. They repeat the words beside them. */
 .welcome-page .progress {
   display: inline-flex;
   gap: var(--space-1);
@@ -36,12 +36,6 @@
 .welcome-page .progress .done {
   background: var(--accent);
   box-shadow: none;
-}
-
-.welcome-page .ai-step {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
 }
 
 .welcome-page .skip-rest {
