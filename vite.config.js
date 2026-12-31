@@ -1,4 +1,7 @@
-import { defineConfig } from 'vite'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServer, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { builtOrigin } from './src/lib/site.js'
 
@@ -37,6 +40,74 @@ const fullPreviewAddress = (origin) => ({
   },
 })
 
+/**
+ * The build leaves two pages (docs/ARCHITECTURE.md, "The front page in the HTML"):
+ *   app.html    the empty page that the scripts fill, for every address. It is what index.html was.
+ *   front.html  what a visitor without a session gets at "/". On a site that has only the sample runner (`sampleOnly`)
+ *               the front page stands in it as HTML, so it can be read before any script has run. On any other site
+ *               it is a copy of app.html: what the front page says there depends on answers only the server has.
+ * There is no index.html, or Vercel would serve it at "/" before it looks at the rewrites in vercel.json.
+ */
+const drawnFront = (sampleOnly) => {
+  let config
+  return {
+    name: 'drawn-front',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(resolved) {
+      config = resolved
+    },
+    async generateBundle(_, bundle) {
+      const page = bundle['index.html']
+      if (!page) return
+      delete bundle['index.html']
+      const empty = String(page.source)
+      this.emitFile({ type: 'asset', fileName: 'app.html', source: empty })
+      this.emitFile({ type: 'asset', fileName: 'front.html', source: sampleOnly ? await drawInto(empty, bundle, config) : empty })
+    },
+  }
+}
+
+const ROOT = '<div id="root"></div>'
+
+async function drawInto(empty, bundle, { root, mode, envDir }) {
+  // The pages as they are written, loaded the way tests/web/draw-page.js does it. Vite only turns the JSX into JavaScript.
+  // React is loaded into this process for it. Its two builds, for visitors and for development, cannot be mixed, so a
+  // process that builds twice with different NODE_ENV fails here ("dispatcher.getOwner is not a function").
+  // It keeps its files in a folder of its own: two builds at once would otherwise write to the same one, and one fails.
+  const cacheDir = await mkdtemp(join(tmpdir(), 'stride-front-'))
+  const vite = await createServer({
+    root, mode, envDir, cacheDir, logLevel: 'silent', appType: 'custom',
+    server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
+  })
+  let drawn
+  try {
+    drawn = await (await vite.ssrLoadModule('/src/front.jsx')).drawFront()
+  } finally {
+    await vite.close()
+    await rm(cacheDir, { recursive: true, force: true })
+  }
+  // What the page needs is asked for in the HTML: its styles before it is shown, and its scripts together with the
+  // main one instead of after it.
+  const chunks = Object.values(bundle).filter((file) => file.type === 'chunk')
+  const needed = new Set()
+  const add = (chunk) => {
+    if (!chunk || chunk.isEntry || needed.has(chunk)) return
+    needed.add(chunk)
+    chunk.imports.forEach((name) => add(bundle[name]))
+  }
+  add(chunks.find((chunk) => chunk.facadeModuleId?.endsWith('/src/pages/Landing.jsx')))
+  const styles = [...needed].flatMap((chunk) => [...(chunk.viteMetadata?.importedCss ?? [])])
+  const links = [
+    ...styles.map((file) => `<link rel="stylesheet" crossorigin href="/${file}">`),
+    ...[...needed].map((chunk) => `<link rel="modulepreload" crossorigin href="/${chunk.fileName}">`),
+  ]
+  if (!needed.size || !styles.length || !empty.includes(ROOT) || /<script|<style|\sstyle=/.test(drawn)) {
+    throw new Error('The front page could not be drawn into the HTML: see drawnFront in vite.config.js.')
+  }
+  return empty.replace('</head>', `  ${links.join('\n    ')}\n  </head>`).replace(ROOT, () => `<div id="root">${drawn}</div>`)
+}
+
 // Read from the environment only, never from an .env file: those can hold live keys.
 const origin = builtOrigin(process.env)
 
@@ -48,9 +119,9 @@ export const OLDEST_BROWSERS = ['chrome111', 'edge111', 'firefox121', 'safari16.
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), preloadFonts(), fullPreviewAddress(origin)],
+  plugins: [react(), preloadFonts(), fullPreviewAddress(origin), drawnFront(process.env.STORE === 'sample')],
   build: { target: OLDEST_BROWSERS },
-  // For the canonical link, which each page writes for itself: every address is served the same index.html.
+  // For the canonical link, which each page writes for itself: every address but the front page is served the same file.
   define: { 'import.meta.env.SITE_ORIGIN': JSON.stringify(origin) },
   server: {
     proxy: {

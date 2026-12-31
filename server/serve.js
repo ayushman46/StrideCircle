@@ -18,6 +18,7 @@ import zlib from 'node:zlib'
 import { settingProblems } from '../scripts/check-deploy.js'
 import { createApp } from './app.js'
 import { isProduction, readSwitch } from './lib/config.js'
+import { parseCookies, SESSION_COOKIE } from './lib/session.js'
 import { listProviders } from './providers/index.js'
 import { WEBHOOK_LIMIT_BYTES } from './routes/system.js'
 
@@ -107,12 +108,17 @@ const loadPages = async (dir) => {
       bodies: { identity: body, br: packed && (await compress.br(body, 5)), gzip: packed && (await compress.gzip(body)) },
     })
   }
-  const index = files.get('/index.html')
-  if (!index) throw new Error(`There is no built site in ${dir}. Run "npm run build" first.`)
-  // A new version has new file names, so an old copy of this page would ask for files that are gone.
-  index.cache = 'no-store'
-  files.set('/', index)
-  return files
+  // The build leaves two pages and no index.html: vite.config.js, drawnFront, says why.
+  const app = files.get('/app.html')
+  const front = files.get('/front.html')
+  if (!app || !front) throw new Error(`There is no built site in ${dir}. Run "npm run build" first.`)
+  // A new version has new file names, so an old copy of a page would ask for files that are gone.
+  app.cache = 'no-store'
+  front.cache = 'no-store'
+  // Neither has an address of its own.
+  files.delete('/app.html')
+  files.delete('/front.html')
+  return { files, app, front, drawn: !front.bodies.identity.equals(app.bodies.identity) }
 }
 
 const cleanIp = (value) => {
@@ -178,7 +184,11 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
   const problems = production ? settingProblems(env) : []
   if (problems.length) throw new Error(problems.join(' '))
   const app = createApp({ env, logger, ...appOptions })
-  const pages = await loadPages(distDir)
+  const { files, app: emptyPage, front, drawn } = await loadPages(distDir)
+  // The front page in the HTML says that linking is not open. Built that way but run with another STORE, it would not
+  // be true, so the empty page is served instead and the browser draws what /api/me says.
+  const wrongFront = drawn && env.STORE !== 'sample'
+  const frontPage = wrongFront ? emptyPage : front
 
   const jobs = new Set() // Work that must finish before the process ends, even if the visitor has left.
   const open = new Set() // Answers still on their way.
@@ -204,10 +214,12 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendError(req, res, 405, 'method_not_allowed', 'That is not possible here.', { Allow: 'GET, HEAD' })
     }
-    // Pages are drawn in the browser, so any address without a file ending gets index.html. A missing file does
+    // Pages are drawn in the browser, so any address without a file ending gets the empty page. A missing file does
     // not: an old page that asks for a script that is gone must see an error, not a page.
+    // The front page is the one exception, as in vercel.json: whoever has no session cookie gets front.html.
     const isPage = pathname.split('/').every((part) => /^[\w-]*$/.test(part))
-    const file = pages.get(pathname) ?? (isPage ? pages.get('/') : null)
+    const isStranger = pathname === '/' && !Object.hasOwn(parseCookies(req.headers.cookie), SESSION_COOKIE)
+    const file = files.get(pathname) ?? (isPage ? (isStranger ? frontPage : emptyPage) : null)
     if (!file) return sendError(req, res, 404, 'not_found', 'There is nothing at this address.')
     res.setHeader('Cache-Control', file.cache)
     if (file.packed) res.setHeader('Vary', 'Accept-Encoding')
@@ -380,6 +392,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
       `Nightly sync: ${night}.`,
       env.STORE === 'sample' ? 'Sample runner only: no watch can be linked.' : `Brands that can be linked: ${brands.join(', ') || 'none'}.`,
       `Visitor addresses: ${(given.TRUST_PROXY ?? '').trim() ? 'read as TRUST_PROXY says' : 'TRUST_PROXY is empty, so everybody behind a proxy counts as one'}.`,
+      ...(wrongFront ? ['The front page was built with STORE=sample, and this site runs with another STORE. The browser draws that page until the site is built again with the same STORE.'] : []),
     ]
   }
 

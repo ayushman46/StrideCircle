@@ -12,7 +12,8 @@ export { expect }
 /** What one browser says about every site like ours, and no other browser does. Chromium says nothing of the kind. */
 const OWN_REMARKS = {
   // A slow machine draws the first text a few seconds after the page. Chromium's own warning about this still counts.
-  firefox: [/preloaded with link preload was not used within a few seconds/],
+  // And of the test tool itself, which measures the page while its scripts are held back.
+  firefox: [/preloaded with link preload was not used within a few seconds/, /Layout was forced before the page was fully loaded.*debugger eval code/],
   // Said of any page that is kept apart from other windows but does not ask for shared memory.
   // And, as in Firefox, of a page fetched ahead of its use on a slow machine.
   webkit: [/^warning: This document is not cross-origin isolated/, /was preloaded using link preload but not used within a few seconds/],
@@ -54,9 +55,14 @@ export const test = base.extend({
     await browser.close()
   }, { scope: 'worker' }],
 
-  site: async ({ brands, siteEnv }, use) => {
+  /** React as it is for development, for the tests of the front page that arrives as HTML. See global-setup.js. */
+  reactDev: [false, { option: true }],
+
+  site: async ({ brands, siteEnv, reactDev }, use) => {
     brands.reset()
-    const site = await startSite({ brands, dist: join(process.env.E2E_WORK_DIR, 'dist'), startMs: START, env: siteEnv })
+    // Built for what it runs as, like a real deployment.
+    const built = siteEnv.STORE === 'sample' ? (reactDev ? 'dist-sample-dev' : 'dist-sample') : 'dist'
+    const site = await startSite({ brands, dist: join(process.env.E2E_WORK_DIR, built), startMs: START, env: siteEnv })
     brands.state.now = site.nowMs
     await use(site)
     await site.stop()

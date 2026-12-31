@@ -390,7 +390,10 @@ for (const [name, makeStore] of Object.entries(stores)) {
       let release
       store.listActiveConnections = () => new Promise((resolve) => (release = resolve))
       const lost = start(one)
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      // Until that job really waits for the list: a fixed pause was too short on a busy machine.
+      for (const end = Date.now() + 5000; !release; await new Promise((resolve) => setImmediate(resolve))) {
+        assert.ok(Date.now() < end, 'the first job did not start')
+      }
       store.listActiveConnections = listActiveConnections
       clock.now = new Date(Date.parse(NOW) + 299_000).toISOString()
       assert.deepEqual((await start(two)).json, IDLE)

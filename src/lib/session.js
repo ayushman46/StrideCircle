@@ -11,6 +11,15 @@ const NOBODY = {
   stop: null,
 }
 
+/**
+ * The front page can arrive already drawn (src/front.jsx). It was drawn with this answer from /api/me: a visitor
+ * without a session, on a site that has only the sample runner. React has to start from the same answer to take the
+ * drawing over. It counts as old from the start, so /api/me is still asked, and what it says wins.
+ */
+export function assumeStranger(client) {
+  client.setQueryData(keys.me, { ...NOBODY, demoAvailable: true, sampleOnly: true }, { updatedAt: 0 })
+}
+
 /** Drops everything held about the runner: answers, and what was sent or received while saving. */
 export function forgetRunner(client) {
   client.removeQueries({ queryKey: keys.runner })

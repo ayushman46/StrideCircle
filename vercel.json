@@ -12,8 +12,18 @@
       "destination": "/api/index?__path=$1"
     },
     {
+      "source": "/",
+      "missing": [
+        {
+          "type": "cookie",
+          "key": "sc_session"
+        }
+      ],
+      "destination": "/front.html"
+    },
+    {
       "source": "/((?!api/).*)",
-      "destination": "/index.html"
+      "destination": "/app.html"
     }
   ],
   "crons": [
