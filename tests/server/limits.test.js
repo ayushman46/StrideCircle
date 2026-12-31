@@ -145,12 +145,18 @@ describe('limits on what one visitor can save', () => {
     const browser = await signedIn(app)
     const { user } = await browser.me()
     let last
-    for (let i = 0; i < 1999; i += 1) last = await app.store.addCheckIn({ userId: user.id, at: '2026-12-01T08:00:00.000Z', pain: 0 })
+    const start = Date.parse('2026-06-01T08:00:00.000Z')
+    for (let i = 0; i < 1999; i += 1) {
+      last = await app.store.addCheckIn({ userId: user.id, at: new Date(start + i * 3_600_000).toISOString(), pain: 0 })
+    }
     assert.equal((await browser.post('/checkins', { pain: 0 })).status, 201)
-    const full = await browser.post('/checkins', { pain: 0 })
+    const full = await browser.post('/checkins', { pain: 0, effort: 5 })
     assert.deepEqual([full.status, full.json.error.code], [409, 'check_ins_full'])
-    await browser.delete(`/checkins/${last.id}`)
+    // The one that was just saved, sent again, is still answered with itself.
     assert.equal((await browser.post('/checkins', { pain: 0 })).status, 201)
+    await browser.delete(`/checkins/${last.id}`)
+    assert.equal((await browser.post('/checkins', { pain: 0, effort: 5 })).status, 201)
+    assert.equal((await app.store.listCheckIns(user.id)).length, 2000)
   })
 
   it('records a choice about AI only when it changes, and never refuses a no', async () => {

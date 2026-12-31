@@ -1,7 +1,9 @@
 import { explainRun } from '../../shared/engine/index.js'
 import { json, notFound } from '../lib/http.js'
+import { forgetAccuracy } from './answers.js'
 import { currentConsents } from '../lib/consents.js'
-import { loadRunner } from '../lib/runner.js'
+import { loadLatestRuns, loadRun } from '../lib/runner.js'
+import { savePredictions } from '../lib/sync.js'
 import { DAY_MS } from '../lib/time.js'
 import { isUuid, parseLimit, parseRaceFields } from '../lib/validate.js'
 import { wordAnswer } from '../lib/wording.js'
@@ -9,18 +11,16 @@ import { wordAnswer } from '../lib/wording.js'
 const COMPARED_DAYS = 121 // the engine looks back 120 days
 const SAME_RUN_MS = 180_000 // a second copy of this run can start a little later
 
-const listRuns = async ({ ctx, user, query }) => {
-  const limit = parseLimit(query)
-  const { runs } = await loadRunner(ctx.store, user)
-  return json({ runs: [...runs].sort((a, b) => (a.startAt < b.startAt ? 1 : -1)).slice(0, limit) })
-}
+const listRuns = async ({ ctx, user, query }) => json({ runs: await loadLatestRuns(ctx.store, user, parseLimit(query)) })
 
-/** The runner's run with this id. The id of a merged duplicate gives the run that was kept. */
+/**
+ * The runner's run with this id, and the four months before it that it is compared with. The id of a merged
+ * duplicate gives the run that was kept.
+ */
 const findRun = async ({ ctx, user, params }) => {
-  const runner = isUuid(params.id) ? await loadRunner(ctx.store, user) : null
-  const run = runner?.runs.find((item) => item.id === runner.keptId(params.id.toLowerCase()))
-  if (!run) throw notFound('We could not find that run.')
-  return { ...runner, run }
+  const found = isUuid(params.id) ? await loadRun(ctx.store, user, params.id.toLowerCase()) : null
+  if (!found) throw notFound('We could not find that run.')
+  return found
 }
 
 const explain = async (request) => {
@@ -43,6 +43,9 @@ const updateRun = async (request) => {
   // A mark left on the other brand's copy would win over "not a race", and would count one race twice.
   const copies = stored.filter((item) => item.id !== run.id && item.isRace && keptId(item.id) === run.id)
   for (const { id } of copies) await ctx.store.updateRun(user.id, id, NOT_A_RACE)
+  forgetAccuracy(ctx)
+  // A race time changes the ranges the runner is shown from now on. The save itself must not depend on this.
+  await savePredictions(ctx, user, ctx.nowIso()).catch((error) => ctx.logError('predictions', error))
   return json({ run: { ...run, ...fields } })
 }
 

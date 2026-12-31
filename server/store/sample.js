@@ -30,8 +30,8 @@ export const createSampleStore = ({ now = () => new Date(), maxRunners = MAX_RUN
     return memory.deleteUser(id)
   }
   /** Lets a visitor add only so much. After that the sample starts afresh on their next page. */
-  const adding = (add) => async (row) => {
-    const saved = await add(row)
+  const adding = (add) => async (row, options) => {
+    const saved = await add(row, options)
     held.set(row.userId, held.get(row.userId) + 1)
     if (held.get(row.userId) >= maxAdded) await forget(row.userId)
     return saved

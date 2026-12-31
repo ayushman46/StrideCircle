@@ -1,6 +1,6 @@
 // Development only. Turned on with VITE_MOCK_API=1 and never part of a production build.
 // Pick a state with ?mock=<name>. The choice is kept for the browser tab.
-//   ok, over, needs_input, returning, see_physio, watch, empty, reconnect, sync, error, signed_out, accuracy
+//   ok, over, needs_input, returning, see_physio, watch, empty, reconnect, sync, more_to_come, error, signed_out, accuracy
 import {
   explainRun,
   honestRecords,
@@ -52,7 +52,9 @@ function buildRuns(mode) {
     raceDistanceM: 10_000,
     officialTimeSec: 3_420,
   }
-  return [...runs, race, { ...race, id: 'race-2', startAt: isoAgo(80), officialTimeSec: 3_702 }]
+  const all = [...runs, race, { ...race, id: 'race-2', startAt: isoAgo(80), officialTimeSec: 3_702 }]
+  // Newest first, as the real API sends them.
+  return all.sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt))
 }
 
 const checkIn = (id, days, pain, area = 'achilles', side = 'left') => ({
@@ -96,6 +98,7 @@ function createState() {
         status: mode === 'reconnect' ? 'reconnect' : 'active',
         lastSyncAt: isoAgo(0.1),
         needsReconnect: mode === 'reconnect',
+        moreToCome: mode === 'more_to_come',
       },
     ],
   }
@@ -129,6 +132,9 @@ function me(state) {
 }
 
 function syncResults(state) {
+  if (state.mode === 'more_to_come') {
+    return [{ provider: 'coros', status: 'ok', added: 40, message: 'Up to date.', moreToCome: true }]
+  }
   if (state.mode !== 'sync') {
     return [{ provider: 'coros', status: 'too_soon', added: 0, message: 'Synced a short while ago. Try again later.' }]
   }

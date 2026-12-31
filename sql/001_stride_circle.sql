@@ -1,8 +1,17 @@
--- Stride Circle v2 schema. Safe to run more than once.
+-- Stride Circle v2 schema. Safe to run more than once, and on a database made from an earlier copy of this file.
 -- Every table starts with sc_, so nothing from the previous app is touched.
 --
 -- Access: only the server reaches these tables, with the service role. Row level security is on
 -- with no policies, and the browser roles have no grants, so the public key can read nothing.
+--
+-- A table that is already there is left as it is, so its list of columns is only ever read by a new database.
+-- A column that came after the first release is therefore not in that list: it is added below the table with
+-- `add column if not exists`, once, and that one line serves a new database and an old one alike. Never add a
+-- column to a list. A test holds this (tests/server/schema.test.js).
+--
+-- All or nothing: if any statement fails, the database stays as it was. That also means nobody can call a new
+-- function in the moment between its creation and the lines at the end that take the right to do so away.
+begin;
 
 create table if not exists sc_users (
   id uuid primary key default gen_random_uuid(),
@@ -33,8 +42,14 @@ create table if not exists sc_connections (
   created_at timestamptz not null default now(),
   unique (provider, provider_user_id)
 );
+alter table sc_connections
+  add column if not exists sync_free_at timestamptz,                  -- no sync starts before this: the brand's own pause, or a shorter one after a failure
+  add column if not exists sync_failures integer not null default 0,  -- syncs that failed one after the other. One that works sets it back to 0
+  add column if not exists sync_retry_at timestamptz,                 -- the nightly job leaves a link that failed alone until then
+  add column if not exists caught_up_at timestamptz;                  -- when the nightly job last had nothing left to do here. Longest ago goes first
 create index if not exists sc_connections_user_idx on sc_connections (user_id);
-create index if not exists sc_connections_due_idx on sc_connections (sync_claimed_at nulls first) where status = 'active';
+drop index if exists sc_connections_due_idx;       -- the nightly line was ordered by sync_claimed_at before
+create index if not exists sc_connections_line_idx on sc_connections (caught_up_at nulls first, id) where status = 'active';
 
 create table if not exists sc_runs (
   id uuid primary key default gen_random_uuid(),
@@ -67,6 +82,10 @@ create table if not exists sc_runs (
   created_at timestamptz not null default now(),
   unique (user_id, provider, provider_run_id)
 );
+-- The kilometres no human could have run, which is all that the check for a bike ride needs of `splits`.
+-- shared/engine/util.js has the same 125 seconds, and a test compares the two.
+alter table sc_runs
+  add column if not exists fast_splits jsonb generated always as (jsonb_path_query_array(splits, '$[*] ? (@.sec < 125)')) stored;
 create index if not exists sc_runs_user_start_idx on sc_runs (user_id, start_at desc);
 create index if not exists sc_runs_races_idx on sc_runs (user_id) where is_race;
 
@@ -85,11 +104,12 @@ create table if not exists sc_check_ins (
 create index if not exists sc_check_ins_user_at_idx on sc_check_ins (user_id, at desc);
 create index if not exists sc_check_ins_run_idx on sc_check_ins (run_id);
 
+-- Race ranges as they were worked out. A row is added only when the range differs from the one before, see
+-- sc_save_prediction, so a race is checked against the last range from before it started.
 create table if not exists sc_predictions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references sc_users (id) on delete cascade,
   distance_m double precision not null,
-  day date not null,
   made_at timestamptz not null,
   low_sec integer not null,
   mid_sec integer not null,
@@ -97,10 +117,12 @@ create table if not exists sc_predictions (
   confidence text,
   basis jsonb,
   -- The run this range was worked out from. The range goes with it: it repeats that run's time and date.
-  basis_run_id uuid references sc_runs (id) on delete cascade,
-  unique (user_id, distance_m, day)
+  basis_run_id uuid references sc_runs (id) on delete cascade
 );
+-- There used to be one range a day for each distance, held by a `day` column. Its rule of one a day goes with it.
+alter table sc_predictions drop column if exists day;
 create index if not exists sc_predictions_basis_idx on sc_predictions (basis_run_id);
+create index if not exists sc_predictions_latest_idx on sc_predictions (user_id, distance_m, made_at desc);
 
 create table if not exists sc_consents (
   id bigint generated always as identity primary key,
@@ -161,15 +183,16 @@ create table if not exists sc_limits (
 );
 create index if not exists sc_limits_resets_idx on sc_limits (resets_at);
 
--- Counts one request and returns the number so far in this window. One statement, so two requests at the
--- same moment never get the same number.
-create or replace function sc_count_hit(p_key text, p_window_sec integer) returns integer
+-- Counts a request, or `p_by` of something, and returns the number so far in this window. One statement, so two
+-- requests at the same moment never get the same number.
+drop function if exists sc_count_hit(text, integer); -- the earlier form, which could only count one
+create or replace function sc_count_hit(p_key text, p_window_sec integer, p_by integer) returns integer
 language sql volatile security invoker set search_path = ''
 as $$
   insert into public.sc_limits as l (key, hits, resets_at)
-  values (p_key, 1, now() + make_interval(secs => p_window_sec))
+  values (p_key, p_by, now() + make_interval(secs => p_window_sec))
   on conflict (key) do update set
-    hits = case when l.resets_at <= now() then 1 else least(l.hits, 1000000) + 1 end,
+    hits = case when l.resets_at <= now() then p_by else least(l.hits, 1000000) + p_by end,
     resets_at = case when l.resets_at <= now() then excluded.resets_at else l.resets_at end
   returning l.hits
 $$;
@@ -183,6 +206,202 @@ as $$
   set profile = p_defaults || coalesce(profile, '{}'::jsonb) || p_patch
   where id = p_user_id
   returning *
+$$;
+
+-- Saves a check-in. The same answers again within a minute, a double tap or a request sent twice, give the row that
+-- is already there. Nothing comes back when the runner already holds `p_max` check-ins. One at a time for each
+-- runner, so two requests at the same moment cannot both pass the look that comes before the insert.
+create or replace function sc_add_check_in(
+  p_user_id uuid, p_run_id uuid, p_at timestamptz, p_pain integer, p_area text, p_side text, p_effort integer, p_note text,
+  p_max integer
+) returns setof public.sc_check_ins
+language plpgsql volatile security invoker set search_path = ''
+as $$
+declare
+  held public.sc_check_ins;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sc_check_in:' || p_user_id::text, 0));
+  select c.* into held
+  from public.sc_check_ins c
+  where c.user_id = p_user_id
+    and c.created_at > now() - interval '1 minute'
+    and c.at between p_at - interval '1 minute' and p_at + interval '1 minute'
+    and c.pain = p_pain
+    and c.run_id is not distinct from p_run_id
+    and c.area is not distinct from p_area
+    and c.side is not distinct from p_side
+    and c.effort is not distinct from p_effort
+    and c.note is not distinct from p_note
+  order by c.created_at desc
+  limit 1;
+  if found then
+    return next held;
+    return;
+  end if;
+  if (select count(*) from public.sc_check_ins c where c.user_id = p_user_id) >= p_max then
+    return;
+  end if;
+  return query
+    insert into public.sc_check_ins (user_id, run_id, at, pain, area, side, effort, note)
+    values (p_user_id, p_run_id, p_at, p_pain, p_area, p_side, p_effort, p_note)
+    returning *;
+end
+$$;
+
+-- Saves a race range, unless it is the one saved last for this distance. True when a row was added.
+-- `p_slack` is 0 for a range the runner is looking at: any change is saved. A range nobody saw is passed with a
+-- little slack, a share of the middle time, so that a range which only widens by a second a night as its run gets
+-- older does not add a row every night. One at a time for each runner: the Race page and a sync often save the
+-- same range at the same moment, and without the lock each would miss the other's row and add its own.
+create or replace function sc_save_prediction(
+  p_user_id uuid, p_distance_m double precision, p_made_at timestamptz, p_low_sec integer, p_mid_sec integer,
+  p_high_sec integer, p_confidence text, p_basis jsonb, p_slack double precision
+) returns boolean
+language sql volatile security invoker set search_path = ''
+as $$
+  select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sc_prediction:' || p_user_id::text, 0));
+  with last as (
+    select p.low_sec, p.mid_sec, p.high_sec, p.confidence, p.basis
+    from public.sc_predictions p
+    where p.user_id = p_user_id and p.distance_m = p_distance_m
+    order by p.made_at desc, p.id
+    limit 1
+  ), added as (
+    insert into public.sc_predictions (user_id, distance_m, made_at, low_sec, mid_sec, high_sec, confidence, basis, basis_run_id)
+    select p_user_id, p_distance_m, p_made_at, p_low_sec, p_mid_sec, p_high_sec, p_confidence, p_basis, (p_basis ->> 'runId')::uuid
+    where not exists (
+      select 1 from last
+      where last.confidence is not distinct from p_confidence
+        and last.basis is not distinct from p_basis
+        and abs(last.low_sec - p_low_sec) <= p_slack * last.mid_sec
+        and abs(last.mid_sec - p_mid_sec) <= p_slack * last.mid_sec
+        and abs(last.high_sec - p_high_sec) <= p_slack * last.mid_sec
+    )
+    returning 1
+  )
+  select exists (select 1 from added)
+$$;
+
+-- For each race in `p_races`, a list of { "startAt", "distanceM" }, the last range saved before it started for that
+-- distance, give or take 1%. This is all the race page shows of this table. A range without a fast or a slow end
+-- says nothing and is passed over, here as in sc_accuracy, so the page and the public figure go by the same range.
+create or replace function sc_ranges_before(p_user_id uuid, p_races jsonb) returns setof public.sc_predictions
+language sql stable security invoker set search_path = ''
+as $$
+  select p.*
+  from public.sc_predictions p
+  where p.id in (
+    select found.id
+    from jsonb_to_recordset(p_races) as race("startAt" timestamptz, "distanceM" double precision)
+    cross join lateral (
+      select q.id
+      from public.sc_predictions q
+      where q.user_id = p_user_id
+        and q.distance_m between race."distanceM" * 0.98 and race."distanceM" * 1.02
+        and abs(q.distance_m / race."distanceM" - 1) <= 0.01
+        and q.made_at < race."startAt"
+        and q.low_sec > 0 and q.high_sec > 0
+      order by q.made_at desc, q.id
+      limit 1
+    ) found
+    where race."distanceM" > 0
+  )
+$$;
+
+-- A runner's races, each with any other run that began within 6 minutes of it: a second watch brand's copy of the
+-- same run, which the server needs to tell which copy counts.
+create or replace function sc_race_runs(p_user_id uuid) returns setof public.sc_runs
+language sql stable security invoker set search_path = ''
+as $$
+  select r.*
+  from public.sc_runs r
+  where r.id in (
+    select near.id
+    from public.sc_runs race
+    join public.sc_runs near
+      on near.user_id = race.user_id
+      and near.start_at between race.start_at - interval '6 minutes' and race.start_at + interval '6 minutes'
+    where race.user_id = p_user_id and race.is_race
+  )
+$$;
+
+-- Less time than any world record needs for this distance. The same sum as in shared/engine/util.js.
+create or replace function sc_fastest_sec(p_m double precision) returns double precision
+language sql immutable security invoker set search_path = ''
+as $$
+  select case
+    when p_m < 1000 then p_m / 10.5
+    when p_m <= 42195 then 200 * power(p_m / 1500, 1.06::double precision)
+    else 200 * power(42195 / 1500::double precision, 1.06::double precision) * power(p_m / 42195, 1.25::double precision)
+  end
+$$;
+
+-- The public figure: races, and how many finished inside the last range saved before they started. It follows
+-- scorePredictions in shared/engine/race.js and countAccuracy in server/store/accuracy.js rule by rule, and a test
+-- runs both on the same runners. No sample runners, and each runner counts with their latest 3 races.
+create or replace function sc_accuracy() returns table (races bigint, inside bigint, runners bigint)
+language sql stable security invoker set search_path = ''
+as $$
+  with raced as (
+    select r.id, r.user_id, r.start_at, r.efforts, r.official_time_sec,
+      case when r.race_distance_m > 0 then r.race_distance_m else r.distance_m end as race_m
+    from public.sc_runs r
+    join public.sc_users u on u.id = r.user_id and not u.is_demo
+    cross join lateral (
+      select case
+        when r.timer_sec > 0 then r.timer_sec
+        when r.elapsed_sec > 0 and r.elapsed_sec - coalesce(r.paused_sec, 0) > 0 then r.elapsed_sec - coalesce(r.paused_sec, 0)
+      end as sec, jsonb_array_length(r.fast_splits) as fast_km
+    ) timer
+    where r.is_race
+      -- A recording that cannot be a run on foot is no race either.
+      and r.distance_m >= 200
+      and (timer.sec is null or timer.sec >= public.sc_fastest_sec(r.distance_m))
+      and (timer.fast_km = 0 or timer.fast_km * 10000 < r.distance_m)
+  ), timed as (
+    select raced.id, raced.user_id, raced.start_at, raced.race_m,
+      coalesce(
+        -- The official time, unless nobody could have run it.
+        case when raced.official_time_sec > 0 and raced.official_time_sec >= public.sc_fastest_sec(raced.race_m)
+          then raced.official_time_sec::double precision end,
+        -- Otherwise the first unbroken stretch the watch measured over the race distance, give or take 2%.
+        (
+          select case when jsonb_typeof(effort.item -> 'nonstopSec') = 'number' and (effort.item ->> 'nonstopSec')::double precision > 0
+            then (effort.item ->> 'nonstopSec')::double precision end
+          from jsonb_array_elements(case when jsonb_typeof(raced.efforts) = 'array' then raced.efforts else '[]'::jsonb end)
+            with ordinality as effort(item, place)
+          where jsonb_typeof(effort.item) = 'object'
+            and abs(coalesce(
+              case when jsonb_typeof(effort.item -> 'distanceM') = 'number' then (effort.item ->> 'distanceM')::double precision end, 0
+            ) / raced.race_m - 1) <= 0.02
+          order by effort.place
+          limit 1
+        )
+      ) as actual_sec
+    from raced
+  ), scored as (
+    select timed.user_id, timed.start_at, timed.id, timed.actual_sec between said.low_sec and said.high_sec as inside
+    from timed
+    cross join lateral (
+      select p.low_sec, p.high_sec
+      from public.sc_predictions p
+      where p.user_id = timed.user_id
+        and p.distance_m between timed.race_m * 0.98 and timed.race_m * 1.02
+        and abs(p.distance_m / timed.race_m - 1) <= 0.01
+        and p.made_at < timed.start_at
+        and p.low_sec > 0 and p.high_sec > 0
+      order by p.made_at desc, p.id
+      limit 1
+    ) said
+    where timed.actual_sec is not null
+  ), latest as (
+    select scored.user_id, scored.inside,
+      row_number() over (partition by scored.user_id order by scored.start_at desc, scored.id) as place
+    from scored
+  )
+  select count(*), count(*) filter (where latest.inside), count(distinct latest.user_id)
+  from latest
+  where latest.place <= 3
 $$;
 
 alter table sc_users enable row level security;
@@ -226,7 +445,12 @@ begin
   end loop;
 
   -- Postgres lets everybody call a new function unless told otherwise.
-  foreach t in array array['sc_count_hit(text, integer)', 'sc_merge_profile(uuid, jsonb, jsonb)'] loop
+  foreach t in array array[
+    'sc_count_hit(text, integer, integer)', 'sc_merge_profile(uuid, jsonb, jsonb)',
+    'sc_add_check_in(uuid, uuid, timestamptz, integer, text, text, integer, text, integer)',
+    'sc_save_prediction(uuid, double precision, timestamptz, integer, integer, integer, text, jsonb, double precision)',
+    'sc_ranges_before(uuid, jsonb)', 'sc_race_runs(uuid)', 'sc_fastest_sec(double precision)', 'sc_accuracy()'
+  ] loop
     execute format('revoke all on function %s from public', t);
     foreach r in array array['anon', 'authenticated'] loop
       if exists (select 1 from pg_roles where rolname = r) then
@@ -239,3 +463,9 @@ begin
   end loop;
 end
 $$;
+
+-- The API in front of the database keeps a list of what exists. Supabase renews it by itself after a change like
+-- this one; asking does no harm, and helps where it does not.
+notify pgrst, 'reload schema';
+
+commit;

@@ -1,3 +1,5 @@
+/* Stride Circle, "Calm coach". Elements, type roles and the few helpers every file uses. */
+
 *,
 *::before,
 *::after {
@@ -12,12 +14,12 @@ html {
 
 body {
   margin: 0;
-  background: var(--ground);
   color: var(--ink);
-  font-family: var(--text);
-  font-size: var(--size-body);
-  line-height: 1.5;
+  font: var(--weight-body) var(--text-md) / var(--lh-md) var(--font-ui);
+  font-optical-sizing: auto;
   font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   overflow-wrap: break-word;
 }
 
@@ -49,35 +51,100 @@ legend {
   padding: 0;
 }
 
-h1 {
-  font-family: var(--bib);
-  font-weight: 700;
-  font-size: var(--size-title);
-  line-height: 1.02;
+p {
+  text-wrap: pretty;
+}
+
+/* A bare h1 is a page title in the coach's voice; h2 is a card title; h3 a label inside a card. */
+h1,
+.voice {
+  font-family: var(--font-voice);
+  font-weight: 400;
+  font-size: var(--text-voice);
+  line-height: var(--lh-voice);
+  letter-spacing: -0.012em;
   text-wrap: balance;
 }
 
-h2 {
-  font-family: var(--bib);
-  font-weight: 700;
-  font-size: var(--size-h2);
-  line-height: 1.15;
+.voice.second {
+  font-size: var(--text-2xl);
+  line-height: var(--lh-2xl);
+  letter-spacing: -0.005em;
+}
+
+.display {
+  font-family: var(--font-voice);
+  font-weight: 400;
+  font-size: var(--text-display);
+  line-height: var(--lh-display);
+  letter-spacing: -0.02em;
   text-wrap: balance;
+}
+
+h2,
+.title {
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  line-height: 1.5rem;
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
+  text-wrap: balance;
+}
+
+.title.big {
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
 }
 
 h3 {
-  font-size: var(--size-body);
-  font-weight: 600;
+  font-size: var(--text-md);
+  line-height: var(--lh-md);
+  font-weight: var(--weight-strong);
+}
+
+.eyebrow {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0;
+}
+
+.lead {
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  color: var(--muted);
+  max-width: var(--measure);
+}
+
+/*
+  The one highlighted figure on a screen. A block of its own: it stays in one piece, and wraps inside itself only
+  when it is wider than the line (a long figure, a narrow phone, very large text).
+*/
+mark {
+  display: inline-block;
+  max-width: 100%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: var(--radius-xs);
+  padding: 0.06em 0.12em;
+  margin: -0.06em -0.06em;
+}
+
+strong,
+b {
+  font-weight: var(--weight-strong);
 }
 
 a {
-  color: var(--teal);
-  text-decoration-thickness: 1px;
+  color: var(--accent);
+  text-decoration-thickness: 1.5px;
   text-underline-offset: 0.2em;
 }
 
 a:hover {
-  text-decoration-thickness: 2px;
+  color: var(--accent-press);
 }
 
 button,
@@ -87,36 +154,19 @@ textarea {
   font: inherit;
   font-variant-numeric: tabular-nums;
   color: inherit;
-  border-radius: 0;
 }
 
 button {
   cursor: pointer;
 }
 
-:focus-visible {
-  outline: 3px solid var(--ink);
-  outline-offset: 3px;
-}
-
-/* The bar at the bottom of a phone must not hide the thing that has focus. */
-@media (max-width: 49.99rem) {
-  html:has(.has-nav) {
-    scroll-padding-bottom: calc(var(--nav-height) + var(--s4));
-  }
-
-  html:has(.checkin-save) {
-    scroll-padding-bottom: calc(var(--nav-height) + 6rem);
-  }
-}
-
-main:focus {
-  outline: none;
+svg {
+  display: block;
 }
 
 svg text {
-  font-family: var(--bib);
-  font-weight: 600;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
 }
 
 table {
@@ -127,24 +177,42 @@ table {
 th,
 td {
   text-align: left;
-  padding: var(--s2) var(--s4) var(--s2) 0;
-  border-bottom: 1px solid var(--rule);
-  font-weight: 400;
+  padding: var(--space-3) var(--space-4) var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: var(--weight-body);
 }
 
 thead th {
-  font-size: var(--size-small);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   color: var(--muted);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
+/* Focus: one ring, everywhere. Pine on the page, three pixels, clear of the thing it surrounds. */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--radius-xs);
+}
+
+main:focus {
+  outline: none;
+}
+
+/* These take focus from code after a form closes, not from the Tab key. */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+/* A highlighted figure and the full stop after it stay on one line. */
+.keep {
+  white-space: nowrap;
+}
+
+.keep mark {
+  white-space: normal;
 }
 
 .visually-hidden {
@@ -162,5 +230,29 @@ thead th {
 }
 
 .small {
-  font-size: var(--size-small);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+/* Things one under another, with a breath between them. */
+.stack > * + * {
+  margin-top: var(--space-4);
+}
+
+.stack-tight > * + * {
+  margin-top: var(--space-1);
+}
+
+/* A form is one thing after another to answer: a little more air between them. */
+form.stack > * + * {
+  margin-top: var(--space-5);
+}
+
+/*
+  A slot for a message that is not there yet. It stays in the page, so a screen reader hears what is put in it, but
+  it is out of the flow: no gap in a grid, no space in a card.
+*/
+[role='alert']:empty,
+[role='status']:empty {
+  position: absolute;
 }

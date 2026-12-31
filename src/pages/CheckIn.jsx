@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom'
 import CheckInForm from '../components/CheckInForm.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
+import { GlyphHeart, GlyphTick } from '../components/icons.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
 import { areaName, painName } from '../lib/constants.js'
 import { formatDay } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useCheckIns, useRemoveCheckIn } from '../lib/queries.js'
+import '../styles/pages/check-in.css'
 
 const PAGE = 10
 
@@ -26,39 +28,48 @@ const Past = ({ items }) => {
   const [removed, setRemoved] = useState(0)
   const remove = useRemoveCheckIn()
   const heading = useFocusOnChange(removed)
-  if (!items.length && !removed) return null
 
   return (
-    <section className="section">
-      <h2 ref={heading} tabIndex={-1}>
+    <section className="card">
+      <h2 className="title" ref={heading} tabIndex={-1}>
         Past check-ins
       </h2>
-      <div role="status">{removed > 0 && <p>Check-in removed.</p>}</div>
+      {!items.length && <p className="muted">None yet.</p>}
+      <div role="status">
+        {removed > 0 && (
+          <p className="saved">
+            <span className="glyph small">
+              <GlyphTick />
+            </span>
+            Check-in removed.
+          </p>
+        )}
+      </div>
       <ul className="rows">
         {items.slice(0, shown).map((item) => (
-          <li key={item.id}>
-            <div className="row-head">
-              <span className="row-main">
-                {formatDay(item.at, { weekday: 'short', day: 'numeric', month: 'short' })}
-              </span>
-              <button
-                type="button"
-                className="link-button"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(item.id, { onSuccess: () => setRemoved((count) => count + 1) })}
-                aria-label={`Remove check-in from ${formatDay(item.at)}`}
-              >
-                Remove
-              </button>
-            </div>
-            <p>{describe(item)}</p>
-            {item.note && <p className="muted">{item.note}</p>}
+          <li className="past" key={item.id}>
+            {/* The picture repeats the first words of the line beside it: pain, or none. */}
+            <span className={item.pain > 0 ? 'glyph small hurt' : 'glyph small'} aria-hidden="true">
+              {item.pain > 0 ? <GlyphHeart /> : <GlyphTick />}
+            </span>
+            <b className="day">{formatDay(item.at, { weekday: 'short', day: 'numeric', month: 'short' })}</b>
+            <p className="said small">{describe(item)}</p>
+            {item.note && <p className="said small muted">{item.note}</p>}
+            <button
+              type="button"
+              className="link-button"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(item.id, { onSuccess: () => setRemoved((count) => count + 1) })}
+              aria-label={`Remove check-in from ${formatDay(item.at)}`}
+            >
+              Remove
+            </button>
           </li>
         ))}
       </ul>
       <FormError error={remove.error} />
       {items.length > shown && (
-        <button type="button" className="link-button" onClick={() => setShown(shown + PAGE)}>
+        <button type="button" className="button tonal" onClick={() => setShown(shown + PAGE)}>
           Show older check-ins
         </button>
       )}
@@ -72,46 +83,53 @@ const CheckIn = () => {
   const heading = useFocusOnChange(saved)
   const list = useCheckIns()
   const pain = list.data?.pain ?? saved?.pain
+  const hurts = pain && pain.status !== 'none'
 
   return (
-    <div className="page">
-      {saved ? (
-        <div className="stack">
-          <h1 ref={heading} tabIndex={-1}>
-            Check-in saved
-          </h1>
-          {pain?.status === 'none' && <p>{pain.detail || pain.headline || 'No pain keeps coming back.'}</p>}
-          <PainAnswer pain={pain} />
-          <div className="actions">
-            <Link className="button" to="/today">
-              Open Today
-            </Link>
-            <button type="button" className="link-button" onClick={() => setSaved(null)}>
-              Add another check-in
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
+    <div className="page wide check-in-page">
+      {!saved && (
+        <div className="page-intro span">
           <h1 ref={heading} tabIndex={-1}>
             How does your body feel?
           </h1>
-          <div className="lead">
-            <CheckInForm onSaved={setSaved} />
-          </div>
-        </>
-      )}
-
-      {!saved && pain && pain.status !== 'none' && (
-        <div className="section quiet">
-          <PainAnswer pain={pain} />
         </div>
       )}
+      <div className="column">
+        {saved ? (
+          <section className="card answer">
+            <div className="answer-head">
+              <span className="glyph">
+                <GlyphTick />
+              </span>
+              <h1 ref={heading} tabIndex={-1}>
+                Check-in saved
+              </h1>
+            </div>
+            {pain?.status === 'none' && <p>{pain.detail || pain.headline || 'No pain keeps coming back.'}</p>}
+            <PainAnswer pain={pain} />
+            <div className="actions">
+              <Link className="button" to="/today">
+                Open Today
+              </Link>
+              <button type="button" className="button tonal" onClick={() => setSaved(null)}>
+                Add another check-in
+              </button>
+            </div>
+          </section>
+        ) : (
+          <div className="card">
+            <CheckInForm onSaved={setSaved} />
+          </div>
+        )}
+      </div>
 
-      {list.isError && !list.data && (
-        <ErrorState inline error={list.error} onRetry={list.refetch} title="Past check-ins did not load" />
-      )}
-      <Past items={list.data?.checkIns ?? []} />
+      <div className="column aside">
+        {!saved && hurts && <PainAnswer pain={pain} />}
+        {list.isError && !list.data && (
+          <ErrorState inline error={list.error} onRetry={list.refetch} title="Past check-ins did not load" />
+        )}
+        {list.data && <Past items={list.data.checkIns ?? []} />}
+      </div>
     </div>
   )
 }

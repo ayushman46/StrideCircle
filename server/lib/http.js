@@ -66,4 +66,9 @@ export const readJsonBody = async (req, limitBytes) => {
 
 /** Route results. A route returns one of these; `app.js` writes it out. */
 export const json = (body, { status = 200, headers = {} } = {}) => ({ status, headers, body })
+/**
+ * A JSON answer too large to hold in one piece: `parts` yields the text bit by bit. What can fail should fail
+ * before the first part, while an error can still be answered properly.
+ */
+export const jsonParts = (parts, { headers = {} } = {}) => ({ status: 200, headers, parts })
 export const redirect = (location, headers = {}) => ({ status: 302, headers: { ...headers, Location: location } })

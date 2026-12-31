@@ -5,7 +5,7 @@ const Sources = ({ run, weather = true }) => {
   const { brand, openMeteo } = sourcesOf(run)
   if (!brand && !(openMeteo && weather)) return null
   return (
-    <p className="sources small muted">
+    <p className="sources">
       {brand && <span>Run data by {brand}</span>}
       {openMeteo && weather && (
         <span>

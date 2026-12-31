@@ -1,0 +1,25 @@
+/* More. Everything here starts with .more-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+.more-page .more-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.more-page .more-links > li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* The whole row is the link. */
+.more-page .run-row {
+  padding: var(--space-3) 0;
+  border-radius: var(--radius-sm);
+}
+
+.more-page .more-links > li:last-child .run-row {
+  padding-bottom: 0;
+}
+
+/* The first row brings its own air, so the name of the group stays close to it. */
+.more-page .more-links {
+  margin-top: calc(var(--space-2) * -1);
+}

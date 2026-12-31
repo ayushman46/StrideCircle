@@ -1,0 +1,543 @@
+/*
+  Stride Circle, "Calm coach". The frame around every page: header, tab bar, rail, footer, and the page grids.
+
+  One order in the markup, for every width: skip link, header, navigation, main, footer. A phone shows the
+  navigation as a bar fixed under the thumb; from 65rem the same list stands in a rail on the left, with the header
+  above it and the footer at its foot. Nothing is written twice, so reading and tab order never change.
+*/
+
+.shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  /* Drawings may bleed past the edge of the page (the sun on the front page). The page must not scroll to them. */
+  overflow-x: clip;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--gutter);
+  top: var(--space-2);
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-5);
+  border-radius: var(--radius-full);
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:hover {
+  color: var(--surface);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* ------------------------------------------------------------------ header */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: var(--top-height);
+  padding: var(--space-3) var(--gutter) var(--space-2);
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: var(--text-md);
+  line-height: 1.25rem;
+  letter-spacing: var(--tracking-tight);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.wordmark:hover {
+  color: var(--ink);
+}
+
+.wordmark svg {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.mark-arc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4.2;
+  stroke-linecap: round;
+}
+
+.mark-sun {
+  fill: var(--sun);
+}
+
+.top-links {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Our accuracy, Privacy: in the header only where there is room. They are always in the footer. */
+.quiet-link {
+  display: none;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--target);
+  height: var(--target);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+}
+
+.icon-button:hover {
+  color: var(--accent);
+}
+
+.icon-button:active {
+  background: var(--sunken);
+}
+
+.icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------------ main and footer */
+
+main {
+  /* Keeps the footer below the first screen, so it does not jump down when an answer arrives. */
+  flex: 1 0 auto;
+  min-height: calc(100vh - var(--top-height));
+  min-height: calc(100dvh - var(--top-height));
+  width: 100%;
+  padding: var(--space-2) var(--gutter) var(--space-8);
+}
+
+.has-tabs main {
+  padding-bottom: var(--space-6);
+}
+
+.foot {
+  width: 100%;
+  padding: var(--space-6) var(--gutter);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.foot-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-width: var(--page);
+  margin-inline: auto;
+}
+
+.public .foot-inner {
+  max-width: var(--page-public);
+}
+
+.foot ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin-left: calc(var(--space-1) * -1);
+}
+
+.foot a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+
+.foot a:hover {
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ navigation: a bar under the thumb */
+
+.tabs {
+  --tab-height: min(3.5rem, 18vw);
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 5;
+  padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, var(--ground) 55%, transparent);
+  /* Only the bar itself takes a tap. The fade above it lets the page through. */
+  pointer-events: none;
+}
+
+.tabs ul {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  max-width: 30rem;
+  margin-inline: auto;
+  padding: var(--space-1);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  pointer-events: auto;
+}
+
+.tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: var(--tab-height);
+  border-radius: 1.75rem;
+  color: var(--muted);
+  /* Five words have to fit side by side, however large the text setting. */
+  font-size: min(var(--text-xs), 4.1vw);
+  line-height: 1.4;
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-press) var(--ease-soft),
+    color var(--dur-press) var(--ease-soft);
+}
+
+.tab .icon {
+  width: min(1.5rem, 7vw);
+  height: min(1.5rem, 7vw);
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab:active {
+  background: var(--sunken);
+}
+
+.tab[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.tab:focus-visible {
+  outline-offset: -3px;
+  border-radius: 1.75rem;
+}
+
+/* Room for the bar under the last thing on the page, and under whatever has the focus. */
+.has-tabs .foot {
+  padding-bottom: calc(min(3.5rem, 18vw) + var(--space-8) + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 64.99rem) {
+  html:has(.has-tabs) {
+    scroll-padding-bottom: calc(min(3.5rem, 18vw) + var(--space-8));
+  }
+}
+
+/* ------------------------------------------------------------------ the page: one column of cards */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--stack);
+  align-content: start;
+  max-width: var(--page);
+  margin-inline: auto;
+}
+
+.page > * {
+  min-width: 0;
+}
+
+/* Messages for every page sit above it, in the same column. Empty most of the time. */
+.notices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--stack);
+  max-width: var(--page);
+  margin: 0 auto var(--stack);
+}
+
+.notices:empty {
+  margin: 0;
+}
+
+/* The line above the first card: the date, and a word about the runner. On a phone one goes under the other. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--space-6);
+  padding: var(--space-2) var(--space-1) 0;
+}
+
+/* A title and a few words on the bare page, before the cards start. */
+.page-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-1) var(--space-2);
+}
+
+.column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--stack);
+  align-content: start;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ tablet */
+
+@media (min-width: 45rem) {
+  .quiet-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target);
+    padding-inline: var(--space-3);
+    color: var(--muted);
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+  }
+
+  .quiet-link:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+}
+
+/* ------------------------------------------------------------------ desk: the bar becomes a rail */
+
+@media (min-width: 65rem) {
+  /* Signed out, every page is as wide as the header above it, so the edges line up. */
+  .public {
+    --page-wide: var(--page-public);
+  }
+
+  .notices {
+    max-width: var(--page-wide);
+  }
+
+  .public .top {
+    max-width: calc(var(--page-public) + 2 * var(--gutter));
+    margin-inline: auto;
+    padding-block: var(--space-5);
+  }
+
+  /*
+    The rail holds three things, each pinned by itself: header, links, footer. Their heights are named, so that where
+    they do not all fit (a very low window, text set to twice its size) none lies over another: the footer waits
+    under the links, and at the end of the page the whole rail moves up together.
+  */
+  .has-tabs {
+    --rail-top: 6.25rem;
+    --rail-links: 16.5rem;
+    --rail-foot: 10.5rem;
+    --rail-height: calc(var(--rail-top) + var(--rail-links) + var(--rail-foot));
+    display: grid;
+    grid-template-columns: var(--rail-width) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-height: max(100vh, var(--rail-height));
+  }
+
+  /* Header, navigation and footer share the one cell on the left and keep their places while the page scrolls. */
+  .has-tabs::before {
+    content: '';
+    grid-area: 1 / 1;
+    border-right: 1px solid var(--line);
+  }
+
+  .has-tabs > .top,
+  .has-tabs > .tabs,
+  .has-tabs > .foot {
+    grid-area: 1 / 1;
+    position: sticky;
+    align-self: start;
+  }
+
+  .has-tabs > main {
+    grid-area: 1 / 2;
+    min-height: 0;
+    padding: var(--space-8) var(--gutter) var(--space-10);
+  }
+
+  .has-tabs > .top {
+    top: 0;
+    min-height: 0;
+    margin-bottom: calc(var(--rail-links) + var(--rail-foot));
+    padding: var(--space-6) var(--space-4) 0;
+  }
+
+  .has-tabs .wordmark {
+    padding-inline: var(--space-3);
+    font-size: var(--text-lg);
+  }
+
+  /* Settings is under More on a desk. */
+  .has-tabs .top-links {
+    display: none;
+  }
+
+  .has-tabs > .tabs {
+    top: var(--rail-top);
+    inset-inline: auto;
+    bottom: auto;
+    margin-block: var(--rail-top) var(--rail-foot);
+    padding: 0 var(--space-4);
+    background: none;
+    pointer-events: auto;
+  }
+
+  .tabs ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .tab {
+    display: flex;
+    align-items: center;
+    justify-items: start;
+    gap: var(--space-3);
+    min-height: 3rem;
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-md);
+    font-size: var(--text-md);
+    line-height: 1.25rem;
+  }
+
+  .tab .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .tab:hover {
+    background: var(--sunken);
+  }
+
+  .tab[aria-current='page']:hover {
+    background: var(--accent-soft);
+  }
+
+  .tab:focus-visible {
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
+  .has-tabs > .foot {
+    top: auto;
+    bottom: min(0px, 100vh - var(--rail-height));
+    align-self: end;
+    padding: var(--space-4) calc(var(--space-4) + var(--space-3)) var(--space-6);
+    font-size: var(--text-xs);
+    line-height: var(--lh-xs);
+  }
+
+  .has-tabs .foot ul {
+    gap: 0 var(--space-4);
+    margin-left: 0;
+  }
+
+  .has-tabs .foot a {
+    padding-inline: 0;
+  }
+
+  /*
+    A column of answers and an aside beside it. A page may ask for a wider aside with --aside. It is never more than
+    two fifths of the page, so text set to twice its size still leaves the answers their room.
+  */
+  .page.wide {
+    max-width: var(--page-wide);
+    grid-template-columns: minmax(0, 1fr) min(var(--aside, 21rem), 40%);
+    align-items: start;
+    column-gap: var(--space-6);
+  }
+
+  .page.wide > .page-head {
+    padding-top: 0;
+  }
+
+  .page.wide > .page-head,
+  .page.wide > .span,
+  .page.two-up > .span {
+    grid-column: 1 / -1;
+  }
+
+  /* Everything in the column of an answer keeps the answer's inner edge. */
+  .page.wide > .column:has(> .answer) > .card {
+    --card-pad: var(--space-8);
+  }
+
+  /* An aside says less than the column beside it. With `equal` it says as much: Settings. */
+  .aside:not(.equal) {
+    --card-pad: var(--space-6);
+  }
+
+  .aside:not(.equal) .title {
+    font-size: var(--text-lg);
+    line-height: 1.5rem;
+  }
+
+  /* Two cards side by side. */
+  .page.two-up {
+    max-width: var(--page-wide);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--space-6);
+  }
+
+  /*
+    With text set to twice its size, what the rail leaves is too narrow for two columns: one under the other then, in
+    the order they are written.
+  */
+  .has-tabs > main {
+    container: beside-rail / inline-size;
+  }
+
+  @container beside-rail (max-width: 36rem) {
+    .has-tabs .page.wide,
+    .has-tabs .page.two-up {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .has-tabs .page.wide > .column,
+    .has-tabs .page.wide > .column.aside {
+      grid-column: 1;
+    }
+  }
+}

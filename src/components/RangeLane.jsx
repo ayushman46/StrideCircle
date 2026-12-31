@@ -1,39 +1,49 @@
+import { useId, useRef } from 'react'
 import { formatClock } from '../lib/format.js'
+import { useWidth } from '../lib/measure.js'
+import LaneFlag from './LaneFlag.jsx'
 
-const TOP = 34
-const HEIGHT = 44
-const BOTTOM = TOP + HEIGHT
-const START = 12
-const END = 88
+const TRACK = 28
+// The band keeps clear of both ends of the track. styles/drawings.css puts the words under its ends at the same 8%.
+const START = 8
+const END = 92
 
-/** The same lane, measured in time: fast on the left, slow on the right, the likely time marked. */
+/** The same lane, measured in time: a band that is densest at the likely time, fast on the left, slow on the right. */
 const RangeLane = ({ lowSec, midSec, highSec }) => {
-  const span = Math.max(1, highSec - lowSec)
-  const mid = START + ((midSec - lowSec) / span) * (END - START)
-  const likely = `Likely ${formatClock(midSec)}`
-  const plate = 16 + likely.length * 8
+  const id = useId()
+  const stage = useRef(null)
+  const width = useWidth(stage)
+  const share = Math.min(1, Math.max(0, (midSec - lowSec) / Math.max(1, highSec - lowSec)))
+  const mid = START + share * (END - START)
 
   return (
-    <figure className="lane">
-      <svg height="106" aria-hidden="true" focusable="false">
-        <rect className="lane-surface" x="0" y={TOP} width="100%" height={HEIGHT} />
-        <rect className="lane-done" x={`${START}%`} y={TOP} width={`${END - START}%`} height={HEIGHT} />
-        <line className="lane-edge" x1="0" x2="100%" y1={TOP} y2={TOP} />
-        <line className="lane-edge" x1="0" x2="100%" y1={BOTTOM} y2={BOTTOM} />
-        <text className="lane-label" x={`${START}%`} y={BOTTOM + 22}>
-          Fast {formatClock(lowSec)}
-        </text>
-        <text className="lane-label" x={`${END}%`} y={BOTTOM + 22} textAnchor="end">
-          Slow {formatClock(highSec)}
-        </text>
-        <svg className="lane-marker" x={`${mid.toFixed(2)}%`} y="0">
-          <line x1="0" x2="0" y1="2" y2={BOTTOM} />
-          <rect x={-plate / 2} y="0" width={plate} height="28" />
-          <text x="0" y="20" textAnchor="middle">
-            {likely}
-          </text>
+    <figure className="range">
+      <div className="lane-stage" ref={stage} aria-hidden="true">
+        <div className="lane-track">
+          <svg height={TRACK} focusable="false">
+            <defs>
+              <linearGradient id={id}>
+                <stop className="band-end" offset="0" />
+                <stop className="band-mid" offset={share.toFixed(3)} />
+                <stop className="band-end" offset="1" />
+              </linearGradient>
+            </defs>
+            <rect x={`${START}%`} y="0" width={`${END - START}%`} height={TRACK} rx={TRACK / 2} fill={`url(#${id})`} />
+          </svg>
+        </div>
+        <svg className="lane-marks" focusable="false">
+          <line className="lane-pin" x1={`${mid.toFixed(2)}%`} x2={`${mid.toFixed(2)}%`} y1="37.5" y2="78.5" />
+          <LaneFlag at={mid / 100} stage={width} label="Likely" value={formatClock(midSec)} />
         </svg>
-      </svg>
+      </div>
+      <p className="range-ends" aria-hidden="true">
+        <span>
+          Fast <b>{formatClock(lowSec)}</b>
+        </span>
+        <span>
+          Slow <b>{formatClock(highSec)}</b>
+        </span>
+      </p>
       <figcaption className="visually-hidden">
         Fast end {formatClock(lowSec)}, likely {formatClock(midSec)}, slow end {formatClock(highSec)}.
       </figcaption>

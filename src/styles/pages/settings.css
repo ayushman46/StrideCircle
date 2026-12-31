@@ -1,0 +1,89 @@
+/* Settings. Everything here starts with .settings-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+/* The text changed and the runner has to agree again: the one card on the page with the edge of a control. */
+.settings-page .renewal {
+  box-shadow:
+    inset 0 0 0 1.5px var(--control),
+    var(--shadow-1);
+}
+
+/* ------------------------------------------------------------------ linked watches */
+
+.settings-page .watch-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.settings-page .watch-name h3 {
+  font-size: var(--text-lg);
+  line-height: 1.5rem;
+  letter-spacing: var(--tracking-tight);
+}
+
+.settings-page .watch-name .needs {
+  color: var(--ink);
+  font-weight: var(--weight-strong);
+}
+
+/* The row that opens "Unlink" belongs to the watch above it, so no line is drawn between the two. */
+.settings-page .watch > .drawer {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.settings-page .watch > .drawer:not([open]) {
+  margin-bottom: calc(var(--space-3) * -1);
+}
+
+.settings-page .watch:last-child > .drawer:not([open]) {
+  margin-bottom: 0;
+}
+
+/* ------------------------------------------------------------------ your answers */
+
+.settings-page .saved-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  align-items: center;
+}
+
+.settings-page .saved-words {
+  flex: 1 1 7.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.settings-page .saved-words .value {
+  font-weight: var(--weight-strong);
+}
+
+.settings-page .saved-words .value.muted {
+  font-weight: var(--weight-body);
+}
+
+.settings-page .saved-answer > form,
+.settings-page .saved-answer > .stack {
+  margin-top: var(--space-4);
+}
+
+/* ------------------------------------------------------------------ deleting */
+
+/* The one drawer that destroys something says so with its colour. */
+.settings-page .drawer.danger > summary {
+  color: var(--caution);
+}
+
+.settings-page .drawer.danger .chev {
+  background: var(--caution-soft);
+  color: var(--caution);
+}
+
+.settings-page .delete-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}

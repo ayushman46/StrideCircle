@@ -1,0 +1,162 @@
+/*
+  A long page of words: Privacy and Terms, laid out by components/Words.jsx. Everything here starts with .words-page:
+  a page's stylesheet stays loaded after the visitor moves on.
+*/
+
+/* ------------------------------------------------------------------ the list of parts */
+
+/* On a phone: one row above the words that opens the list. */
+.words-page .contents-fold {
+  padding-block: var(--space-1);
+}
+
+.words-page .contents-fold .drawer {
+  margin-bottom: 0;
+  border-top: 0;
+}
+
+.words-page .contents-fold .drawer-body {
+  gap: 0;
+  padding-bottom: var(--space-2);
+}
+
+.words-page .contents-fold li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* On a desk: standing beside the words. See the end of this file. */
+.words-page .contents-side {
+  display: none;
+}
+
+.words-page .contents a {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  padding-block: var(--space-2);
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.words-page .contents a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+}
+
+/* ------------------------------------------------------------------ the words */
+
+.words-page .words {
+  gap: 0;
+  padding-inline: var(--space-1);
+}
+
+/* One part: its heading, then its sentences, with a hairline before the next. */
+.words-page .part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-block: var(--space-6);
+  border-top: 1px solid var(--line);
+  /* Where a link in the list of parts lands. */
+  scroll-margin-top: var(--space-2);
+}
+
+.words-page .part:first-child {
+  padding-top: var(--space-2);
+  border-top: 0;
+}
+
+.words-page .part:last-child {
+  padding-bottom: var(--space-2);
+}
+
+.words-page .part > * {
+  max-width: var(--measure);
+}
+
+.words-page .part h2 {
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
+}
+
+.words-page .part li {
+  position: relative;
+  padding-left: var(--space-5);
+}
+
+.words-page .part li + li {
+  margin-top: var(--space-3);
+}
+
+.words-page .part li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.71875rem;
+  width: 0.75rem;
+  height: 0.1875rem;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+/* ------------------------------------------------------------------ desk: the words on the left, their parts beside them */
+
+@media (min-width: 65rem) {
+  /* The list comes first in the page and stands second: the words take the free place beside it. */
+  .words-page {
+    grid-auto-flow: row dense;
+  }
+
+  .words-page > .contents-fold {
+    display: none;
+  }
+
+  .words-page > .words {
+    grid-column: 1;
+  }
+
+  .words-page > .contents-side {
+    display: block;
+    grid-column: 2;
+    position: sticky;
+    top: var(--space-6);
+    max-height: calc(100vh - 2 * var(--space-6));
+    max-height: calc(100dvh - 2 * var(--space-6));
+    overflow-y: auto;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
+    border-left: 1px solid var(--line);
+  }
+
+  .words-page .contents-side .eyebrow {
+    margin-bottom: var(--space-1);
+  }
+
+  .words-page .contents-side a {
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: var(--lh-sm);
+  }
+
+  .words-page .contents-side a:hover {
+    color: var(--ink);
+  }
+
+  .words-page .part {
+    padding-block: var(--space-7);
+  }
+
+  .words-page .part:first-child {
+    padding-top: var(--space-1);
+  }
+
+  @container beside-rail (max-width: 36rem) {
+    .words-page > .contents-side {
+      grid-column: 1;
+      position: static;
+      max-height: none;
+    }
+  }
+}

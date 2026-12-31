@@ -1,0 +1,35 @@
+/* Today. Everything here starts with .today-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+/* The check-in under the last run. The focus moves here from code when the form opens and closes. */
+.today-page .check-in-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.today-page .check-in-slot > [aria-live]:empty {
+  position: absolute;
+}
+
+/* Nothing to ask and nothing saved: the slot takes no room at the foot of the card. */
+.today-page .check-in-slot:not(:has(> :not([aria-live]))):has(> [aria-live]:empty) {
+  display: none;
+}
+
+@media (min-width: 45rem) {
+  .today-page .check-in-slot > .button {
+    justify-self: start;
+  }
+}
+
+/* Checking for new runs, on the bare page under the cards. */
+.today-page .sync-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+}
+
+.today-page .sync-row .link-button {
+  font-size: var(--text-lg);
+}

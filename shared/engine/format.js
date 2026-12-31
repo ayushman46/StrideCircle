@@ -27,6 +27,22 @@ export function formatKm(metres) {
   return value === null || value < 0 ? UNKNOWN : `${(Math.round(value / 100) / 10).toFixed(1)} km`
 }
 
+/**
+ * A distance the runner is shown a sum with: 8050 -> '8.05 km', 8000 -> '8.0 km', 7996 -> '7.99 km'. Rounded down to
+ * 10 m, never up, so it cannot say more than was run, and with the second digit only when it is not a nought.
+ */
+export function formatKmExact(metres) {
+  const value = num(metres)
+  if (value === null || value < 0) return UNKNOWN
+  const tens = tensOfMetres(value)
+  return `${(tens / 100).toFixed(tens % 10 ? 2 : 1)} km`
+}
+
+/** Whole tens of metres, rounded down. 8.05 km held as 8049.999999999999 m is still 805. */
+export function tensOfMetres(metres) {
+  return Math.floor(metres / 10 + 1e-6)
+}
+
 /** 412 -> '6 min 52 s'. Seconds are left out from one hour up. */
 export function formatDuration(sec) {
   const value = num(sec)

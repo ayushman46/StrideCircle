@@ -86,17 +86,25 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
   const { best, candidates, found, hadStops } = bestEffort({ usable, profile, nowMs, target })
 
   if (!best) {
+    // Runs are timed over the distances in DISTANCES, so the shortest of those that would do is the one to ask for.
     const needed = DISTANCES.find((d) => d.distanceM >= Math.max(MIN_EFFORT_M, target / MAX_STRETCH - 1e-6))
-    const neededText = needed ? needed.label : formatKm(target / MAX_STRETCH)
+    const soFar = found
+      ? 'Your recent efforts are too short to say anything honest about this distance.'
+      : 'We have no recent effort to work from yet.'
+    if (!needed) {
+      // Past four and a half marathons no timed stretch is long enough. Rounded up, so a race of that length is enough.
+      const raceText = formatKm(Math.ceil(target / MAX_STRETCH / 100 - 1e-9) * 100)
+      return needsInput(
+        target,
+        `We need a long race result before we can estimate ${name}.`,
+        `Tell us a race result of ${raceText} or further from the last ${WINDOW_DAYS} days. ${soFar}`,
+      )
+    }
     return needsInput(
       target,
       `We need a longer recent run before we can estimate ${name}.`,
-      `Run ${neededText} or further without stopping, or tell us a race result from the last ${WINDOW_DAYS} days. ${
-        hadStops
-          ? 'Your recent runs of that length had stops in them, and we only count unbroken stretches.'
-          : found
-          ? 'Your recent efforts are too short to say anything honest about this distance.'
-          : 'We have no recent effort to work from yet.'
+      `Run ${inSentence(needed.label, true)} or further without stopping, or tell us a race result from the last ${WINDOW_DAYS} days. ${
+        hadStops ? 'Your recent runs of that length had stops in them, and we only count unbroken stretches.' : soFar
       }`,
     )
   }
@@ -140,18 +148,21 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
   if (doublings > 1.25) doubts.push('the race is a very different distance')
   if (ageDays > 45) doubts.push('that effort is more than 45 days old')
   const confidence = looksEasy ? 'low' : (['high', 'medium'][doubts.length] ?? 'low')
+  // A doubt that begins with "it" goes in front, so that "it" is read as the estimate and not as the run named before it.
+  const told = doubts.slice(0, 2).sort((a, b) => Number(b.startsWith('it ')) - Number(a.startsWith('it ')))
   const sure = {
     high: 'We are fairly sure, because it comes from a recent race of a similar length.',
     medium: `We are moderately sure, because ${doubts[0]}.`,
-    low: `We are not very sure, because ${doubts.slice(0, 2).join(' and ')}.`,
+    low: `We are not very sure, because ${told.join(' and ')}.`,
   }[confidence]
 
   const basisDay = best.runId === null ? formatDay(best.date) : formatDay(best.date, best.offset)
   const basisName = distanceLabel(best.distanceM)
+  const basisWords = inSentence(basisName)
   const source = {
-    race: `your ${basisName} race`,
-    declared: `the ${basisName} race you told us about`,
-    effort: `your fastest ${basisName} without stopping`,
+    race: `your ${basisWords} race`,
+    declared: `the ${basisWords} race you told us about`,
+    effort: `your fastest ${basisWords} without stopping`,
   }[best.kind]
 
   const caveats = []
@@ -177,6 +188,7 @@ export function raceRange({ runs, profile, distanceM, nowIso } = {}) {
       : `You can honestly aim for ${name} in ${range}.`,
     detail: `This comes from ${source}, ${formatClock(best.sec)} on ${basisDay}. ${sure}`,
     confidence,
+    sure,
     numbers: [
       { label: 'Fast end', value: formatClock(lowSec) },
       { label: 'Most likely', value: formatClock(midSec) },
@@ -199,6 +211,7 @@ function needsInput(distanceM, headline, detail) {
     headline,
     detail,
     confidence: 'low',
+    sure: null,
     numbers: [],
     caveat: null,
     distanceM,
@@ -212,8 +225,14 @@ function needsInput(distanceM, headline, detail) {
 /** '5 km' -> 'a 5 km race', 'Half marathon' -> 'a half marathon' */
 function distanceName(distanceM) {
   const label = distanceLabel(distanceM)
-  if (/marathon/i.test(label)) return `a ${label.toLowerCase()}`
+  if (/marathon/i.test(label)) return inSentence(label, true)
   return `${/^(?:8|11\b|18\b)/.test(label) ? 'an' : 'a'} ${label} race`
+}
+
+/** A distance label as it reads inside a sentence: 'Half marathon' -> 'half marathon', or 'a half marathon'. '5 km' stays. */
+function inSentence(label, withArticle = false) {
+  if (!/marathon/i.test(label)) return label
+  return `${withArticle ? 'a ' : ''}${label.toLowerCase()}`
 }
 
 /** Everything from the last 90 days that says something about race fitness. */

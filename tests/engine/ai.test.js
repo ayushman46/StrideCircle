@@ -162,11 +162,16 @@ describe('only words we know', () => {
   const run = factsForAi('run', {
     verdict: 'slower',
     headline: '30 s per km slower than usual, with the heat the most likely reason.',
-    detail: 'We compared this 5.0 km run with 6 similar runs you did before it. It felt like 30 C, against 15 C on your similar runs. Heat slows most runners.',
+    detail: 'We compared this 5.0 km run with 6 similar runs you did before it. It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs. Heat slows most runners.',
     caveat: 'This shows what was different about the run. It cannot prove what caused the change in pace.',
     numbers: [{ label: 'This run', value: '6:00 /km' }, { label: 'Your usual pace for this distance', value: '5:30 /km' }],
     reasons: [
-      { kind: 'heat', strength: 'likely', text: 'It felt like 30 C, against 15 C on your similar runs. Heat slows most runners.' },
+      {
+        kind: 'heat',
+        strength: 'likely',
+        text: 'It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs. Heat slows most runners.',
+        numbers: [{ label: 'Felt like', value: '30 C' }, { label: 'Usual for similar runs', value: '15 C' }],
+      },
       { kind: 'stops', strength: 'likely', text: 'You were stopped for 6 min 52 s. That adds to the total time, but it is not counted in the pace.' },
     ],
   })
@@ -220,6 +225,45 @@ describe('only words we know', () => {
     assert.equal(reason('You were 30 s per km slower than usual, and it is not clear why.', unknown), null)
     assert.equal(reason('Heart rate, heat, hills and sleep do not explain it.', unknown), null)
     assert.equal(reason('A short night might be one reason you were slower, but we cannot be sure.', maybe), null)
+  })
+  test('a temperature passes however it is written', () => {
+    for (const text of [
+      'It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs. Heat slows most runners.', // our own sentence
+      'It felt like 30 C, compared with 15 C on your similar runs.',
+      'It felt like 30\u00b0C, compared with 15\u00b0C on your similar runs.',
+      'It felt like 30\u00b0, compared with 15\u00b0 on your similar runs.',
+      'It felt like 30 \u00b0 C, compared with 15 \u00b0 C on your similar runs.',
+      'It felt like 30 degrees, compared with 15 degrees on your similar runs.',
+      'It felt like 30 degrees Celsius, compared with 15 \u00b0Celsius on your similar runs.',
+      'It felt like 30 degrees C, compared with 15 Celsius on your similar runs.',
+      'It felt like 30\u2103, compared with 15\u2103 on your similar runs.', // one sign for both
+      'It felt like 30\u00a0\u00b0C, compared with 15\u202f\u00b0C on your similar runs.', // spaces that do not break
+      'It was 30 degrees for this run and 15 degrees for your similar runs.',
+    ]) {
+      assert.equal(reason(text), null, text)
+    }
+  })
+  test('the rows of figures say "30 C" and a sentence says "30 \u00b0C": one temperature', () => {
+    const rows = factsForAi('run', { numbers: [{ label: 'Felt like', value: '30 C' }, { label: 'Usual for similar runs', value: '15 C' }] })
+    assert.equal(reason('It felt like 30 \u00b0C, and usually it is 15 \u00b0C.', rows), null)
+    const sentence = factsForAi('run', { detail: 'It felt like 30 \u00b0C, against 15 \u00b0C on your similar runs.' })
+    assert.equal(reason('It felt like 30 C, and usually it is 15 C.', sentence), null)
+    assert.equal(reason('It felt like 30 degrees Celsius, and usually it is 15.', sentence), null)
+  })
+  test('a changed temperature, or another scale, does not pass', () => {
+    for (const text of [
+      'It felt like 31 \u00b0C, against 15 \u00b0C on your similar runs.',
+      'It felt like 30 \u00b0C, against 16 \u00b0C on your similar runs.',
+      'It felt like 30.5 \u00b0C.', 'It felt like -30 \u00b0C.', 'It felt like 3 \u00b0C.', 'It felt like 300 \u00b0C.',
+      'It felt like 6 \u00b0C.', // six is the number of similar runs, not a temperature
+      'It felt like 52 degrees.', // and 52 is seconds
+      'It felt like 86 \u00b0F, against 59 \u00b0F on your similar runs.',
+      'It felt like 30 \u00b0F.', 'It felt like 30 F.', 'It felt like 30 degrees Fahrenheit.', 'It felt like 30 degrees F.',
+      'It felt like 30 \u00b0K.', 'It felt like 30\u00b0 K.', 'It felt like 30 \u00b0Kelvin.', 'It felt like 30 \u00b0R.',
+    ]) {
+      assert.equal(reason(text), 'unknown_number', text)
+    }
+    assert.equal(checkAiText('It felt like 30 kelvin.', run).ok, false)
   })
 })
 

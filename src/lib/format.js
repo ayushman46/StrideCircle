@@ -1,5 +1,5 @@
 // One formatter for the whole product: the engine's strings and the screens must never disagree.
-export { formatClock, formatDuration, formatKm, formatPace } from '../../shared/engine/format.js'
+export { formatClock, formatDuration, formatKm, formatKmExact, formatPace } from '../../shared/engine/format.js'
 
 const show = (date, options, timeZone = 'UTC') =>
   new Intl.DateTimeFormat('en-GB', { ...options, timeZone }).format(date)
@@ -14,6 +14,8 @@ export const formatRunDay = (run) =>
 
 export const formatRunDayShort = (run) =>
   show(localDate(run), { weekday: 'short', day: 'numeric', month: 'short' })
+
+export const formatRunMonth = (run) => show(localDate(run), { month: 'long', year: 'numeric' })
 
 export const formatRunTime = (run) => show(localDate(run), { hour: '2-digit', minute: '2-digit' })
 

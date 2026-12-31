@@ -162,7 +162,9 @@ export function useSendInvite() {
 export function useStartSample({ onReady }) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () => request('/demo', { method: 'POST' }),
+    // The offset lets the sample runner's "today" be the visitor's day, not the server's.
+    mutationFn: () =>
+      request('/demo', { method: 'POST', body: { utcOffsetMin: -new Date().getTimezoneOffset() } }),
     onSuccess: async () => {
       forgetRunner(client)
       await client.cancelQueries({ queryKey: keys.me })

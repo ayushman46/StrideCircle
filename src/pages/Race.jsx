@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Answer from '../components/Answer.jsx'
 import Choices from '../components/Choices.jsx'
 import ErrorState from '../components/ErrorState.jsx'
+import { Arrow } from '../components/icons.jsx'
 import Loading from '../components/Loading.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import RangeLane from '../components/RangeLane.jsx'
@@ -12,33 +13,42 @@ import { RACES, raceName } from '../lib/constants.js'
 import { formatClock, formatDay, formatDuration } from '../lib/format.js'
 import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useRace } from '../lib/queries.js'
+import '../styles/pages/race.css'
 
 const QUESTION = 'What time can you honestly race?'
 
 const History = ({ history }) => {
   const items = history?.items ?? []
   return (
-    <section className="section">
-      <h2>How our past ranges did</h2>
+    <section className="card">
       {items.length === 0 ? (
-        <p>
-          Nothing to compare yet. After your next race, open that run, press <strong>This was a race</strong> and add
-          your official time.
-        </p>
+        <>
+          <h2 className="title">How our past ranges did</h2>
+          <p>
+            Nothing to compare yet. After your next race, open that run, press <strong>This was a race</strong> and add
+            your official time.
+          </p>
+        </>
       ) : (
         <>
-          <p>
+          <p className="eyebrow">How our past ranges did</p>
+          <h2 className="title">
             {history.hits} of {history.total} {history.total === 1 ? 'race' : 'races'} landed inside the range.
-          </p>
-          <ul className="rows">
+          </h2>
+          <ul className="rows past">
             {items.map((item) => (
               <li key={item.raceRunId}>
-                <div className="row-head">
-                  <Link className="row-main text-link" to={`/runs/${item.raceRunId}`}>
-                    {raceName(item.distanceM)}, {formatDay(item.date)}
-                  </Link>
-                  <span className="row-figure">{formatClock(item.actualSec)}</span>
-                </div>
+                <Link className="run-row plain" to={`/runs/${item.raceRunId}`}>
+                  <span className="when">
+                    <b>
+                      {raceName(item.distanceM)}, {formatDay(item.date)}
+                    </b>
+                  </span>
+                  <span className="dist">
+                    {formatClock(item.actualSec)}
+                    <Arrow />
+                  </span>
+                </Link>
                 <ResultLane {...item} />
                 <p>
                   We said {formatClock(item.lowSec)} to {formatClock(item.highSec)}.{' '}
@@ -50,7 +60,28 @@ const History = ({ history }) => {
           </ul>
         </>
       )}
+      <Link className="text-link" to="/accuracy">
+        See our accuracy across all runners
+        <Arrow />
+      </Link>
     </section>
+  )
+}
+
+/**
+ * The distance, as one pill of choices. It lives inside the answer, so it is drawn again when an answer replaces an
+ * error or an error replaces an answer: `refocus` then puts the focus back on the chosen distance, where it was.
+ */
+const Distance = ({ value, onChange, refocus }) => {
+  const box = useRef(null)
+  const wanted = useRef(refocus)
+  useEffect(() => {
+    if (wanted.current) box.current?.querySelector('input:checked')?.focus()
+  }, [])
+  return (
+    <div className="distance" ref={box}>
+      <Choices legend="Distance" hideLegend columns="segments" options={RACES} value={value} onChange={onChange} />
+    </div>
   )
 }
 
@@ -74,71 +105,86 @@ const Race = () => {
   const ready = race?.status === 'ok'
   const box = useFocusOnChange(`${editing} ${saves}`)
 
-  return (
-    <div>
-      {query.isPending && <Loading question={QUESTION} lane />}
-      {query.isError && !query.data && <ErrorState error={query.error} onRetry={query.refetch} />}
-      {race && (
-        <div className={query.isPlaceholderData ? 'page stale' : 'page'} aria-busy={query.isPlaceholderData}>
-          <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>
-            {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
-          </Answer>
-        </div>
-      )}
-      {/* Shown with the first answer, so nothing here is pushed down when it arrives. */}
-      {!query.isPending && (
-        <div className="page">
-          <div className="section quiet">
-            <Choices
-              legend="Distance"
-              options={RACES}
-              value={distanceM}
-              onChange={(value) => {
-                setPicked(true)
-                setDistanceM(value)
-              }}
-            />
-            {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
-            <p className="visually-hidden" role="status">
-              {picked && race && !query.isPlaceholderData ? race.headline : ''}
-            </p>
-          </div>
-          {race && (
-            <section className="section">
-              <h2>{ready ? 'Have a newer race time?' : 'Add a race time'}</h2>
-              <p>A real race from the past 90 days makes the range tighter. A parkrun counts.</p>
-              <div ref={box} tabIndex={-1}>
-                <div role="status">{saves > 0 && !editing && !query.isFetching && <p>{savedText(ready)}</p>}</div>
-                {editing || !ready ? (
-                  <RaceTimeForm
-                    onSaved={() => {
-                      setEditing(false)
-                      setSaves(saves + 1)
-                    }}
-                  >
-                    {ready && (
-                      <button type="button" className="link-button" onClick={() => setEditing(false)}>
-                        Cancel
-                      </button>
-                    )}
-                  </RaceTimeForm>
-                ) : (
-                  <button type="button" className="button plain" onClick={() => setEditing(true)}>
-                    Add a race time
-                  </button>
-                )}
-              </div>
-            </section>
-          )}
-          {query.data && <History history={query.data.history} />}
+  if (query.isPending) return <Loading question={QUESTION} lane wide />
+
+  const distance = (
+    <Distance
+      value={distanceM}
+      refocus={picked}
+      onChange={(value) => {
+        setPicked(true)
+        setDistanceM(value)
+      }}
+    />
+  )
+
+  // No answer for this distance. Another one may still work, so the choice stays.
+  if (!race) {
+    return (
+      <>
+        <ErrorState error={query.error} onRetry={query.refetch} />
+        <div className="page race-page after-error">
+          <div className="card">{distance}</div>
           <RunCredit />
-          <p>
-            <Link className="text-link" to="/accuracy">
-              See our accuracy across all runners
-            </Link>
-          </p>
+          <Link className="text-link" to="/accuracy">
+            See our accuracy across all runners
+            <Arrow />
+          </Link>
         </div>
-      )}
+      </>
+    )
+  }
+
+  const add = (
+    <section className="card">
+      <h2 className="title">{ready ? 'Have a newer race time?' : 'Add a race time'}</h2>
+      <p>A real race from the past 90 days makes the range tighter. A parkrun counts.</p>
+      <div className="slot" ref={box} tabIndex={-1}>
+        <div role="status">
+          {saves > 0 && !editing && !query.isFetching && <p className="notice">{savedText(ready)}</p>}
+        </div>
+        {editing || !ready ? (
+          <RaceTimeForm
+            onSaved={() => {
+              setEditing(false)
+              setSaves(saves + 1)
+            }}
+          >
+            {ready && (
+              <button type="button" className="link-button" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            )}
+          </RaceTimeForm>
+        ) : (
+          <button type="button" className="button tonal" onClick={() => setEditing(true)}>
+            Add a race time
+          </button>
+        )}
+      </div>
+    </section>
+  )
+
+  return (
+    <div className="page wide race-page">
+      {/* The words of an answer that is about to be replaced fade. The choice of distance in it does not. */}
+      <div className="column" aria-busy={query.isPlaceholderData}>
+        <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>
+          {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
+          {distance}
+        </Answer>
+        {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
+        <p className="visually-hidden" role="status">
+          {picked && !query.isPlaceholderData ? race.headline : ''}
+        </p>
+        {add}
+      </div>
+      <div className="column aside">
+        <History history={query.data.history} />
+      </div>
+      <div className="span credit">
+        <RunCredit />
+      </div>
     </div>
   )
 }

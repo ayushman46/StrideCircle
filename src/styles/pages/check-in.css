@@ -1,0 +1,67 @@
+/*
+  The check-in page. Everything here starts with .check-in-page: a page's stylesheet stays loaded after the visitor
+  moves on, so an unscoped rule would leak into the next page.
+*/
+
+/* Saved: the tick, then the words. */
+.check-in-page .answer-head {
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+/*
+  One past check-in: pain or none at a glance, the day, and the way to take it back on one line; what was said runs
+  the full width under them.
+*/
+.check-in-page .past {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: start;
+}
+
+.check-in-page .rows > .past > * + * {
+  margin-top: 0;
+}
+
+.check-in-page .past .glyph {
+  grid-area: 1 / 1 / span 3;
+  margin-top: calc((var(--lh-md) - 2rem) / 2);
+}
+
+.check-in-page .past .glyph.hurt {
+  background: var(--caution-soft);
+  color: var(--caution-solid);
+}
+
+.check-in-page .past .day {
+  grid-area: 1 / 2;
+}
+
+.check-in-page .past .said {
+  grid-column: 2 / -1;
+  margin-top: 2px;
+}
+
+/* The button is as tall as a thumb needs. Pulled up, so its word sits on the line of the day. */
+.check-in-page .past .link-button {
+  grid-area: 1 / 3;
+  margin-block: calc((var(--lh-md) - var(--target)) / 2);
+}
+
+/* Where the three do not fit on a line (very large text), the way to take it back goes under the words. */
+.check-in-page .rows {
+  container-type: inline-size;
+}
+
+@container (max-width: 13rem) {
+  .check-in-page .past .link-button {
+    grid-area: auto / 2;
+    justify-self: start;
+    margin-block: 0;
+  }
+
+  .check-in-page .past .day {
+    grid-column: 2 / -1;
+  }
+}

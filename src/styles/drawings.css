@@ -1,0 +1,408 @@
+/*
+  Stride Circle, "Calm coach". The drawings.
+
+  The site's content security policy has no 'unsafe-inline' for styles, so nothing here is placed with a style
+  attribute. Whatever depends on the data (how far along a lane, how wide a band) is an SVG geometry attribute set
+  by the component: x, width, cx, r, offset, as a percentage of the drawing. Whatever does not is a class in this
+  file. Lengths inside a drawing are in px, because SVG attributes are: the figures a drawing shows are always
+  repeated beside it as ordinary text, which does grow with the reader's text size.
+*/
+
+/* ------------------------------------------------------------------ the lane: how far, the limit, the plan */
+
+.lane,
+.range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.range {
+  gap: var(--space-2);
+}
+
+/* Flag on top, the track under it, and room below for the pin to stand proud. */
+.lane-stage {
+  position: relative;
+  height: 80px;
+}
+
+.lane-track {
+  position: absolute;
+  inset: 44px 0 auto;
+  height: 28px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--sunken);
+}
+
+.lane-track svg,
+.lane-marks {
+  width: 100%;
+}
+
+.lane-marks {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  overflow: visible;
+}
+
+.lane-room {
+  fill: var(--accent-quiet);
+}
+
+.lane-fill {
+  fill: var(--accent);
+  transition: width var(--dur-move) var(--ease-settle);
+}
+
+/* Past the limit: clay hatching, from the limit to the plan. */
+.lane-hatch-ground {
+  fill: var(--caution-soft);
+}
+
+.lane-hatch-line {
+  stroke: var(--caution-solid);
+  stroke-width: 2;
+}
+
+.lane-over {
+  transition: width var(--dur-move) var(--ease-settle);
+}
+
+/* The limit, and the likely time on a race band: a pin through the track with a flag on top. */
+.lane-pin {
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.lane-flag {
+  overflow: visible;
+}
+
+.lane-flag rect {
+  fill: var(--ink);
+}
+
+.lane-flag text {
+  fill: var(--surface);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.lane-flag tspan {
+  font-weight: var(--weight-strong);
+}
+
+/* The plan: a ring that slides along the lane. Pine inside the limit, clay past it. */
+.lane-plan {
+  overflow: visible;
+  transition: x var(--dur-move) var(--ease-settle);
+}
+
+.lane-plan .halo {
+  fill: var(--surface);
+  filter: drop-shadow(0 2px 3px var(--shadow-tint));
+}
+
+.lane-plan .ring {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 5;
+}
+
+.lane.over .lane-plan .ring {
+  stroke: var(--caution-solid);
+}
+
+/* What the marks mean, in words, under the drawing. */
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}
+
+.key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.key b {
+  color: var(--ink);
+}
+
+.swatch {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.swatch.ring {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.swatch.ring.over {
+  box-shadow: inset 0 0 0 3px var(--caution-solid);
+}
+
+.swatch.pale {
+  background: var(--sun-pale);
+}
+
+.swatch.sun {
+  background: var(--sun);
+}
+
+/* Start to finish as one short lane: the part the watch counted, and the part it left out. */
+.lane-track.short {
+  position: relative;
+  inset: auto;
+  height: 20px;
+}
+
+.lane-hatch-ground.stop {
+  fill: var(--sunken);
+}
+
+.lane-hatch-line.stop {
+  stroke: var(--control);
+}
+
+/* ------------------------------------------------------------------ the race band: densest where the time is likely */
+
+.band-end {
+  stop-color: var(--accent-faint);
+}
+
+.band-mid {
+  stop-color: var(--accent);
+}
+
+/* The band runs from 8% to 92% of the track, and so do the words under its ends. */
+.range-ends {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  padding-inline: 8%;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}
+
+.range-ends b {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+/* A past range with the official time on it. */
+.result svg {
+  width: 100%;
+  overflow: visible;
+}
+
+.result-track {
+  fill: var(--sunken);
+}
+
+.result-band {
+  fill: color-mix(in oklab, var(--accent) 38%, var(--sunken));
+}
+
+.result-halo {
+  fill: var(--surface);
+}
+
+.result-at {
+  fill: var(--accent);
+}
+
+.result.missed .result-at {
+  fill: var(--caution-solid);
+}
+
+.result-end {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.result-end.at {
+  fill: var(--ink);
+  font-size: 15px;
+  font-weight: var(--weight-strong);
+}
+
+/* ------------------------------------------------------------------ kilometre by kilometre */
+
+.splits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.splits svg {
+  width: 100%;
+}
+
+.split-ground {
+  fill: var(--sunken);
+}
+
+.split-mark {
+  fill: var(--accent);
+}
+
+.split-average {
+  stroke: var(--control);
+  stroke-width: 1.5;
+}
+
+.split-stop {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.split-hit {
+  fill: transparent;
+}
+
+.split-hit:hover {
+  fill: var(--surface);
+  fill-opacity: 0.5;
+}
+
+.split-text {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.split-text.strong {
+  fill: var(--ink);
+  font-weight: var(--weight-strong);
+}
+
+/* ------------------------------------------------------------------ scenes: a sky, hills, a sun or a moon */
+
+.scene {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--sky);
+}
+
+.hill {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.hill.far {
+  right: -30%;
+  bottom: -4.25rem;
+  width: 110%;
+  height: 5.75rem;
+  background: var(--hill-far);
+}
+
+.hill.near {
+  left: -35%;
+  bottom: -4.875rem;
+  width: 105%;
+  height: 6rem;
+  background: var(--hill);
+}
+
+/* Heat: two suns, each drawn to its temperature. */
+.heat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.heat-scene {
+  height: 136px;
+}
+
+.heat-scene svg {
+  width: 100%;
+  height: 100%;
+}
+
+.sun-disc {
+  fill: var(--sun);
+}
+
+.sun-disc.pale {
+  fill: var(--sun-pale);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.pair > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.pair dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}
+
+.pair dd {
+  font-size: var(--text-lg);
+  line-height: 1.5rem;
+  font-weight: var(--weight-strong);
+}
+
+/* Across the top of an answer card, cut to the card's own corners. */
+.scene.banner {
+  height: 7.5rem;
+  margin: calc(var(--card-pad) * -1) calc(var(--card-pad) * -1) 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+/* Rest: a night sky. */
+.scene.night {
+  background:
+    radial-gradient(circle at 14% 26%, var(--control) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 34% 14%, var(--control) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 52% 34%, var(--control) 0 1.5px, transparent 2px),
+    radial-gradient(circle at 66% 12%, var(--control) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 90% 20%, var(--control) 0 1px, transparent 1.5px),
+    var(--sunken);
+}
+
+.scene.night .hill.far {
+  background: var(--night-hill-far);
+}
+
+.scene.night .hill.near {
+  background: var(--night-hill);
+}
+
+.moon {
+  position: absolute;
+  right: 20%;
+  top: 1.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--moon);
+  box-shadow: 0 0 0 0.5rem var(--moon-glow);
+}

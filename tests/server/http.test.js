@@ -5,7 +5,8 @@ import { createServer } from 'node:http'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createApp, LIMITS } from '../../server/app.js'
-import { REFRESH_MS } from '../../server/lib/sync.js'
+import { NIGHT, REFRESH_MS } from '../../server/lib/sync.js'
+import { TIMES } from '../../server/serve.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
 import { signSession, verifySession, SESSION_COOKIE } from '../../server/lib/session.js'
@@ -307,15 +308,25 @@ describe('sealed values', () => {
 describe('Vercel settings', () => {
   const settings = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'))
 
-  it('gives a call long enough for a sync, a link and a push', () => {
+  it('gives a call long enough for a sync, a link and a push, and the nightly job its own time with room to spare', () => {
     const { maxDuration } = settings.functions['api/index.js']
-    assert.equal(maxDuration, 60)
+    assert.equal(maxDuration, 300) // the most Vercel gives on its free plan
+    // Five minutes is only allowed with Fluid compute. Without it a deploy with this file is refused above 60.
+    assert.equal(settings.fluid, true)
     const room = 10_000 // for the database, before and after
+    // Whatever a runner waits for still fits in a minute, as it did when a minute was all a call had.
     for (const needed of [LIMITS.syncMs, LIMITS.authMs + LIMITS.firstSyncMs, LIMITS.pushMs]) {
-      assert.ok(needed + room <= maxDuration * 1000)
+      assert.ok(needed + room <= 60_000)
     }
     // A refresh is waited for even when it outlasts the first sync's budget.
     assert.ok(LIMITS.firstSyncMs >= REFRESH_MS)
+    // The nightly job ends its syncs by nightMs. After that come the last saves, each bounded, and Vercel's own
+    // start-up: a minute for both.
+    assert.ok(LIMITS.nightMs + 60_000 <= maxDuration * 1000)
+    // No sync is begun that cannot get its whole time, and a token refresh that has begun always fits in that.
+    assert.ok(NIGHT.syncMs >= REFRESH_MS && NIGHT.syncMs * 3 <= LIMITS.nightMs)
+    // On our own host the job is waited for when the server is told to stop.
+    assert.ok(TIMES.shutdownMs > LIMITS.nightMs && TIMES.answerMs <= 60_000)
   })
 
   it('sends API calls to the function and everything else to the page', () => {

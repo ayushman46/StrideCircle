@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { canonicalFor } from './site.js'
 
 const SITE = 'Stride Circle'
 const FRONT = `${SITE}: how far is safe to run today?`
@@ -7,6 +8,23 @@ export function useTitle(title) {
   useEffect(() => {
     document.title = title ? `${title} | ${SITE}` : FRONT
   }, [title])
+}
+
+/**
+ * Tells a search engine the one full address of a public page, so a copy at another address does not count as a second
+ * page. It is written here and not in index.html, because every address is served that same file. Built without
+ * APP_BASE_URL there is no such link.
+ */
+export function useCanonical(pathname) {
+  useEffect(() => {
+    const href = canonicalFor(import.meta.env.SITE_ORIGIN, pathname)
+    if (!href) return
+    const link = document.createElement('link')
+    link.rel = 'canonical'
+    link.href = href
+    document.head.append(link)
+    return () => link.remove()
+  }, [pathname])
 }
 
 /**

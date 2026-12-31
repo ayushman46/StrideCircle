@@ -76,6 +76,78 @@ export function seeded(seed) {
   }
 }
 
+const AREAS = ['knee', 'calf', 'foot', null]
+
+/** An invented runner: how often, how far, how long since the last run, breaks, one-off long runs, walks, pain. */
+export function randomRunner(random) {
+  const chance = (p) => random() < p
+  const between = (a, b) => a + random() * (b - a)
+  const everyDays = between(0.6, 9)
+  const usualM = between(900, 16000)
+  const pace = between(260, 480)
+  const runs = []
+  let days = chance(0.2) ? between(8, 45) : between(0.05, 4)
+  while (days < 120) {
+    const isLong = chance(0.12)
+    const distanceM = usualM * between(0.6, 1.4) * (isLong ? between(1.3, 3) : 1)
+    const isWalk = chance(0.03)
+    const secs = pace * between(0.93, 1.07) * (isWalk ? 2 : 1)
+    const efforts = chance(0.2) && distanceM >= 5000 ? [effort(5000, Math.round(secs * 5 * between(0.8, 1)))] : []
+    runs.push(makeRun({ startAt: ago(days), distanceM, pace: secs, efforts, isRace: chance(0.04) }))
+    days += chance(0.03) ? between(14, 50) : everyDays * between(0.5, 1.5)
+  }
+  const checkIns = chance(0.5)
+    ? Array.from({ length: 1 + Math.floor(random() * 5) }, () => ({
+        at: ago(between(0, 24)), pain: Math.floor(random() ** 2 * 4), area: AREAS[Math.floor(random() * 4)], side: 'left',
+      }))
+    : []
+  const profile = {
+    goalDistanceM: chance(0.6) ? [5000, 10000, 21097.5, 42195][Math.floor(random() * 4)] : null,
+    pastInjuries: chance(0.3) ? ['knee'] : [],
+    ...(chance(0.25) ? { declaredLongestKm: Math.round(between(2, 25)), declaredLongestAt: ago(between(0, 40)) } : {}),
+  }
+  return { runs: chance(0.05) ? [] : runs, checkIns, profile, nowIso: NOW }
+}
+
+/**
+ * The same kind of runner, with what a watch and the weather add: heart rate, climbing, sleep, how warm it felt, treadmill runs,
+ * race results and a race they told us about. Hot and hilly runs are slower, so every kind of reason comes up.
+ */
+export function inventedRunner(random) {
+  const runner = randomRunner(random)
+  const chance = (p) => random() < p
+  const between = (a, b) => a + random() * (b - a)
+  const has = { hr: chance(0.7), weather: chance(0.75), hills: chance(0.6), sleep: chance(0.5) }
+  const usualHr = between(128, 165)
+  const usualFeel = between(-4, 30)
+  const usualSleep = between(380, 500)
+  const runs = runner.runs.map((run) => {
+    const feel = usualFeel + (chance(0.25) ? between(4, 12) : between(-3, 3)) * (chance(0.2) ? -1 : 1)
+    const climb = chance(0.2) ? between(8, 30) : between(0, 6)
+    const easy = chance(0.15)
+    const slowed = 1 + (has.weather ? Math.max(0, feel - 16) * 0.006 : 0) + (has.hills ? climb * 0.004 : 0) + (easy ? 0.08 : 0)
+    const timerSec = Math.round(run.timerSec * slowed)
+    const pausedSec = chance(0.15) ? Math.round(between(60, 900)) : 0
+    return {
+      ...run,
+      sport: chance(0.05) ? 'treadmill' : 'run',
+      timerSec,
+      pausedSec,
+      elapsedSec: timerSec + pausedSec,
+      avgHr: has.hr ? Math.round(usualHr + between(-5, 5) - (easy ? 12 : 0)) : null,
+      maxHr: has.hr ? Math.round(usualHr + between(12, 25)) : null,
+      weather: has.weather ? weather(Math.round(feel * 10) / 10) : null,
+      elevationGainM: has.hills ? Math.round((run.distanceM / 1000) * climb) : null,
+      sleepMin: has.sleep ? Math.round(chance(0.15) ? between(240, 350) : usualSleep + between(-30, 30)) : null,
+      officialTimeSec: run.isRace && chance(0.7) ? timerSec : null,
+    }
+  })
+  const declaredRace = chance(0.15)
+    ? { distanceM: chance(0.5) ? 5000 : 10000, timeSec: Math.round(between(1100, 3900)), date: ago(between(1, 100)) }
+    : null
+  return { ...runner, runs, profile: { ...runner.profile, declaredRace } }
+}
+
 export function deepFreeze(value) {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value)

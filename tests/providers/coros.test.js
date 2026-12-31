@@ -238,9 +238,49 @@ test('a file limit at COROS keeps the runs already read', async () => {
       },
     },
   })
-  const { runs, partial } = await sync(server)
+  const { runs, partial, filesUsed } = await sync(server)
   assert.equal(runs.length, 1)
   assert.equal(partial, true)
+  assert.equal(filesUsed, 2)
+})
+
+test('a slow-down part way comes back with the wait COROS asked for', async () => {
+  let files = 0
+  const activities = [1, 2, 3].map((n) => ({ id: `run-${n}`, type: 100, start: daysAgo(n) }))
+  const server = corosServer({
+    activities,
+    tools: {
+      queryActivityFitFileDownloadUrls: ({ labelId }) => ((files += 1) > 1
+        ? new Response('', { status: 429, headers: { 'Retry-After': '1800' } })
+        : text(`https://files.coros-cdn.com/${labelId}.fit`)),
+    },
+  })
+  const answer = await sync(server)
+  // Before, the wait was dropped, and the next sync of anybody called COROS again at once.
+  assert.deepEqual([answer.runs.length, answer.partial, answer.retryAfterSec], [1, true, 1800])
+  // With nothing read yet the error itself carries it, as before, and now also how many files were asked for.
+  files = 1
+  await assert.rejects(sync(server), (error) => error.code === 'rate_limited' && error.retryAfterSec === 1800 && error.filesUsed === 1)
+})
+
+test('a sync asks for no more files than the day has left, and says when that is why it stopped', async () => {
+  const activities = Array.from({ length: 12 }, (_, i) => ({ id: `run-${i}`, type: 100, start: daysAgo(i + 1), fit: { seconds: 30 } }))
+  const asked = (server) => server.toolCalls.filter((call) => call.name.includes('Fit')).length
+  for (const [maxFiles, read, fileLimit] of [[5, 5, true], [0, 0, true], [12, 12, undefined], [1000, 12, undefined], [-3, 0, true]]) {
+    const server = corosServer({ activities })
+    const answer = await sync(server, { maxFiles })
+    assert.deepEqual([answer.runs.length, answer.filesUsed, asked(server), answer.fileLimit], [read, read, read, fileLimit], String(maxFiles))
+    assert.equal(answer.partial, read < 12)
+  }
+  // The most one sync takes stays 40, whatever the caller says is left.
+  const many = Array.from({ length: 50 }, (_, i) => ({ id: `run-${i}`, type: 100, start: daysAgo(1 + Math.floor(i / 3), String(20 - (i % 3)).padStart(2, '0')), fit: { seconds: 30 } }))
+  const server = corosServer({ activities: many })
+  const answer = await sync(server, { maxFiles: 1000 })
+  assert.deepEqual([answer.filesUsed, asked(server), answer.fileLimit, answer.partial], [40, 40, true, true])
+  // With nothing new to fetch, an empty allowance stops nothing.
+  const known = corosServer({ activities })
+  assert.deepEqual(await sync(known, { maxFiles: 0, knownIds: activities.map((a) => a.id) }), { runs: [], partial: false, filesUsed: 0 })
+  assert.equal(provider(known).filesPerDay, 50) // what COROS gives one person in 24 hours
 })
 
 test('broken and missing files are skipped, and the rest still arrive', async () => {
@@ -351,6 +391,18 @@ test('disconnecting revokes the refresh token', async () => {
   assert.deepEqual(server.calls[0].form(), { token: 'refresh-secret', token_type_hint: 'refresh_token', client_id: 'client-1' })
 })
 
+test('a token COROS no longer knows counts as revoked, a refused app does not', async () => {
+  const answering = (status) => corosServer({ onRequest: (call) => (call.path === '/oauth2/revoke' ? json({ error: 'x' }, status) : null) })
+  await provider(answering(400)).revoke({ tokens: TOKENS, meta: META })
+  // 401 says who we are was not accepted. The token may still open the runner's account, so this is no confirmation.
+  // Before, it was taken as done.
+  const refused = answering(401)
+  await assert.rejects(provider(refused).revoke({ tokens: TOKENS, meta: META }), (error) => error.code === 'reconnect' && !/secret/.test(error.message))
+  assert.equal(refused.calls.length, 1)
+  await assert.rejects(provider(answering(403)).revoke({ tokens: TOKENS, meta: META }), { code: 'denied' })
+  await assert.rejects(provider(answering(503)).revoke({ tokens: TOKENS, meta: META }), { code: 'temporary' })
+})
+
 test('a write tool cannot be called, and nothing is sent', async () => {
   const server = corosServer()
   const client = createMcpClient({ http: createHttp({ fetchImpl: server.fetchImpl }), url: `${US}/mcp`, accessToken: 'access-secret' })
@@ -418,7 +470,7 @@ test('a lost session is opened again once', async () => {
       return new Response('', { status: 404 })
     },
   })
-  assert.deepEqual(await sync(server), { runs: [], partial: false })
+  assert.deepEqual(await sync(server), { runs: [], partial: false, filesUsed: 0 })
   assert.equal(server.calls.filter((call) => call.path === '/mcp' && call.json().method === 'initialize').length, 2)
 })
 
@@ -462,7 +514,8 @@ test('activities without a file never block the runs behind them', async () => {
   assert.deepEqual(some.runs.map((run) => run.providerRunId), ['run-4', 'run-5'])
   assert.equal(some.partial, false)
   // When every file is refused the tool itself may have changed, so nothing is marked as done.
-  assert.deepEqual(await sync(refuse(activities.map((a) => a.id))), { runs: [], partial: true })
+  // Asking counts towards the day's files at COROS whether or not a file came back.
+  assert.deepEqual(await sync(refuse(activities.map((a) => a.id))), { runs: [], partial: true, filesUsed: 5 })
 })
 
 test('a busy or misdirected file host costs one run, not the sync', async () => {

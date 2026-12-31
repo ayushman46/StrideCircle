@@ -1,0 +1,12 @@
+/* Our accuracy. Everything here starts with .accuracy-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+/* The races that finished outside our range: the empty part of the lane. */
+.accuracy-page .swatch.rest {
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1.5px var(--control);
+}
+
+.accuracy-page .key {
+  justify-content: flex-start;
+  gap: var(--space-1) var(--space-5);
+}

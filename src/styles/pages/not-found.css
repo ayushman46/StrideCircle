@@ -1,0 +1,9 @@
+/*
+  The page for an address that leads nowhere. Everything here starts with .not-found-page: a page's stylesheet stays
+  loaded after the visitor moves on.
+*/
+
+/* Some air above the one card, so it does not sit hard under the header. */
+.not-found-page {
+  padding-top: var(--space-2);
+}

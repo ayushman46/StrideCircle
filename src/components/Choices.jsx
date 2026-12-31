@@ -1,6 +1,10 @@
 import { useId } from 'react'
 
-/** A labelled group of plates. `multiple` turns radios into checkboxes and `value` into an array. */
+/**
+ * A labelled group of choices. `multiple` turns radios into checkboxes and `value` into an array.
+ * `columns` is two, three, four or five across, or 'segments' for one pill with a few short choices in it.
+ * Add 'wordy' to three across when each is a few words: 'three wordy'.
+ */
 const Choices = ({ legend, hint, options, value, onChange, columns = 'four', multiple = false, hideLegend = false }) => {
   const name = useId()
   const hintId = `${name}-hint`

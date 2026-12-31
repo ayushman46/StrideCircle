@@ -55,6 +55,49 @@ describe('STORE=sample', () => {
     assert.deepEqual([one.logs, two.logs, one.requests, two.requests], [[], [], [], []])
   })
 
+  it('starts the sample runner\'s days where the visitor is, not where the server is', async () => {
+    // 00:50 on 31 December in India. For the server it is still 19:20 on the 30th.
+    const AT = '2026-12-30T19:20:00.000Z'
+    const open = async (body, instance = createInstance({}, AT)) => {
+      const browser = createBrowser(instance)
+      assert.equal((await browser.post('/demo', body)).status, 201)
+      return browser
+    }
+    const firstDay = async (browser) => (await browser.get('/plan')).json.plan.days[0].dateIso
+    const india = await open({ utcOffsetMin: 330 })
+    assert.equal(await firstDay(india), '2026-12-31') // was 2026-12-30
+    const { runs } = (await india.get('/runs')).json
+    assert.ok(runs.length > 10 && runs.every((run) => run.utcOffsetMin === 330 && run.startAt <= AT))
+    assert.equal((await india.me()).user.profile.utcOffsetMin, 330)
+    assert.equal((await india.get('/today')).json.safe.status, 'ok')
+    assert.equal((await india.get('/race?distanceM=5000')).json.history.total, 1)
+    // The runs are at the same hours of the visitor's day as they are for a visitor in UTC.
+    const utc = await open(undefined)
+    assert.equal(await firstDay(utc), '2026-12-30')
+    const hours = (list, offsetMin) => list.map((run) => new Date(Date.parse(run.startAt) + offsetMin * 60_000).toISOString().slice(11, 16))
+    assert.deepEqual(hours(runs, 330), hours((await utc.get('/runs')).json.runs, 0))
+
+    // Another instance builds the same runner from the cookie alone, zone included.
+    const elsewhere = moveTo(createInstance({}, AT), india)
+    for (const path of ['/plan', '/today', '/runs', '/race?distanceM=5000', '/records', '/checkins', '/me']) {
+      assert.deepEqual((await elsewhere.get(path)).json, (await india.get(path)).json, path)
+    }
+    // West of UTC it can still be the day before.
+    const hawaii = await open({ utcOffsetMin: -600 }, createInstance({}, '2026-12-31T05:00:00.000Z'))
+    assert.equal(await firstDay(hawaii), '2026-12-30')
+    // Anything that is not a real zone is ignored, and the sample follows UTC as it did.
+    for (const utcOffsetMin of [100000, -721, 5.5, '330', null, {}, 'Asia/Kolkata']) {
+      assert.equal(await firstDay(await open({ utcOffsetMin })), '2026-12-30', JSON.stringify(utcOffsetMin))
+    }
+    // A zone the visitor did not sign cannot be put into the cookie afterwards.
+    const [name, value] = [...india.jar][0]
+    const forged = createBrowser(createInstance({}, AT))
+    const [payload, signature] = value.split('.')
+    const changed = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url')), tz: 0 })).toString('base64url')
+    forged.jar.set(name, `${changed}.${signature}`)
+    assert.equal((await forged.me()).user, null)
+  })
+
   it('builds one runner when a page asks for everything at once', async () => {
     const first = createBrowser(createInstance())
     await first.post('/demo')

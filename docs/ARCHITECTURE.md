@@ -117,22 +117,28 @@ nameUser(id, displayName)                                                       
 mergeProfile(id, patch, defaults)                                                          // atomic: patch wins, then stored, then defaults
 endSessions(id, iso)                                                                       // sessions that began before this are refused
 upsertConnection({ userId, provider, providerUserId, tokens, meta }) listConnections(userId, { includeUnlinked }) getConnection(userId, id)
-findConnection(provider, providerUserId) updateConnection(id, patch, { linkId }) deleteConnection(userId, id) listActiveConnections({ limit })
+findConnection(provider, providerUserId) updateConnection(id, patch, { linkId }) deleteConnection(userId, id)
+listActiveConnections({ limit, dueAt, offset })                                                  // the nightly line, see Sync. No tokens
 unlinkConnection(userId, id)                                                               // leaves only the account id, status 'unlinked'
 claimSync(connectionId, nowIso, minIntervalSec) -> boolean                                  // atomic
-upsertRuns(userId, runs) -> { added, updated } listRuns(userId, { sinceIso, limit }) getRun(userId, id) updateRun(userId, id, patch) deleteRuns(userId, ids) deleteRunsByProvider(userId, provider)
-addCheckIn listCheckIns(userId, { sinceIso }) deleteCheckIn(userId, id)
-savePrediction (one per user, distance and day) listPredictions(userId)                    // goes with the run it was worked out from
+upsertRuns(userId, runs) -> { added, updated } getRun(userId, id) updateRun(userId, id, patch) deleteRuns(userId, ids) deleteRunsByProvider(userId, provider)
+listRuns(userId, { sinceIso, beforeIso, limit, outline })                                  // newest first. outline: only what the records need
+listRaceRuns(userId)                                                                       // marked races, and any copy that started within 6 minutes
+addCheckIn(row, { max }) -> the check-in                                                   // the same answers within a minute give the one already there. Fails with `full` at max
+listCheckIns(userId, { sinceIso, beforeIso, runIds }) deleteCheckIn(userId, id)
+savePrediction(row, { slack }) -> boolean                                                  // saved only when it differs from the last one for that distance
+listPredictions(userId) listRangesBefore(userId, [{ startAt, distanceM }])                 // the second: the last range before each race, and nothing else
 addConsent({ userId, kind, granted, version, at }) listConsents(userId)                    // append-only
 upsertSleep(userId, provider, nights) -> ids listSleep(userId, { sinceIso })               // night: { id, provider, date, minutes }
 deleteSleep(userId, ids) deleteSleepByProvider(userId, provider)
-countHit(key, windowSec) -> number so far deleteLimitsBefore(iso)                          // atomic, see Limits
+countHit(key, windowSec, by = 1) -> number so far deleteLimitsBefore(iso)                  // atomic, see Limits
+getHits(keys, nowIso) -> sum of the windows still open                                     // files a brand handed out, see Sync
 setWait(key, untilIso) getWait(key) -> iso or null                                         // a brand asked us to wait, see Sync
 addNotice({ userId, title, body, at }) markNoticeRead(userId, noticeId, iso)               // no userId: for everybody
 listNotices(userId) -> [{ id, title, body, at, isPersonal, readAt }]
 markVisit(userId, day)                                                                     // one row per user per day
 getProviderClient(key) saveProviderClient(key, value)                                      // COROS client registration
-accuracySummary() -> { races, inside, runners }                                            // latest 3 races of each runner, no sample runners
+accuracySummary() -> { races, inside, runners }                                            // latest 3 races of each runner, no sample runners. One SQL function
 ```
 `tokens` is always an encrypted string. The store never sees plain tokens. User = `{ id, displayName, isDemo, profile, sessionsValidFrom, createdAt }`.
 
@@ -142,6 +148,44 @@ Connection `status` is `active`, `reconnect` or `unlinked`. An unlinked record i
 Two imports of one run never undo each other: every write gives the run a new `rev`, and an import writes only while `rev` is the one
 it read, or else merges again with what is there now. After six tries it fails with `busy`, so nothing is lost in silence.
 `coarseIds` are the runs this link already fetched that came without full detail.
+
+The SQL functions (`sc_count_hit`, `sc_merge_profile`, `sc_add_check_in`, `sc_save_prediction`, `sc_ranges_before`, `sc_race_runs`,
+`sc_accuracy`, `sc_fastest_sec`) all have a fixed empty `search_path` and can be run by `service_role` only. `sc_accuracy` repeats the rules
+of `scorePredictions` in SQL. The tests in this folder run a JavaScript stand-in for each, so after changing one, run the store contract
+against a real Postgres too: the functions were last checked that way, and `sc_accuracy` against the engine on 660 invented sets of runners,
+on 31 December 2026. A second check that day, on Postgres 15, found what the stand-ins could not: four requests saving the same range at
+the same moment added four rows. `sc_save_prediction` now lets one runner's ranges in one at a time, as `sc_add_check_in` does (4 at
+once give 1 row, 6 different check-ins racing for 3 places give 3). The Race page and the public figure go by the same range in every
+store: the last one before the race that has a fast and a slow end, and the lower id of two saved at the same moment.
+
+The setup script (`sql/001_stride_circle.sql`) is run by hand, on a new database or on one made from an earlier copy of it, and changes
+everything or nothing (`begin` to `commit`). A table that is there is left as it is, so **a new column never goes into a table's list**:
+it is added below the table with `add column if not exists`, which serves both. What an earlier copy made and this one no longer has is
+dropped by name. The version before this rule failed on every older database at the first index that named a new column, and left the
+one-range-a-day key on `sc_predictions` in place. `tests/server/schema.test.js` holds the rule. The script was run on databases made from
+both earlier copies and gave the same columns, keys, indexes, functions and rights as a new one, 216 lines compared. Adding the
+`fast_splits` column rewrites `sc_runs` under a lock: seconds for thousands of runs, so run it in a quiet hour once there are many.
+
+### What a page reads
+
+No page reads a runner's whole history except the records and the download. `server/lib/runner.js` has one loader for each need.
+
+| Page | Reads | Why that is enough |
+| --- | --- | --- |
+| Today, Plan, Race, pain on Check in, saving ranges after a sync | Runs and check-ins of the last 150 days (`loadRunner`) | Safe distance looks back 30 days, the race range 90, and the last run is compared with the 120 days before it and may itself be four weeks old |
+| the same, for somebody back from a break | Also the 30 runs before those, when fewer than 30 of the loaded ones are older than 3 weeks | A break is judged by the last 12 starts and 10 distances before it. This is also the cheap check that older runs exist |
+| the same, with pain that goes on | Also check-ins further back while a spell of pain reaches the oldest one read, and the runs of the 38 days before it began | `painPattern` names the runs from the week before the pain first appeared, however long ago |
+| One run | That run, the 123 days before it, the check-ins made on it (`loadRun`) | `explainRun` compares it with the 120 days before |
+| Last run on Today, when it is more than 27 days old | As for one run | The 150 days would not hold all it is compared with |
+| Runs | The newest runs up to the limit, and the copies of the last one (`loadLatestRuns`) | |
+| Records | Every run in outline: no name, weather, heart rate or position, and of the kilometre times only those under 2:05 (`loadOutline`) | A record can be from any year. The kilometre times only decide whether a recording was a bike ride |
+| Race history | The marked races with their copies (`sc_race_runs`), and the last range before each (`sc_ranges_before`) | |
+| Check in, the list | Every check-in, 2,000 at most | It is the one place to delete them from |
+| Download | Everything, 400 runs at a time, sent in pieces | Any size works: one answer may not be over 4.5 MB on Vercel |
+
+`tests/server/window.test.js` asks every page for 15 invented runners on 4 days each and compares the answers with what the whole history
+gives. One thing differs on purpose: which recordings count as a walk, a ride or a watch left on is judged by the runner's usual pace
+and longest run in what was loaded, not over all their years.
 
 ### Limits
 
@@ -156,13 +200,15 @@ account id. The nightly job deletes finished windows. An IPv6 address counts as 
 | `state` | sign-in | 1 in 20 min | Refuses. This is what makes a sign-in work once. Letting it through would allow a copied cookie to be used again. |
 | `invite` | address | 10 codes an hour | Refuses. Otherwise codes could be guessed while the database is down. |
 | `demo` | address | 10 an hour | Refuses. Every sample runner is some hundred new rows. |
-| `accuracy` | address | 60 in 10 min | Refuses. It reads every race, which is the last thing a struggling database needs. |
+| `accuracy` | address | 60 in 10 min | Refuses. The figure is added up at most once in ten minutes per server instance (`sc_accuracy`, one statement), and the answer may be cached for an hour. |
 | `wording` | runner | 20 an hour | Refuses. It costs money, and the runner still gets the text written by code. |
 | `consent` | runner | 20 times AI on, a day | Refuses. Turning AI off is never limited. |
 | `write` | runner | 60 saves in 10 min | Allows. A runner's own words should not be lost because a count failed. Logging out and deleting are never limited. |
 | `sync` | runner | 10 in 10 min | Allows. `claimSync` already keeps syncs of one link apart. |
 
-A runner can hold 2,000 check-ins. After that `POST /api/checkins` answers 409 `check_ins_full`.
+A runner can hold 2,000 check-ins. After that `POST /api/checkins` answers 409 `check_ins_full`. The same answers sent again within a
+minute, by a double tap or a retry, are answered with the check-in already saved. Both rules are one function in the database
+(`sc_add_check_in`), which lets one runner's check-ins in one at a time.
 The database gets 8 seconds for each answer, and a read that ran out of time is not tried again.
 
 ### STORE=sample
@@ -175,6 +221,9 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - A request can reach a server instance that never saw the runner. Their session cookie is marked `sample`. From it that instance builds
   the same runner again, with the same user id and the same run ids: ids are a hash of the user id and the run's own number.
 - What a visitor adds stays on the instance that got it, and may be gone on the next request. That is never an error.
+- `POST /api/demo { utcOffsetMin }` builds the runner around the visitor's day, not the server's: just after midnight in India it is
+  still yesterday in UTC, and the plan would start a day early. The offset is checked like the one on a profile, ignored when it is not
+  valid, and carried in the signed cookie so that every instance builds the same runner.
 - A sample session lasts one day and is not renewed, so its dates never look old. An instance holds at most 100 runners and lets go of
   the one unseen for longest, who is built again on return.
 - Moving to `STORE=supabase` needs nothing else: sample cookies match no one there and count as signed out.
@@ -185,12 +234,37 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - Only runs with detail `samples` count as known. Others are asked for again for 3 days, and once after each new link.
 - When two brands have a figure for one night, the longest counts. A watch taken off halfway reports too little.
 - `fetchRuns` gets the runner's `utcOffsetMin` as a fallback, for files that do not say which time zone they are in.
-- A call has 60 seconds (`maxDuration` in `vercel.json`). The budgets in `server/app.js` must fit inside it.
-- The nightly job runs 15 syncs side by side, each for at most 15 seconds, and starts none in the last 13 of its 45 seconds. That leaves
-  32 seconds to start in. At 4 seconds each that is 8 per lane, or 120 a night, so 100 links take one night. At 10 seconds it is about 60,
-  so two nights. If every brand hangs it is 3 per lane, or 45, so three nights. Starting a sync puts a link at the back of the line,
-  whatever comes of it, so a link waits at most (links / links per night) nights, rounded up. No run is lost by waiting, because a sync looks back to
-  14 days before the last complete one. `tests/server/sync.test.js` plays this out with 100 and 200 links.
+- A call has 300 seconds (`maxDuration` in `vercel.json`, the most on Vercel's free plan, and only with `"fluid": true`). What a runner
+  waits for still fits in 60: the budgets are in `server/app.js`. Only the nightly job uses more, 240 seconds (`nightMs`), which leaves a
+  minute for the last saves. `tests/server/http.test.js` holds these numbers together, and the 250 seconds our own server waits when stopped.
+- The nightly job (`NIGHT` in `server/lib/sync.js`) runs 40 syncs side by side, each for at most 30 seconds, reads 3,000 links at a time, and
+  starts none in the last 30 of its 240 seconds. At 3 seconds a runner that is about 2,800 a night, at 10 seconds 880, at 25 seconds 360.
+  Before, with 15 lanes and 45 seconds, it was 165 and 60, and a sync that needed more than 15 seconds never finished.
+- The line is ordered by when a link was last brought fully up to date (`caught_up_at`, never first). Only a sync that finished moves a link
+  to the back. One that failed or was cut short keeps its place, so nobody loses a round to a bad night. No run is lost by waiting, because
+  a sync looks back to 14 days before the last complete one.
+- A link that failed is left alone by the nightly job for 5 hours, then 10, 20, 40 and from then on 70 (`sync_retry_at`), so the first
+  failures are tried again the next night and a link that never works costs a turn every third night. Failed links get every fifth turn.
+  After 8 failures in a row with nothing working between them, a brand is left alone for the rest of that night, so a brand that is down
+  costs 30 seconds and not the night. A sync that works sets all of this back.
+- Links the job could not move stay at the front of the line: a brand that is down or asked for a pause, a sync cut short. When they fill
+  a whole read, the job reads on behind them (`offset`), up to ten reads while there is time. Before, 3,000 such links in front meant the
+  runners of every other brand were not reached for as long as that lasted. Nobody is tried twice in one night.
+- Vercel may miss a night or start the job twice. A missed night costs nothing but the day: the line keeps its order. Two jobs at once
+  cannot sync one link twice, because a sync starts with a claim only one of them gets, but together they run 80 syncs side by side.
+  There is no limit on how many of the 40 go to one brand. No brand documents one, so this is a decision still to take.
+- After a sync that failed, the runner may try again after 5 minutes instead of the brand's full pause (`sync_free_at`). Not when the brand
+  asked us to slow down: then its own pause stands. And not when the brand had answered and the failure was in our own saving: that poll
+  was served, and COROS allows one an hour. Linking again clears every wait, so the runs missed meanwhile come in at once. Both the
+  5 minutes after a failure at the brand and the clean slate after linking again can mean a second COROS poll within the hour.
+- COROS hands out 50 files for one person in 24 hours. Every sync counts the files it asked for, also when it failed, under a keyed hash
+  per watch account and hour, and the next sync is told how many of the 50 are left in the last 25 hours. A sync that stops there says
+  so (`moreToCome`, and a message), and `/api/me` says `moreToCome` on the link until a sync has finished.
+- Race ranges are saved after every sync, after the runner changes an answer or a race time, and when the Race page shows one. Only when
+  the range differs from the last one saved for that distance. A range nobody is looking at grows about a second a day as its run gets
+  older: that alone is not saved until it adds up to 0.5% of the middle time. What the Race page shows is saved exactly, so "we said" is
+  always a range the runner could have seen. Over two invented years that is 0.6 rows a night for a runner who never opens the page and
+  2.4 for one who opens it every day, where it was 4.
 - The nightly job also renews tokens on links it does not sync: brands that push runs, and runners who have yet to agree to new wording.
   Otherwise they run out for good after some months, and we could no longer ask the brand to end our access. It tries each link once in
   12 hours. A link whose tokens can no longer be renewed is marked `reconnect`. Pushed runs still arrive on it.
@@ -217,18 +291,18 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/me` | `{ user: { id, displayName, isDemo, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
+| `GET /api/me` | `{ user: { id, displayName, isDemo, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
 | `GET /api/providers` | `{ providers: [{ id, name, status, note, sendsHistory }] }`, status `ready`, `needs_setup`, `awaiting_approval`, `later` |
 | `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Must be opened from one of our pages (`Sec-Fetch-Site`, or `Referer` in older browsers), otherwise it goes to `/connect`. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`; the callback adds `denied`, `already_linked` and `invite`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
 | `GET /api/connect/:provider/callback` | 302 to `/welcome` (new) or `/today`; errors go to `/connect?error=<code>` |
 | `DELETE /api/connections/:id?runs=keep\|delete` | `{ ok, unconfirmed }`. Revokes at the brand first. The account id can stay behind, see Privacy. |
 | `POST /api/invite` | body `{ code }` -> `{ ok: true }` and a cookie for one hour. 400 `bad_invite`, 429 `too_many`. |
 | `POST /api/notices/:id/read` | `{ ok: true }`. The runner has read that notice. 404 when it is not one of theirs. |
-| `POST /api/demo` | Creates a sample runner. 404 unless `DEMO_MODE=true` (dev default) or `STORE=sample`. |
+| `POST /api/demo` | body `{ utcOffsetMin }`, optional: the browser's minutes east of UTC. Creates a sample runner whose days are the visitor's. 404 unless `DEMO_MODE=true` (dev default) or `STORE=sample`. |
 | `POST /api/logout` | `{ ok, everywhere }`. Signs out every device and every copy of the cookie. `everywhere` is false when only this browser could be signed out (`STORE=sample`, or a database fault). |
 | `PUT /api/profile` | body: any Profile fields -> `{ profile }` |
 | `PUT /api/consents` | body `{ ai: boolean }`, `{ storage: true }` or both -> `{ consents, needsConsent }`. `storage: false` is a 400: stopping means unlinking or deleting. |
-| `POST /api/sync` | `{ results: [{ provider, status, added, message }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent` |
+| `POST /api/sync` | `{ results: [{ provider, status, added, message, moreToCome }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent`. `moreToCome` is true on an `ok` that was cut short, by time or by the brand's files of the day |
 | `GET /api/today?plannedKm=` | `{ safe, weekly, pain, lastRun: { run, explanation, checkedIn } or null, sync: { lastSyncAt } }` |
 | `GET /api/runs?limit=` | `{ runs }` |
 | `GET /api/runs/:id` | `{ run, explanation, checkIn }` |
@@ -238,9 +312,9 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `GET /api/race?distanceM=` | `{ race, history: scorePredictions result }` |
 | `POST /api/checkins` / `GET` / `DELETE /api/checkins/:id` | `{ checkIn, pain }` / `{ checkIns, pain }` / `{ ok }` |
 | `GET /api/plan` | `{ plan }` |
-| `GET /api/export` | JSON download of everything held on the runner, without tokens |
+| `GET /api/export` | JSON download of everything held on the runner, without tokens. Sent in pieces, `runs` last. If it breaks off half way the connection is cut, so the browser reports a failed download |
 | `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |
-| `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races |
+| `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is sent on to the plain address (302, not cached, not counted, nothing added up), so a decorated link still ends at the figure and nobody can fill the shared cache or get past it |
 | `POST /api/webhooks/garmin/:secret` | 200 |
 | `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET` |
 
@@ -259,6 +333,10 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 - **Unlinking.** `unconfirmed` lists the brand ids that did not confirm that our access ended, such as `['coros']`, and is `[]` when all did.
   Tell the runner to remove Stride Circle in that brand's own app. Our side is done either way: the tokens are deleted.
 - **Export.** `receivers` is `[{ company, received, since? }]`: every company that may have received something of this runner.
+- **More to come.** After linking, `connections[].moreToCome` is true while the first sync has not reached the end, for example because
+  COROS hands out 50 files a day. Say that more runs will arrive over the next nights.
+- **Check-ins.** `GET /api/checkins` lists them all. `pain` there, and everywhere else, is worked out from the last 150 days and from
+  the whole of any pain that is still going on.
 
 ## Brands
 

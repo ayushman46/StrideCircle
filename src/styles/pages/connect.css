@@ -1,0 +1,76 @@
+/*
+  Link your watch. Everything here starts with .connect-page: a page's stylesheet stays loaded after the visitor
+  moves on, so an unscoped rule would leak into the next page.
+*/
+
+/* What has to happen before the buttons work. */
+.connect-page .tick-first {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+/* The sentence about invitations ends in a button that reads as a link. It stays in the line. */
+.connect-page p > .link-button {
+  display: inline;
+  min-height: 0;
+  padding-block: var(--space-3);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+}
+
+/* ------------------------------------------------------------------ brands */
+
+.connect-page .brands {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.connect-page .brand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The letter and the name stay together; the chip drops under them when the three do not fit on one line. */
+.connect-page .brand-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.connect-page .brand-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-lg);
+  line-height: 1.5rem;
+  letter-spacing: var(--tracking-tight);
+}
+
+.connect-page .later {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.connect-page .later b {
+  color: var(--ink);
+}
+
+@media (min-width: 65rem) {
+  /* Side by side, the boxes are no longer above the buttons. */
+  .connect-page.two-up .when-stacked {
+    display: none;
+  }
+}

@@ -1,0 +1,65 @@
+/* Race. Everything here starts with .race-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+/* An answer that is about to be replaced: its words and its drawing fade, the choice of distance stays sharp. */
+.race-page [aria-busy='true'] .answer-head,
+.race-page [aria-busy='true'] .range,
+.race-page [aria-busy='true'] .answer-body,
+.race-page [aria-busy='true'] .numbers {
+  opacity: 0.7;
+}
+
+/* Adding a race time. The focus moves here from code when the form opens and closes. */
+.race-page .slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.race-page .slot > .button {
+  justify-self: start;
+}
+
+/* How each past range did: the race, the range with the time on it, and one sentence. */
+.race-page .past > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.race-page .past > li:first-child {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.race-page .past > li > * + * {
+  margin-top: 0;
+}
+
+/* "half marathon, 8 December 2026" opens a row here, so it starts with a capital. */
+.race-page .past .when b::first-letter {
+  text-transform: uppercase;
+}
+
+/* Under an error, the distances still on offer. */
+.race-page.after-error {
+  margin-top: var(--stack);
+}
+
+.race-page .credit {
+  padding-inline: var(--space-1);
+}
+
+.race-page .credit:empty {
+  display: none;
+}
+
+@media (max-width: 44.99rem) {
+  .race-page .slot > .button {
+    justify-self: stretch;
+  }
+}
+
+.race-page.after-error > .text-link,
+.race-page.after-error > .sources {
+  margin-inline: var(--space-1);
+}

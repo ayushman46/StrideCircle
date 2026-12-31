@@ -1,0 +1,191 @@
+/* One run. Everything here starts with .run-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+/* ------------------------------------------------------------------ the reasons we found */
+
+.run-page .reasons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.run-page .reasons > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--line);
+}
+
+.run-page .reasons > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.run-page .reasons > li:last-child {
+  padding-bottom: 0;
+}
+
+/* A picture, how strong the reason is, and its name. */
+.run-page .reason-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.run-page .reason-label {
+  flex: 1 1 7.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* The engine names a reason in the middle of a sentence ("heat"). Here it stands alone, so it starts with a capital. */
+.run-page .reason-name {
+  display: inline-block;
+  min-width: 0;
+}
+
+.run-page .reason-name::first-letter {
+  text-transform: uppercase;
+}
+
+/* Two lengths of time, drawn: the night before against the usual night. */
+.run-page .bars {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.run-page .bars dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}
+
+.run-page .bars dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-strong);
+}
+
+.run-page .bars svg {
+  width: 100%;
+}
+
+.run-page .bar {
+  fill: var(--accent);
+}
+
+.run-page .bar.usual {
+  fill: var(--accent-quiet);
+}
+
+/* ------------------------------------------------------------------ the answer again, in the words of an AI */
+
+/* A second, smaller thing to do, on the bare page under the answer. What comes back is a card of its own. */
+.run-page .ai-wording {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.run-page .ai-wording > .link-button {
+  margin-inline: var(--space-1);
+}
+
+.run-page .ai-said {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-self: stretch;
+  gap: var(--space-2);
+}
+
+.run-page .ai-said:empty {
+  display: none;
+}
+
+.run-page .ai-said > .field-error {
+  padding-inline: var(--space-1);
+}
+
+/* ------------------------------------------------------------------ clock time and watch time */
+
+.run-page .clock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.run-page .clock > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.run-page .clock dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.run-page .clock dd {
+  margin-left: auto;
+  font-weight: var(--weight-strong);
+  font-size: var(--text-2xl);
+  line-height: var(--lh-2xl);
+  letter-spacing: var(--tracking-tight);
+}
+
+/* The plain facts start with a capital too: "Average heart rate 150". */
+.run-page .fact {
+  display: inline-block;
+}
+
+.run-page .fact::first-letter {
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------ how you felt, and whether it was a race */
+
+/* Two questions in one card, with a hairline between them. */
+.run-page .part,
+.run-page .race-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.run-page .race-form {
+  gap: var(--space-5);
+}
+
+.run-page .raced::first-letter {
+  text-transform: uppercase;
+}
+
+/* The drawer under the splits ends the card, so the card's own padding is enough under it. */
+.run-page .card > .splits:last-child {
+  margin-bottom: calc(var(--space-3) * -1);
+}
+
+/* ------------------------------------------------------------------ desk: the aside is as narrow as a phone */
+
+@media (min-width: 65rem) {
+  /* The same inner edge as the answer card above it. */
+  .run-page .ai-said > .card {
+    --card-pad: var(--space-8);
+  }
+
+  .run-page .aside .actions > .button {
+    flex: 1 1 100%;
+  }
+}

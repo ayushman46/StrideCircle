@@ -1,5 +1,7 @@
 // One rule for both drivers: how a freshly imported run meets the copy already stored.
 
+import { FASTEST_KM_SEC } from '../../shared/engine/util.js'
+
 export const RUN_FIELDS = [
   'startAt', 'utcOffsetMin', 'name', 'sport', 'distanceM', 'elapsedSec', 'timerSec', 'pausedSec', 'pauseCount',
   'elevationGainM', 'avgHr', 'maxHr', 'startLat', 'startLon', 'efforts', 'splits', 'detail', 'weather', 'sleepMin',
@@ -16,7 +18,7 @@ const canonical = (value) =>
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
       : item,
   )
-const same = (a, b) => canonical(a) === canonical(b)
+export const same = (a, b) => canonical(a) === canonical(b)
 
 const DEFAULTS = { utcOffsetMin: 0, name: 'Run', sport: 'run', efforts: [], splits: [], detail: 'summary' }
 
@@ -43,3 +45,33 @@ export const mergeStoredRun = (existing, incoming) => {
 
 /** The last copy wins when one import lists the same run twice. */
 export const uniqueByKey = (items, keyOf) => [...new Map(items.map((item) => [keyOf(item), item])).values()]
+
+/**
+ * What the records page needs of every run a runner ever made: enough to tell copies of one run apart, to tell a
+ * run from a bike ride, and the fastest stretches. `splits` holds only the kilometres no human could have run.
+ */
+export const OUTLINE_FIELDS = [
+  'startAt', 'utcOffsetMin', 'sport', 'distanceM', 'elapsedSec', 'timerSec', 'pausedSec', 'elevationGainM', 'avgHr',
+  'efforts', 'splits', 'detail', ...RACE_FIELDS,
+]
+export const fastSplits = (splits) => splits.filter((split) => typeof split?.sec === 'number' && split.sec < FASTEST_KM_SEC)
+
+/**
+ * Whether a race range is the one saved last, so it need not be saved again. With `slack`, a share of the middle
+ * time, the three times may each have moved that far. The same rule as sc_save_prediction in the schema.
+ */
+export const sameRange = (last, fresh, slack = 0) =>
+  same(last.confidence ?? null, fresh.confidence ?? null) &&
+  same(last.basis ?? null, fresh.basis ?? null) &&
+  ['lowSec', 'midSec', 'highSec'].every((field) => Math.abs(last[field] - fresh[field]) <= slack * last.midSec)
+
+/**
+ * The range a race is checked against: the last one saved before it started, for that distance give or take 1%.
+ * A range without a fast or a slow end says nothing and is passed over, as the public figure passes over it.
+ * Two ranges saved at the same moment: the one with the lower id, in every store.
+ */
+export const rangeBefore = (ranges, { startAt, distanceM }) =>
+  ranges
+    .filter((range) => Math.abs(range.distanceM / distanceM - 1) <= 0.01 && Date.parse(range.madeAt) < Date.parse(startAt))
+    .filter((range) => range.lowSec > 0 && range.highSec > 0)
+    .sort((a, b) => Date.parse(b.madeAt) - Date.parse(a.madeAt) || (a.id < b.id ? -1 : 1))[0] ?? null

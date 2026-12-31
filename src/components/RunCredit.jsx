@@ -5,7 +5,7 @@ import { brandsBehind } from '../lib/sources.js'
 const RunCredit = () => {
   const { data: me } = useMe()
   const brands = brandsBehind(me)
-  return brands ? <p className="sources small muted">Worked out from run data by {brands}</p> : null
+  return brands ? <p className="sources">Worked out from run data by {brands}</p> : null
 }
 
 export default RunCredit

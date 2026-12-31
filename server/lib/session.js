@@ -79,12 +79,11 @@ export const isCurrent = (session, user) =>
  * For STORE=sample. Marked, because only these may bring a runner back that this server does not know.
  * It lasts a day and is never renewed: `iat` is the day the sample's runs are built around.
  */
-export const sampleCookie = (userId, { secret, secure, nowMs }) =>
-  cookie(SESSION_COOKIE, signSession({ uid: userId, iat: nowMs, exp: nowMs + SAMPLE_SESSION_MS, sample: true }, secret), {
-    path: '/',
-    maxAgeSec: SAMPLE_SESSION_MS / 1000,
-    secure,
-  })
+export const sampleCookie = (userId, { secret, secure, nowMs, tz = 0 }) => {
+  // `tz` is the visitor's minutes east of UTC, which the sample's days are built around. Left out when it is 0.
+  const payload = { uid: userId, iat: nowMs, exp: nowMs + SAMPLE_SESSION_MS, sample: true, ...(tz ? { tz } : {}) }
+  return cookie(SESSION_COOKIE, signSession(payload, secret), { path: '/', maxAgeSec: SAMPLE_SESSION_MS / 1000, secure })
+}
 
 export const clearSessionCookie = ({ secure }) => cookie(SESSION_COOKIE, '', { path: '/', maxAgeSec: 0, secure })
 

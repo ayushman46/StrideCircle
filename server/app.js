@@ -13,9 +13,12 @@ import { getStore } from './store/index.js'
 
 const BODY_LIMIT_BYTES = 100 * 1024
 
-// A function call has 60 seconds (maxDuration in vercel.json). Linking uses authMs and then firstSyncMs.
-// These leave room for the database work around them.
-export const LIMITS = { syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000, pushMs: 20_000 }
+// A function call has 300 seconds (maxDuration in vercel.json), which only the nightly job comes near: nightMs,
+// and a minute to finish what was begun. Everything a runner waits for stays under a minute. Linking uses authMs
+// and then firstSyncMs. These leave room for the database work around them.
+export const LIMITS = {
+  syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000, pushMs: 20_000, nightMs: 240_000,
+}
 
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
@@ -147,6 +150,11 @@ export const createApp = ({
     if (user && route.method !== 'GET' && !options.unlimited && !(await ctx.limiter.allow('write', user.id))) throw tooMany()
     const readBody = () => readJsonBody(req, options.bodyLimit ?? BODY_LIMIT_BYTES)
     const result = await route.handler({ ctx, req, params, query, cookies, user, readBody })
+    if (result.parts) {
+      // The first part is fetched here, where a failure still becomes a proper error answer.
+      result.parts = result.parts[Symbol.asyncIterator]()
+      result.first = await result.parts.next()
+    }
     if (user && !result.headers['Set-Cookie'] && shouldRenew(session, startedMs)) {
       result.headers['Set-Cookie'] = sessionCookie(user.id, { ...ctx.cookies, nowMs: startedMs, from: signedInAt(session) })
     }
@@ -160,6 +168,32 @@ export const createApp = ({
     ctx.logError(route, error)
     const message = 'Something went wrong on our side. Wait a moment, then try again.'
     return { status: 500, headers: {}, body: { error: { code: 'server_error', message } } }
+  }
+
+  /**
+   * Sends an answer bit by bit, so its size is not held in memory and is not bound by the 4.5 MB a host allows for
+   * an answer sent in one piece. Waits whenever the visitor reads slower than we write.
+   */
+  const sendParts = async (res, { parts, first }, method, route) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    if (method === 'HEAD') {
+      await parts.return?.()
+      return res.end()
+    }
+    try {
+      for (let part = first; !part.done; part = await parts.next()) {
+        if (res.destroyed) return void (await parts.return?.())
+        if (res.write(part.value) === false) {
+          await new Promise((resolve) => ['drain', 'close'].forEach((event) => res.once(event, resolve)))
+        }
+      }
+      res.end()
+    } catch (error) {
+      ctx.logError(route, error)
+      // Half a file must not look like a whole one: the browser reports a download that failed.
+      if (typeof res.destroy === 'function') res.destroy()
+      else res.end()
+    }
   }
 
   return async function handler(req, res) {
@@ -177,6 +211,7 @@ export const createApp = ({
     if (config.production) res.setHeader('Strict-Transport-Security', 'max-age=31536000')
     for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value)
     res.statusCode = result.status
+    if (result.parts) return sendParts(res, result, method, route)
     if (result.body === undefined) return res.end()
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.end(method === 'HEAD' ? undefined : JSON.stringify(result.body))

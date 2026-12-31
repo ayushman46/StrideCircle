@@ -8,22 +8,88 @@ import { SAMPLE_NOW, sampleRuns } from '../../src/sample/sampleRunner.js'
 const numbers = [{ label: 'Longest run', value: '10.4 km' }]
 
 describe('the order of an answer', () => {
-  it('puts the reason first and the caution under it', () => {
-    assert.deepEqual(layOut({ detail: 'why', caveat: 'but', numbers }), { lead: 'why', minor: 'but', tucked: null })
-  })
+  const open = { sure: null, sureTucked: false, tucked: [] }
 
-  it('puts the pain first when the answer is to rest', () => {
-    const answer = { detail: 'how the distance was worked out', caveat: 'You reported pain.', numbers, rest: true }
-    assert.deepEqual(layOut(answer), { lead: 'You reported pain.', minor: null, tucked: answer.detail })
+  it('puts the reason first and the caution under it', () => {
+    assert.deepEqual(layOut({ detail: 'why', caveat: 'but', numbers }), { ...open, lead: 'why', minor: 'but' })
   })
 
   it('never loses a sentence when there is no drawer to put it in', () => {
     const answer = { detail: 'why', caveat: 'but', numbers: [], rest: true }
-    assert.deepEqual(layOut(answer, true), { lead: 'why', minor: 'but', tucked: null })
+    assert.deepEqual(layOut(answer, true), { ...open, lead: 'why', minor: 'but' })
+    assert.deepEqual(layOut(answer, 'all'), { ...open, lead: 'why', minor: 'but' })
   })
 
   it('tucks the caution away in a short example', () => {
-    assert.deepEqual(layOut({ detail: 'why', caveat: 'but', numbers }, true), { lead: 'why', minor: null, tucked: 'but' })
+    assert.deepEqual(layOut({ detail: 'why', caveat: 'but', numbers }, true), { ...open, lead: 'why', minor: null, tucked: ['but'] })
+  })
+
+  it('tucks the reason away too in the shortest example, with how sure we are', () => {
+    const answer = { detail: 'Why it is so. We are fairly sure.', sure: 'We are fairly sure.', caveat: 'but', numbers }
+    assert.deepEqual(layOut(answer, 'all'), {
+      lead: null,
+      sure: 'We are fairly sure.',
+      sureTucked: true,
+      minor: null,
+      tucked: ['Why it is so.', 'but'],
+    })
+  })
+})
+
+describe('how sure we are', () => {
+  const sure = 'This uses 8 runs, so we are fairly sure.'
+
+  it('gets a row of its own, and is said once', () => {
+    const laid = layOut({ detail: `Why it is so. ${sure}`, sure, caveat: null, numbers })
+    assert.deepEqual(laid, { lead: 'Why it is so.', sure, sureTucked: false, minor: null, tucked: [] })
+  })
+
+  it('leaves the sentence after it where it was', () => {
+    const laid = layOut({ detail: `Why it is so. ${sure} We left out your 14 Jun recording.`, sure, numbers })
+    assert.equal(laid.lead, 'Why it is so. We left out your 14 Jun recording.')
+  })
+
+  it('shows no row when the engine gives no sentence', () => {
+    const laid = layOut({ detail: 'An ordinary run at your usual pace.', sure: null, numbers })
+    assert.equal(laid.sure, null)
+    assert.equal(laid.lead, 'An ordinary run at your usual pace.')
+  })
+
+  it('is in every answer about the sample runner, word for word as the engine wrote it', () => {
+    const answer = safeDistance({ runs: sampleRuns, profile: {}, checkIns: [], nowIso: SAMPLE_NOW, plannedKm: 14 })
+    const laid = layOut(answer)
+    assert.ok(answer.detail.includes(answer.sure))
+    assert.equal(laid.sure, answer.sure)
+    assert.ok(!laid.lead.includes(answer.sure))
+    assert.equal(`${laid.lead} ${laid.sure}`.length, answer.detail.length)
+  })
+})
+
+describe('an answer to rest', () => {
+  const checkIns = [{ id: 'c', at: SAMPLE_NOW, pain: 2, area: 'calf', side: 'left' }]
+  const answer = safeDistance({ runs: sampleRuns, profile: {}, checkIns, nowIso: SAMPLE_NOW })
+
+  it('leads with the pain and keeps the working with the numbers', () => {
+    assert.equal(answer.rest, true)
+    const laid = layOut(answer)
+    assert.match(laid.lead, /^You reported pain/)
+    assert.ok(!laid.lead.includes('10.4 km'), laid.lead)
+    assert.equal(laid.tucked.length, 1)
+    assert.match(laid.tucked[0], /^Your longest run in the last 30 days was 10\.4 km/)
+    assert.equal(laid.sureTucked, true)
+    assert.equal(laid.minor, answer.caveat)
+  })
+
+  it('says every sentence of the engine once', () => {
+    const laid = layOut(answer)
+    const shown = [laid.lead, ...laid.tucked, laid.sure].join(' ')
+    assert.equal(shown.length, answer.detail.length)
+    for (const part of [laid.lead, ...laid.tucked, laid.sure]) assert.ok(answer.detail.includes(part), part)
+  })
+
+  it('shows everything in the open when the working cannot be told from the reason', () => {
+    const odd = { detail: 'Rest today. It is the kind thing to do.', caveat: null, rest: true, numbers }
+    assert.deepEqual(layOut(odd), { lead: odd.detail, sure: null, sureTucked: false, minor: null, tucked: [] })
   })
 })
 
@@ -49,7 +115,8 @@ describe('a planned distance', () => {
 
 describe('numbers and units', () => {
   it('keeps them on one line and changes nothing else', () => {
-    assert.equal(glue('It felt like 29 C over 8.1 km, 22 s per km slower.'), 'It felt like 29\u00a0C over 8.1\u00a0km, 22\u00a0s per km slower.')
+    assert.equal(glue('It felt like 29 °C over 8.1 km, 22 s per km slower.'), 'It felt like 29\u00a0°C over 8.1\u00a0km, 22\u00a0s per km slower.')
+    assert.equal(glue('It felt like 29 C today.'), 'It felt like 29\u00a0C today.')
     assert.equal(glue('Your usual pace, 6:05 /km.'), 'Your usual pace, 6:05\u00a0/km.')
     assert.equal(glue('On 14 Jun, 3 Cats'), 'On 14 Jun, 3 Cats')
   })

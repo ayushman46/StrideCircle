@@ -22,7 +22,9 @@ describe('the limit', () => {
   test('is never above 110% for any distance', () => {
     for (let m = 500; m < 43000; m += 37) {
       const limit = limitFor(m)
-      assert.ok(limit * 1000 <= m * 1.1 + 1e-6 && limit * 1000 > m * 1.1 - 100 - 1e-6, `${m} -> ${limit}`)
+      // The longest run is shown in whole tens of metres, rounded down, and the limit is that figure plus 10%.
+      const shownM = Math.floor(m / 10) * 10
+      assert.ok(limit * 1000 <= m * 1.1 + 1e-6 && limit * 1000 > shownM * 1.1 - 100 - 1e-6, `${m} -> ${limit}`)
     }
   })
   test('uses one longest run, not the total', () => {
@@ -122,16 +124,19 @@ describe('caution', () => {
   const pain = (score, days) => ({ checkIns: [{ at: ago(days), pain: score, area: 'knee' }] })
   test('recent pain changes the advice', () => {
     const answer = safe(runs, pain(2, 3))
-    assert.match(answer.caveat, /rest|run less/i)
+    assert.match(answer.detail, /^You reported pain in the last 7 days\. Rest until it settles\./)
     assert.match(answer.headline, /rest/i)
     assert.equal(answer.limitKm, 11)
   })
   test('a niggle or old pain does not', () => {
-    assert.doesNotMatch(safe(runs, pain(1, 3)).caveat, /pain/i)
-    assert.doesNotMatch(safe(runs, pain(3, 8)).caveat, /pain/i)
+    for (const answer of [safe(runs, pain(1, 3)), safe(runs, pain(3, 8))]) {
+      assert.doesNotMatch(`${answer.detail} ${answer.caveat}`, /pain/i)
+    }
   })
   test('pain is mentioned even without a limit', () => {
-    assert.match(safe([], pain(2, 1)).caveat, /rest/i)
+    const answer = safe([], pain(2, 1))
+    assert.match(answer.detail, /^You reported pain in the last 7 days\. Rest until it settles\./)
+    assert.equal(answer.caveat, null)
   })
   test('always says it is a guide, and only claims a link', () => {
     const answer = safe(runs)

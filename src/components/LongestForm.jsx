@@ -38,7 +38,7 @@ const LongestForm = ({ initialKm, initialAt, submitLabel = 'Save my longest run'
         onChange={setKm}
         error={error}
       />
-      <Choices legend="When was it?" options={WHEN} value={when} onChange={setWhen} columns="three" />
+      <Choices legend="When was it?" options={WHEN} value={when} onChange={setWhen} columns="three wordy" />
       <FormError error={save.error} />
       <div className="actions">
         <button className="button" type="submit" disabled={save.isPending}>

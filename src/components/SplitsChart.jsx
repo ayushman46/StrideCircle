@@ -1,9 +1,13 @@
 import { formatClock, formatDuration } from '../lib/format.js'
+import Drawer from './Drawer.jsx'
 
-const TOP = 30
+// A sunken plot with one pebble per kilometre, the kilometre numbers under it.
+const TOP = 34
 const PLOT = 92
-const STOPS = TOP + PLOT + 14
-const LABELS = STOPS + 26
+const MARK = 12
+const STOPS = TOP + PLOT + 16
+const FLOOR = STOPS + 16
+const LABELS = FLOOR + 20
 
 const labelStep = (count) => (count <= 12 ? 1 : count <= 24 ? 2 : 5)
 
@@ -33,25 +37,27 @@ const SplitsChart = ({ splits }) => {
   return (
     <div className="splits">
       <svg height={LABELS + 6} aria-hidden="true" focusable="false">
-        <line className="split-average" x1="0" x2="100%" y1={y(average)} y2={y(average)} />
+        <rect className="split-ground" x="0" y="0" width="100%" height={FLOOR} rx="16" />
+        <line className="split-average" x1="12" x2="100%" y1={y(average)} y2={y(average)} />
         {splits.map((split, index) => (
           <g key={split.km}>
-            <rect className="split-hit" x={`${index * width}%`} y="0" width={`${width}%`} height={LABELS + 6}>
+            <rect className="split-hit" x={`${index * width}%`} y="0" width={`${width}%`} height={FLOOR}>
               <title>
                 {`Kilometre ${split.km}: ${formatClock(split.sec)}${split.pausedSec >= 10 ? `, stopped ${formatDuration(split.pausedSec)}` : ''}`}
               </title>
             </rect>
-            <line
+            <rect
               className="split-mark"
               pointerEvents="none"
-              x1={`${(index + 0.14) * width}%`}
-              x2={`${(index + 0.86) * width}%`}
-              y1={y(split.sec)}
-              y2={y(split.sec)}
+              x={`${(index + 0.14) * width}%`}
+              y={y(split.sec) - MARK / 2}
+              width={`${0.72 * width}%`}
+              height={MARK}
+              rx={MARK / 2}
             />
             {split.pausedSec >= 10 && (
               <svg x={`${(index + 0.5) * width}%`} y={STOPS} overflow="visible">
-                <rect className="split-stop" x="-4" y="-4" width="8" height="8" />
+                <rect className="split-stop" x="-4" y="-4" width="8" height="8" rx="1.5" />
               </svg>
             )}
             {(split.km % step === 0 || step === 1) && (
@@ -64,23 +70,29 @@ const SplitsChart = ({ splits }) => {
         <text
           className="split-text strong"
           x={labelX(fastest)}
-          y={y(fast) - 9}
+          dx={anchor(fastest) === 'start' ? 10 : anchor(fastest) === 'end' ? -10 : 0}
+          y={y(fast) - 13}
           textAnchor={anchor(fastest)}
         >
           {formatClock(fast)}
         </text>
         {slow > fast && (
-          <text className="split-text strong" x={labelX(slowest)} y={y(slow) + 19} textAnchor={anchor(slowest)}>
+          <text
+            className="split-text strong"
+            x={labelX(slowest)}
+            dx={anchor(slowest) === 'start' ? 10 : anchor(slowest) === 'end' ? -10 : 0}
+            y={y(slow) + 23}
+            textAnchor={anchor(slowest)}
+          >
             {formatClock(slow)}
           </text>
         )}
       </svg>
-      <p className="small muted">
+      <p className="caution-note">
         Each mark is one kilometre. Higher is faster. The thin line is your average.
         {stopped && ' A small square means you stopped in that kilometre.'}
       </p>
-      <details className="drawer">
-        <summary>Show every kilometre</summary>
+      <Drawer label="Show every kilometre">
         {/* Very large text can make the table wider than a phone. It scrolls by itself, and the page stays put. */}
         <div className="table-scroll" role="region" aria-label="Every kilometre" tabIndex={0}>
           <table>
@@ -104,7 +116,7 @@ const SplitsChart = ({ splits }) => {
             </tbody>
           </table>
         </div>
-      </details>
+      </Drawer>
     </div>
   )
 }

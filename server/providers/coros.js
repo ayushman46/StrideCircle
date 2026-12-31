@@ -14,8 +14,10 @@ import {
 const MCP_URL = 'https://mcp.coros.com/mcp'
 const SCOPES = 'openid mcp.tools offline_access'
 const BRAND = 'COROS'
-// COROS allows 50 files per person in 24 hours. Staying at 40 leaves room for the person's own tools.
+// COROS allows 50 files per person in 24 hours. One sync takes at most 40, which leaves a first day room for a
+// second look. The caller counts what every sync used and passes what is left of the day as `maxFiles`.
 const MAX_FILES_PER_SYNC = 40
+const MAX_FILES_PER_DAY = 50
 const SLEEP_BUDGET_MS = 7_500
 const RECORDS_PER_QUERY = 20 // the documented default; no maximum is documented
 // COROS returns the original id when an app registers again, so doing that now and then costs nothing. If
@@ -211,6 +213,7 @@ export function createCoros({ http, now }) {
     name: BRAND,
     sendsHistory: true,
     minSyncIntervalSec: 3600,
+    filesPerDay: MAX_FILES_PER_DAY,
     pushOnly: false,
 
     async startAuth({ redirectUri, state, store }) {
@@ -283,12 +286,17 @@ export function createCoros({ http, now }) {
       return readTokens(parseJson(result, BRAND), now(), BRAND, tokens)
     },
 
-    async fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds = [], deadlineAt, utcOffsetMin = null }) {
+    /**
+     * `maxFiles` is how many files the brand's day still has room for. The answer says how many were asked for
+     * (`filesUsed`, also on an error), and `fileLimit` when that allowance is what stopped it.
+     */
+    async fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds = [], deadlineAt, utcOffsetMin = null, maxFiles = MAX_FILES_PER_SYNC }) {
       const client = connect({ tokens, meta })
       const known = new Set(knownIds)
       const budget = timeBudget(now, deadlineAt)
       const sinceMs = Date.parse(sinceIso)
-      const quota = { used: 0, max: MAX_FILES_PER_SYNC }
+      const quota = { used: 0, max: Math.max(0, Math.min(MAX_FILES_PER_SYNC, maxFiles)) }
+      const cutShort = (extra = {}) => ({ runs, partial: true, filesUsed: quota.used, ...extra })
       const runs = []
       const handled = new Set()
       const runTypes = new Set()
@@ -300,7 +308,7 @@ export function createCoros({ http, now }) {
 
       try {
         for (const window of weekWindows(sinceIso, nowIso)) {
-          if (budget.spent()) return { runs, partial: true }
+          if (budget.spent()) return cutShort()
           const { activities, full } = await budget.guard(listActivities(client, window))
           partial ||= full
           activities.sort((a, b) => (b.startMs ?? 0) - (a.startMs ?? 0))
@@ -313,7 +321,8 @@ export function createCoros({ http, now }) {
             // COROS does not document its sport codes. A code whose file was not a run is skipped
             // for the rest of this sync, so a week of rides costs one file and not seven.
             if (otherTypes.has(sportType) && !runTypes.has(sportType)) continue
-            if (quota.used >= quota.max || budget.spent()) return { runs, partial: true }
+            if (quota.used >= quota.max) return cutShort({ fileLimit: true })
+            if (budget.spent()) return cutShort()
             let file
             try {
               file = await budget.guard(getFit(client, activity, quota))
@@ -349,11 +358,12 @@ export function createCoros({ http, now }) {
         }
       } catch (error) {
         // Keep what we already have. The next sync carries on from there.
-        if (!runs.length || error.code === 'reconnect' || error.code === 'denied') throw error
-        return { runs, partial: true }
+        if (!runs.length || error.code === 'reconnect' || error.code === 'denied') throw Object.assign(error, { filesUsed: quota.used })
+        // With the wait COROS asked for, so that nobody calls it again before then.
+        return cutShort({ retryAfterSec: error.code === 'rate_limited' ? error.retryAfterSec : null })
       }
       // Nothing but refusals looks like a changed tool, so this period is asked for again next time.
-      return { runs, partial: partial || (refused >= 3 && filesRead === 0) }
+      return { runs, partial: partial || (refused >= 3 && filesRead === 0), filesUsed: quota.used }
     },
 
     async fetchSleep({ tokens, meta, sinceIso, nowIso, deadlineAt }) {
@@ -391,7 +401,9 @@ export function createCoros({ http, now }) {
           client_id: meta.clientId,
         }),
       })
-      if (!isOk(result) && result.status !== 400 && result.status !== 401) throw failFor(result, BRAND)
+      // 400 means the token was dead already, which is what we wanted. 401 can also mean COROS no longer knows this
+      // app, and then the token may still work: that is not a confirmation, so the runner is told to check.
+      if (!isOk(result) && result.status !== 400) throw failFor(result, BRAND)
     },
 
     parseWebhook: emptyWebhook,

@@ -50,3 +50,20 @@ export const sampleRuns = [
   makeRun({ ago: 27, km: 7.4, pace: 351, hr: 152, feels: 15 }),
   makeRun({ ago: 33, km: 8.4, pace: 358, hr: 150, feels: 12 }),
 ]
+
+/**
+ * The same runner, moved so that the made-up "now" is the visitor's own calendar day. Every run moves by the same
+ * whole number of days, so distances, paces, times of day and every figure worked out from them stay exactly as they
+ * are: only the dates in the sentences change. The newest run is always yesterday, the oldest date shown is a week
+ * old, and nothing is ever in the future.
+ */
+export function sampleFor(today = new Date()) {
+  const nowMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate(), 6)
+  const shift = nowMs - Date.parse(SAMPLE_NOW)
+  return {
+    runs: sampleRuns.map((run) => ({ ...run, startAt: new Date(Date.parse(run.startAt) + shift).toISOString() })),
+    profile: {},
+    checkIns: [],
+    nowIso: new Date(nowMs).toISOString(),
+  }
+}

@@ -220,7 +220,8 @@ export function createPolar({ http, env, now }) {
           if (error.code === 'reconnect') throw error
           if (error.code !== 'rate_limited' && !error.outOfTime) continue
           if (!runs.length) throw error
-          return { runs, partial: true }
+          // With the wait Polar asked for, so that nobody calls it again before then.
+          return { runs, partial: true, retryAfterSec: error.code === 'rate_limited' ? error.retryAfterSec : null }
         }
       }
       return { runs, partial: false }
