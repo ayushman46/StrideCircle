@@ -62,7 +62,8 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await expect(reader.getByRole('heading', { level: 1 })).toHaveText(`Your plan says 14 km. ${QUESTION}`)
       await expect(reader.getByText(NOT_OPEN)).toBeVisible()
       await expect(reader.getByLabel('What does your plan say today?')).toHaveValue('14')
-      await expect(reader.getByRole('banner').getByRole('link', { name: 'Privacy' })).toBeVisible()
+      // In the footer, because a phone's header has no room for it.
+      await expect(reader.getByRole('contentinfo').getByRole('link', { name: 'Privacy' })).toBeVisible()
       await expect(reader).toHaveTitle('Stride Circle: how far is safe to run today?')
       // Its own stylesheet is there: the two boxes stand side by side, which only landing.css says.
       const [first, second] = await reader.locator('.tool-fields .field-box').evaluateAll((boxes) => boxes.map((box) => box.getBoundingClientRect().top))
