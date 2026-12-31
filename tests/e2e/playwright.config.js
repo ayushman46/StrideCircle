@@ -37,5 +37,6 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'only-on-failure',
   },
-  projects: wantedBrowsers().map((name) => ({ name, use: PROJECTS[name] })),
+  // GitHub's machines draw slowly in Firefox and WebKit, and one test opens 15 pages. Every single step keeps its own limit above.
+  projects: wantedBrowsers().map((name) => ({ name, use: PROJECTS[name], timeout: name.includes('chrom') ? 30_000 : 60_000 })),
 })
