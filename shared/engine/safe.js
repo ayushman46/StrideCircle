@@ -165,12 +165,27 @@ function restFirst(restText, text) {
 function leftOutText(leftOut, nowMs, longestM) {
   const skipped = leftOut.filter((r) => r.startMs >= nowMs - WINDOW_MS && r.distanceM > longestM)
   if (!skipped.length) return ''
-  const { run, distanceM, isWalk } = skipped[skipped.length - 1]
+  const { run, distanceM, isWalk, isUnsure } = skipped[skipped.length - 1]
   const more = skipped.length - 1
   const others = more ? ` and ${more} other ${more === 1 ? 'recording' : 'recordings'}` : ''
   return ` We left out your ${formatKm(distanceM)} recording from ${formatDay(run.startAt, run.utcOffsetMin)}${others}, because ${
-    isWalk ? 'the speed looks more like a walk' : 'the speed or length does not look like a run on foot'
+    isUnsure ? TOO_FAST_TO_PLACE : isWalk ? 'the speed looks more like a walk' : 'the speed or length does not look like a run on foot'
   }.`
+}
+
+const TOO_FAST_TO_PLACE = 'we have too few of your runs to tell whether one this fast was on foot'
+
+/**
+ * One sentence about the latest recording we could not place since `sinceMs`, for the records and the race range it
+ * was kept out of, with the way to settle it. Null when there is none.
+ */
+export function heldBackText(leftOut, sinceMs = -Infinity) {
+  const held = leftOut.filter((r) => r.isUnsure && r.startMs >= sinceMs)
+  if (!held.length) return null
+  const { run, distanceM } = held[held.length - 1]
+  const more = held.length - 1
+  const others = more ? ` and ${more} other ${more === 1 ? 'recording' : 'recordings'}` : ''
+  return `We left out your ${formatKm(distanceM)} recording from ${formatDay(run.startAt, run.utcOffsetMin)}${others}: ${TOO_FAST_TO_PLACE}. If it was a race, open it and choose “This was a race”.`
 }
 
 /** A reason to stay well inside the limit, even though the sum allows it. */

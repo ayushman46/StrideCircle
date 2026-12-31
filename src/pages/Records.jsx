@@ -145,6 +145,7 @@ const Records = () => {
               Records come from runs of at least 1&nbsp;km that your watch sent in detail. Go for a run, then open Today and
               check for new runs.
             </p>
+            {query.data.heldBack && <p>{query.data.heldBack}</p>}
           </div>
           <div className="actions">
             <Link className="button" to="/today">
@@ -168,7 +169,8 @@ const Records = () => {
             headline: lead
               ? `Your best ${lead.label.toLowerCase()} without stopping is ${best}`
               : 'No full distance without a stop yet',
-            detail: compare(lead, flattered),
+            // A recording too fast to place may hold a better time, so the answer names it.
+            detail: [compare(lead, flattered), query.data.heldBack].filter(Boolean).join(' '),
             sure: query.data.sure,
             confidence: query.data.confidence,
           }}

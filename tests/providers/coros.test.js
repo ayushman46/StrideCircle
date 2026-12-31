@@ -191,6 +191,24 @@ for (const sse of [false, true]) {
   })
 }
 
+test('a watch with a wrong clock gets the start COROS lists, and a right clock keeps its own', async () => {
+  const hoursOff = new Date(Date.parse(daysAgo(3)) + 5 * 3_600_000).toISOString()
+  const server = corosServer({
+    activities: [
+      // The watch lost its date: the file says 2019. Before, this run fell out as older than the sync asked for.
+      { id: '472000000000000011', type: 100, start: daysAgo(2), fit: { start: '2019-03-01T06:00:00Z' } },
+      // Hours apart can be a time zone in the list. The file was there, so its time stays.
+      { id: '472000000000000012', type: 100, start: daysAgo(3), fit: { start: hoursOff } },
+      // Two days ahead is no time zone.
+      { id: '472000000000000013', type: 100, start: daysAgo(6), fit: { start: daysAgo(4) } },
+    ],
+  })
+  const { runs } = await sync(server)
+  assert.deepEqual(runs.map((run) => [run.providerRunId.slice(-2), run.startAt]), [
+    ['11', new Date(daysAgo(2)).toISOString()], ['12', hoursOff], ['13', new Date(daysAgo(6)).toISOString()],
+  ])
+})
+
 test('weeks are asked for one at a time and full weeks are split', async () => {
   const many = Array.from({ length: 24 }, (_, i) => ({ id: `run${100 + i}`, type: 100, start: daysAgo(8 + (i % 6), String(i % 20).padStart(2, '0')), fit: { seconds: 30 } }))
   const server = corosServer({ activities: many })

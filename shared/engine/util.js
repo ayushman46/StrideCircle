@@ -124,6 +124,10 @@ export function usableRuns(runs, nowMs = Infinity) {
 
 const ENOUGH_RUNS = 4
 const WALK_KM_SEC = 570 // slower than 9:30 per km, and half as slow again as usual: a walk, for this runner
+const RIDE_M = 3000 // a short run can be very fast. From here on, the pace of the whole recording is judged
+const RIDE_PACE = 0.6 // of the usual pace: quicker than this is a ride
+const NEAR_BEST = 1.4 // times the fastest a human could run: 10 km in 34:52, about 17 km/h. Few runners, many bike rides
+const QUICK = 2 // times the same: 10 km in 49:48. Nothing slower is held back for being unlike the other runs
 
 /** A walk saved as a run by someone who normally runs. Races, trail runs and ultras have walking in them, so they stay. */
 export function looksLikeWalk(run, usualPace) {
@@ -133,8 +137,23 @@ export function looksLikeWalk(run, usualPace) {
 }
 
 /**
+ * A recording we cannot place, while fewer than 5 runs say what is usual for this runner. It is 3 km or more, not marked
+ * as a race, and either
+ * - quick enough to win most local races, whatever else there is, or
+ * - quicker than 5:00 a kilometre or so, and far quicker than the quickest of the runner's other runs.
+ * A bike ride looks the same to a watch that counts no steps, and a runner that fast is rare. So it is held back, not
+ * called a ride, until more runs or the runner say which it was. `others` are the paces of the other runs of this kind.
+ */
+function isTooFastToPlace(r, others) {
+  if (r.run.isRace === true || r.distanceM < RIDE_M) return false
+  const pace = paceOf(r.run)
+  const best = fastestPossibleSec(r.distanceM) / (r.distanceM / 1000)
+  return pace < best * NEAR_BEST || (pace < best * QUICK && others.length > 0 && pace < Math.min(...others) * RIDE_PACE)
+}
+
+/**
  * Usable runs that also look like this runner's own: not a bike or car ride, not a walk, and not a watch left on for a day.
- * `leftOut` holds the recordings that were dropped, so an answer can say so.
+ * `leftOut` holds the recordings that were dropped, so an answer can say so. `isUnsure` marks those we could not place.
  */
 export function credibleRuns(runs, nowMs = Infinity) {
   const all = datedRuns(runs, nowMs)
@@ -148,10 +167,16 @@ export function credibleRuns(runs, nowMs = Infinity) {
   const ordinary = possible.filter((r) => r.distanceM <= 50000)
   const longestOrdinaryM = ordinary.reduce((m, r) => Math.max(m, r.distanceM), 0)
 
+  // Only for a kind of run with too few to say what is usual, so there are never more than 4 to compare.
+  const few = possible.filter((r) => !usualPace.has(r.run.sport) && paceOf(r.run) !== null)
+  const unsure = new Set(
+    few.filter((r) => isTooFastToPlace(r, few.filter((o) => o !== r && o.run.sport === r.run.sport).map((o) => paceOf(o.run)))),
+  )
   const isCredible = (r) => {
     const pace = paceOf(r.run)
     const usual = usualPace.get(r.run.sport)
-    if (usual && pace !== null && r.run.isRace !== true && r.distanceM >= 3000 && pace < usual * 0.6) return false
+    if (unsure.has(r)) return false
+    if (usual && pace !== null && r.run.isRace !== true && r.distanceM >= RIDE_M && pace < usual * RIDE_PACE) return false
     if (looksLikeWalk(r.run, usual)) return false
     return r.distanceM <= 50000 || r.run.isRace === true || ordinary.length < ENOUGH_RUNS || r.distanceM <= longestOrdinaryM * 6
   }
@@ -159,7 +184,7 @@ export function credibleRuns(runs, nowMs = Infinity) {
   const kept = new Set(usable)
   const leftOut = all
     .filter((r) => !kept.has(r) && r.distanceM >= SHORTEST_RUN_M)
-    .map((r) => ({ ...r, isWalk: looksLikeWalk(r.run, usualPace.get(r.run.sport)) }))
+    .map((r) => ({ ...r, isWalk: looksLikeWalk(r.run, usualPace.get(r.run.sport)), isUnsure: unsure.has(r) }))
   return { usable, leftOut }
 }
 

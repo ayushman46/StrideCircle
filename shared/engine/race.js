@@ -1,6 +1,7 @@
 import { formatClock, formatDay, formatKm } from './format.js'
 import { recentBreak, WINDOW_MS } from './jumps.js'
 import { medicalStop } from './pain.js'
+import { heldBackText } from './safe.js'
 import {
   credibleRuns, DAY_MS, DISTANCES, distanceLabel, isPossibleTime, list, median, num, offsetOf, paceOf, positive, round1, runId,
   toMs, usableRuns,
@@ -99,8 +100,9 @@ function rangeFrom(e, { target, nowMs, lacking, gap, races, usual, racedLow }) {
     isKnown,
     daysOff,
     mid: centre * (1 - (room + kinder) / 2 + lost / 2),
-    // The room comes off first, so that a quicker effort never leaves a slower fast end.
-    low: Math.max(centre * (1 - room) * (1 - kinder - quicker), Math.min(centre * (1 - kinder - quicker), racedLow ?? 0)),
+    // The room comes off first, so that a quicker effort never leaves a slower fast end. A break costs the fast end what it
+    // costs the middle: the best day after two months off is not the best day of somebody who never stopped.
+    low: Math.max(centre * (1 - room) * (1 - kinder - quicker), Math.min(centre * (1 - kinder - quicker), racedLow ?? 0)) * (1 + lost / 2),
     // The more a run looks like an everyday one, the less likely a race is to be slower than it.
     high: centre * (1 + slower * (1 - 3 * room) + lost),
   }
@@ -165,7 +167,10 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
     return needsInput(target, 'Pick a race distance first.', 'We need a distance to work out a time.')
   }
   const name = distanceName(target)
-  const { usable } = credibleRuns(runs, nowMs)
+  const { usable, leftOut } = credibleRuns(runs, nowMs)
+  // A recording too fast to place is no basis for a range. The answer says that one was left out.
+  const heldBack = heldBackText(leftOut.filter((r) => r.distanceM >= MIN_EFFORT_M), nowMs - WINDOW_DAYS * DAY_MS)
+  const held = heldBack ? ` ${heldBack}` : ''
   const stop = medicalStop({ checkIns, nowMs, offset: num(usable[usable.length - 1]?.run.utcOffsetMin) ?? 0 })
   if (stop) return { ...needsInput(target, stop.headline, stop.detail), status: 'stop' }
   const unbroken = bestEffort({ usable, profile, nowMs, target })
@@ -185,7 +190,7 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
       return needsInput(
         target,
         `We need a long race result before we can estimate ${name}.`,
-        `Tell us a race result of ${raceText} or further from the last ${WINDOW_DAYS} days. ${soFar}`,
+        `Tell us a race result of ${raceText} or further from the last ${WINDOW_DAYS} days. ${soFar}${held}`,
       )
     }
     return needsInput(
@@ -193,7 +198,7 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
       `We need a longer recent run before we can estimate ${name}.`,
       `Run ${inSentence(needed.label, true)} or further without stopping, or tell us a race result from the last ${WINDOW_DAYS} days. ${
         hadStops ? 'Your recent runs of that length had stops in them, and we only count unbroken stretches.' : soFar
-      }`,
+      }${held}`,
     )
   }
 
@@ -263,6 +268,7 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
       sure,
       // Not an instruction to race: after pain or a break, a hard effort is the wrong thing to be sent off to do.
       wide ? `A recent ${narrowingRace(target)} would narrow it most, when you are ready to run one.` : null,
+      heldBack,
     ].filter(Boolean).join(' '),
     confidence,
     sure,

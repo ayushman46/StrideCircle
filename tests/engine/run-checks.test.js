@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { mergeRuns } from '../../shared/engine/index.js'
+import { honestRecords, mergeRuns, raceRange, safeDistance } from '../../shared/engine/index.js'
 import { formatClock, formatDuration, formatKm, formatPace } from '../../shared/engine/format.js'
 import { recentBreak, recentJumps } from '../../shared/engine/jumps.js'
 import {
@@ -83,13 +83,61 @@ describe('recordings that do not look like this runner', () => {
 
   test('much quicker than usual over 3 km or more is a ride, once we know what is usual', () => {
     assert.deepEqual(leftOut([...usual(4), ride()]), ['ride'])
-    assert.deepEqual(leftOut([...usual(3), ride()]), [])
     assert.deepEqual(leftOut([...usual(6), ride({ pace: 198 })]), [])
     assert.deepEqual(leftOut([...usual(6), ride({ pace: 197.9 })]), ['ride'])
     assert.deepEqual(leftOut([...usual(6), ride({ distanceM: 2999 })]), [])
     assert.deepEqual(leftOut([...usual(6), ride({ distanceM: 3000 })]), ['ride'])
     assert.deepEqual(leftOut([...usual(6), ride({ timerSec: null, elapsedSec: null })]), [])
   })
+  test('with fewer than 5 runs nothing is usual yet, so a very fast recording is held back, and is not called a ride', () => {
+    const held = (runs) => credibleRuns(runs, nowMs).leftOut.filter((r) => r.isUnsure).map((r) => r.run.id)
+    const one = (distanceM, timerSec, more = {}) => makeRun({ id: 'ride', startAt: ago(1), distanceM, timerSec, ...more })
+    // Far quicker than the quickest of the few other runs: 20 km at 3:45 a kilometre beside three runs at 6:30.
+    assert.deepEqual(held([...usual(3), ride()]), ['ride'])
+    assert.deepEqual(held([...usual(3, { pace: 390 }), ride({ pace: 225 })]), ['ride'])
+    assert.deepEqual(held([...usual(2, { pace: 390 }), ...usual(1, { pace: 370 }), ride({ pace: 225 })]), [])
+    assert.deepEqual(held([...usual(1), ride({ pace: 250, distanceM: 4000 })]), [])
+    assert.deepEqual(held([...usual(1, { pace: 420 }), ride({ pace: 250, distanceM: 4000 })]), ['ride'])
+    // A first recording that was a walk does not make an ordinary run doubtful: 5:30 a kilometre is nobody's bike ride.
+    assert.deepEqual(held([...usual(1, { pace: 600 }), ride({ pace: 330, distanceM: 5000 })]), [])
+    // Nothing to compare with: 10 km in 30:18 is a bike at 20 km/h far more often than a runner. The line is 1.4 times the
+    // fastest a human could run: 34:52 for 10 km, 16:43 for 5 km.
+    assert.deepEqual(held([one(10000, 1818)]), ['ride'])
+    assert.deepEqual([held([one(10000, 2091)]), held([one(10000, 2092)])], [['ride'], []])
+    assert.deepEqual([held([one(5000, 1003)]), held([one(5000, 1004)])], [['ride'], []])
+    // Fast runners are not turned away: a 36-minute 10 km, a short fast run, a race, and anyone with 5 runs of their own.
+    assert.deepEqual(held([one(10000, 2160)]), [])
+    assert.deepEqual(held([one(2900, 500)]), [])
+    assert.deepEqual(held([one(10000, 1818, { isRace: true })]), [])
+    assert.deepEqual(held([...usual(4, { pace: 200 }), one(10000, 1818)]), [])
+    assert.deepEqual(leftOut([...usual(4, { pace: 200 }), one(10000, 1818)]), [])
+    // The slow runs beside it stay.
+    assert.deepEqual(ids(credibleRuns([...usual(3), ride()], nowMs).usable), ['u2', 'u1', 'u0'])
+  })
+
+  test('a recording that is held back gives no record, no race range and no limit, and each answer says so', () => {
+    const fast = makeRun({ id: 'ride', startAt: ago(1), distanceM: 10000, timerSec: 1818, efforts: [effort(5000, 905), effort(10000, 1818)] })
+    const why = 'we have too few of your runs to tell whether one this fast was on foot'
+    assert.deepEqual(honestRecords({ runs: [fast], nowIso: NOW }), {
+      records: [],
+      heldBack: `We left out your 10.0 km recording from 29 Jun: ${why}. If it was a race, open it and choose “This was a race”.`,
+    })
+    const range = raceRange({ runs: [fast], profile: {}, distanceM: 10000, nowIso: NOW })
+    assert.equal(range.status, 'needs_input')
+    assert.match(range.detail, new RegExp(` We left out your 10\\.0 km recording from 29 Jun: ${why}\\.`))
+    const safe = safeDistance({ runs: [fast], profile: {}, checkIns: [], nowIso: NOW })
+    assert.equal(safe.limitKm, null)
+    assert.match(safe.detail, new RegExp(` We left out your 10\\.0 km recording from 29 Jun, because ${why}\\.$`))
+    // With slower runs beside it the other answers come from those, and still say what was left out.
+    const slow = usual(3, { efforts: [effort(5000, 1650)] })
+    const records = honestRecords({ runs: [...slow, fast], nowIso: NOW })
+    assert.deepEqual([records.records.map((r) => r.nonstop.sec), records.heldBack.slice(0, 40)], [[1650], 'We left out your 10.0 km recording from '])
+    assert.match(raceRange({ runs: [...slow, fast], profile: {}, distanceM: 5000, nowIso: NOW }).detail, /without stopping, 27:30 on .* We left out your 10\.0 km recording/)
+    // Marked as a race it counts, and nothing is said.
+    const raced = honestRecords({ runs: [{ ...fast, isRace: true }], nowIso: NOW })
+    assert.deepEqual([raced.records.length, raced.heldBack], [2, undefined])
+  })
+
   test('a race may be that quick, and each kind of run has its own usual pace', () => {
     assert.deepEqual(leftOut([...usual(6), ride({ isRace: true })]), [])
     assert.deepEqual(leftOut([...usual(6, { sport: 'trail', pace: 600 }), ride({ pace: 330 })]), [])

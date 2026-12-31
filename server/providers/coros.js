@@ -384,8 +384,14 @@ export function createCoros({ http, now }) {
               const sport = parsed.sport ?? (parsed.sportStated ? null : runKind(sportName))
               if (sport) runTypes.add(sportType)
               else if (parsed.sportStated) otherTypes.add(sportType)
+              // A watch that lost its date writes the wrong day into the file. COROS lists the run with a start of its
+              // own. More than a day apart is no time zone, so then the listed start is used, unless that one lies
+              // in the future. Closer than that, the file's stays: it is the watch's own second.
+              const listed = startMs !== null && startMs <= Date.parse(nowIso) + DAY_MS
+              const fileIsOff = listed && !(Math.abs(Date.parse(parsed.startAt) - startMs) <= DAY_MS)
+              const startAt = fileIsOff ? new Date(startMs).toISOString() : undefined
               run = toRun({
-                provider: 'coros', providerRunId: labelId, parsed, known: { sport }, fallbackOffsetMin: utcOffsetMin,
+                provider: 'coros', providerRunId: labelId, parsed, known: { sport, startAt }, fallbackOffsetMin: utcOffsetMin,
               })
             } catch {
               continue // one broken file must not stop the rest
