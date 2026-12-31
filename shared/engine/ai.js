@@ -149,6 +149,72 @@ const OPPOSITES = [
   [/\b(?:above|higher)\b/, /\b(?:below|lower)\b/],
 ]
 
+// ---- not, no, never, without ----
+
+// A sentence is read one statement at a time. A statement with one of these words in it says what is not so. It may only
+// repeat one of our own, and a statement without one may not say what we said is not so. When in doubt the answer is no:
+// the runner then reads our own text, which costs little, while "it can prove the cause" for "it cannot" misleads.
+const NEGATORS = new Set(['not', 'cannot', 'never', 'no', 'without', 'nothing', 'none', 'neither', 'nor'])
+// Words that carry no claim of their own. "Only", "any", "more" and "enough" are not here: they change what is said.
+const FUNCTION_WORDS = new Set(
+  `
+  a an the this that these those it its you your yours we our us i there here they them their
+  is are was were be been being am has have had having do does did done can could may might will would
+  of on in at to for from with by as than then between about around after before during into over per
+  and or but so because since while which what when where how if though although however until unless
+  very really quite fairly also either yet still just overall probably possibly possible likely perhaps maybe s
+  `.split(/\s+/).filter(Boolean),
+)
+// A statement starts again after these, and after a comma that one of the joining words follows.
+const STARTS_STATEMENT = new Set(['but', 'because', 'though', 'although', 'while', 'which', 'since', 'unless', 'if', 'until', 'when'])
+const JOINS = new Set(['and', 'or', 'but', 'so', 'as', 'then', 'which', 'because', 'though', 'although', 'while', 'since'])
+// A list ("heart rate, heat and sleep") has one verb for all of it. Two parts with a verb each are two statements.
+const VERBS = new Set(
+  `
+  is are was were am has have had do does did can cannot could may might will would
+  felt feel feels ran made makes make took came went slept climbed averaged stopped worked pushed rated compared kept spent put
+  show shows showed explain explains explained seem seems appear appears look looks suggest suggests slows slowed dropped
+  added adds add cost played found means comes come uses use fits goes need needs allowed reported recorded told tell tells
+  give gives rests linked asks ask treat start begin stay keep leave expect see saw prove proves count counts counted
+  measure measured know knows say says
+  `.split(/\s+/).filter(Boolean),
+)
+const PLAIN_FORMS = {
+  ran: 'run', slept: 'sleep', felt: 'feel', told: 'tell', said: 'say', knew: 'know', known: 'know', shown: 'show', found: 'find',
+  made: 'make', took: 'take', came: 'come', went: 'go', gone: 'go', goes: 'go', kept: 'keep', seen: 'see', saw: 'see',
+  early: 'early', earlier: 'early', further: 'far', explanation: 'explain', hurts: 'hurt',
+}
+// Words that say the same thing here, so "it is not clear why" can stand for "the data does not show why".
+const SAME_HERE = new Map(
+  [
+    'show explain clear obvious reason tell say know prove sure',
+    'heat hot warm warmth',
+    'cool cold',
+    'hill hilly climb uphill',
+    'stop pause',
+    'fast quick',
+    'easy gentle relaxed',
+    'hard tough',
+    'change difference',
+    'bigger more greater larger',
+    'weather temperature conditions',
+  ].flatMap((line) => line.split(' ').map((word) => [stem(word), line.split(' ')[0]])),
+)
+// Too general to be what a statement is about: "this time" is not about "the time you were stopped".
+const GENERAL = new Set(['data', 'time', 'number', 'figure', 'watch', 'site', 'thing'].map(stem))
+// These may be added to a statement of ours that says no without changing it.
+const HARMLESS = new Set(['any', 'here', 'yet', 'either', 'also'].map(stem))
+const KNOWING = SAME_HERE.get('know')
+// "We cannot measure how much that mattered": after one of these, "mattered" is what the denial is about as well.
+const HOW_MUCH = new Set(['much', 'many', 'far', 'long', 'why'].map(stem))
+const MEASURE = stem('measure')
+const OURS_HEDGED = /\b(?:may|might|could|possible|possibly|perhaps|maybe|likely|probably)\b/
+// "Short sleep can make running feel harder, but we cannot tell if it did here": with one of these the first half stays a
+// general remark. Without one it claims what the second half says we cannot tell.
+const GENERAL_REMARK = /^(?:can|often|usually|may|might|could|possibly|perhaps|maybe|likely|probably)$/
+// Words that say one thing did something to the run.
+const EFFECT = new Set(['slow', 'fast', 'hard', 'easy', 'make', 'cost', 'cause', 'tired'].map(stem))
+
 const refuse = (reason) => ({ ok: false, reason })
 
 /** Is this wording safe to show? Strict on purpose: when it says no, the code-written text is used instead. */
@@ -190,13 +256,225 @@ export function checkAiText(text, facts) {
   for (const word of wordsOf(withoutNumbers(spelled))) if (!allowed.has(word)) return refuse('unknown_word')
 
   const ourSentences = new Set(said.flatMap(splitSentences))
+  let ours = null
   for (const sentence of sentences) {
     if (ourSentences.has(sentence)) continue
     if (ORDER_FIRST.test(sentence) || ORDER_LATER.test(sentence)) return refuse('instruction')
     if (!VERB.test(sentence) && ORDER_WITHOUT_VERB.test(sentence) && !/\bthan usual\b/.test(sentence)) return refuse('instruction')
     if (!isSupported(sentence, facts, sourceText, ourSentences)) return refuse('unsupported_claim')
+    ours ??= ourStatements(ourSentences, sourceText)
+    if (!keepsOurYesAndNo(sentence, ours)) return refuse('unsupported_claim')
   }
   return { ok: true, reason: null }
+}
+
+/** Our own statements, sorted into those that say what is not so and those that do not. */
+function ourStatements(ourSentences, sourceText) {
+  const all = [...ourSentences].flatMap((sentence) => statementsIn(sentence, VERBS))
+  const no = all.filter((statement) => statement.negators > 0)
+  const yes = all.filter((statement) => statement.negators === 0)
+  return {
+    no,
+    yes,
+    yesKeys: new Set(yes.map((statement) => statement.words.join(' '))),
+    asserted: new Set(yes.flatMap((statement) => statement.words)),
+    // What we deny is a verb for this purpose, so "heat was not it and hills explain it" is read as two statements.
+    verbs: new Set([...VERBS, ...no.map((statement) => statement.head)]),
+    isHedged: OURS_HEDGED.test(sourceText),
+  }
+}
+
+/** No statement here turns one of ours round: none loses our "not", and none adds one that we did not write. */
+function keepsOurYesAndNo(sentence, ours) {
+  const statements = statementsIn(sentence, ours.verbs)
+  if (!statements.every((statement) => (statement.negators > 0 ? repeatsOurNo(statement, ours) : !assertsWhatWeDeny(statement, ours)))) return false
+  // "You slept less than usual, so running felt harder": the thing and its effect can stand in two parts of one sentence.
+  const saidYes = describe(statements.filter((statement) => statement.negators === 0).flatMap((statement) => statement.raw))
+  if (!isRemark(saidYes) && ours.no.some((mine) => claimsWhatWeDoubt(saidYes, mine.doubted))) return false
+  // "The distance you told us, a recorded run": two parts that say yes, side by side, can be one denial of ours turned round.
+  return statements.every((statement, i) => {
+    const next = statements[i + 1]
+    if (!next?.isSoft || statement.negators > 0 || next.negators > 0) return true
+    const both = describe([...statement.raw, ...next.raw])
+    return !ours.no.some((mine) => turnsRound(both, mine, ours, namesWhatWeDeny(both, mine, false)))
+  })
+}
+
+const isRemark = (statement) => statement.raw.some((word) => GENERAL_REMARK.test(word))
+
+const carriesClaim = (word) => !GENERAL.has(word) && !HARMLESS.has(word)
+
+/** A statement that says no has to be one of ours, said again: the same thing denied, about the same subject, and nothing more. */
+function repeatsOurNo(statement, ours) {
+  const said = statement.words.filter(carriesClaim)
+  // Nothing may be denied that we assert somewhere, unless this very statement of ours denies it in the same word.
+  const deniesOnly = (allowed) => statement.denied.every((word) => !carriesClaim(word) || allowed.has(word) || !ours.asserted.has(word))
+  const matches = (mine) =>
+    mine.negators === statement.negators &&
+    sameHere(mine.head) === sameHere(statement.head) &&
+    (mine.head !== '' || mine.raw.join(' ') === statement.raw.join(' ')) &&
+    statement.context.every((word) => mine.context.includes(word) || ours.asserted.has(word)) &&
+    said.every((word) => mine.kinds.has(sameHere(word)) || mine.doubted.includes(word)) &&
+    deniesOnly(new Set([...mine.stems, ...mine.doubted])) &&
+    (mine.subjects.length === 0 || mine.subjects.some((subject) => subject.every((word) => statement.kinds.has(sameHere(word)))))
+  if (ours.no.some(matches)) return true
+  // "But we cannot be sure" adds no claim, and is fair where our own text is unsure as well and never says that it is sure.
+  const isOnlyDoubt = statement.negators === 1 && said.length > 0 && said.every((word) => sameHere(word) === KNOWING)
+  return isOnlyDoubt && ours.isHedged && deniesOnly(new Set())
+}
+
+/** A statement without a "not" that is about the very thing one of ours denies. */
+function assertsWhatWeDeny(statement, ours) {
+  if (!isRemark(statement) && ours.no.some((mine) => claimsWhatWeDoubt(statement, mine.doubted))) return true
+  if (ours.yesKeys.has(statement.words.join(' '))) return false
+  const isHedged = statement.raw.some((word) => OURS_HEDGED.test(word))
+  for (const mine of ours.no) {
+    const denied = mine.denied.filter(carriesClaim)
+    if (!denied.length) {
+      // Nothing to go by but the small words: "two weeks without it" must not come back as "two weeks with it".
+      const rest = mine.raw.filter((word) => !NEGATORS.has(word))
+      if (rest.length >= 3 && inOrder(statement.raw, rest) >= Math.ceil(rest.length * 0.8)) return true
+      continue
+    }
+    const namesIt = namesWhatWeDeny(statement, mine, isHedged)
+    if (turnsRound(statement, mine, ours, namesIt)) return true
+    // It names what we deny without being our sentence turned round: then the words it shares with our denial must stand
+    // together in something we do say.
+    const shared = statement.words.filter((word) => mine.kinds.has(sameHere(word)))
+    if (namesIt && !ours.yes.some((other) => shared.every((word) => other.stems.has(word)))) return true
+  }
+  return false
+}
+
+/**
+ * "Short sleep can make running feel harder, but we cannot tell if it did here." A statement that is not a general remark
+ * claims it did when it says nearly the same, or says of the same thing that it had an effect ("the short night slowed you").
+ */
+function claimsWhatWeDoubt(statement, doubted) {
+  if (doubted.length < 2) return false
+  if (inOrder(statement.words, doubted) >= Math.ceil(doubted.length * 0.6)) return true
+  const effectAt = doubted.findIndex((word) => EFFECT.has(word))
+  const thing = doubted.slice(0, effectAt < 0 ? doubted.length : effectAt).filter((word) => !GENERAL_REMARK.test(word))
+  const text = statement.raw.join(' ')
+  const sameThing = statement.words.some((word) => thing.includes(word)) || CAUSES.some((cause) => cause.test(thing.join(' ')) && cause.test(text))
+  return sameThing && statement.words.some((word) => EFFECT.has(word))
+}
+
+/** Does this statement use the word our denial turns on ("prove" in "cannot prove what caused it"), or one that says the same? */
+function namesWhatWeDeny(statement, mine, isHedged) {
+  if (statement.words.includes(mine.head) || statement.words.includes(mine.asked)) return true
+  // "The heat may be one reason" does not turn "we cannot tell if it did" round. Without the "may" it would.
+  return !isHedged && statement.words.some((word) => sameHere(word) === sameHere(mine.head))
+}
+
+/**
+ * Nearly the same words as our denial, without the "not", and not nearer to something we do say. With the word the denial
+ * turns on, most of the words are enough. Without it, it takes nearly all the others: "the heat caused the change in pace".
+ */
+function turnsRound(statement, mine, ours, namesIt) {
+  const whole = [...mine.context, ...mine.words]
+  const close = inOrder(statement.words, whole)
+  return close >= Math.max(1, Math.ceil(whole.length * (namesIt ? 0.6 : 0.75))) && !ours.yes.some((other) => inOrder(statement.words, other.words) > close)
+}
+
+/**
+ * The statements in a sentence. Each has its words that carry meaning, how many negators, and for one that says no: what is
+ * denied (the words after the negator), its first word, and the subjects in front.
+ */
+function statementsIn(sentence, verbs) {
+  const tokens = withoutNumbers(sentence).replace(/\bcan not\b/g, 'cannot').match(/[a-z]+|,/g) ?? []
+  const parts = []
+  let part = { raw: [], isSoft: false }
+  const close = (isSoft) => {
+    if (!part.raw.length) return
+    parts.push(part)
+    part = { raw: [], isSoft }
+  }
+  tokens.forEach((token, i) => {
+    if (token === ',') close(!JOINS.has(tokens[i + 1]))
+    else {
+      // "We cannot tell if it did" is one statement: what follows the "if" is what we cannot tell.
+      if (STARTS_STATEMENT.has(token) && !(token === 'if' && part.raw.some((word) => NEGATORS.has(word)))) close(false)
+      else if (token === 'and' || token === 'or') close(true)
+      part.raw.push(token)
+    }
+  })
+  close(false)
+
+  const hasVerb = (words) => words.some((word) => verbs.has(word) || verbs.has(stem(word)))
+  const startsWithNo = (words) => NEGATORS.has(words.find((word) => !JOINS.has(word)))
+  const merged = []
+  for (const next of parts) {
+    const last = merged[merged.length - 1]
+    if (last && next.isSoft && (!hasVerb(last.raw) || !hasVerb(next.raw)) && !startsWithNo(next.raw)) last.raw.push('|', ...next.raw)
+    // "The distance you told us, not a recorded run": what is denied here is said of the part before.
+    else merged.push({ raw: [...next.raw], before: last && next.isSoft ? last.raw : [], prior: last?.raw ?? [], isSoft: next.isSoft })
+  }
+  return merged.map(({ raw, before, prior, isSoft }) => ({ ...describe(raw, before, prior), isSoft }))
+}
+
+const meaning = (words) => words.filter((word) => word !== '|' && !FUNCTION_WORDS.has(word) && !NEGATORS.has(word)).map(stem)
+
+function describe(raw, before = [], prior = []) {
+  const first = raw.findIndex((word) => NEGATORS.has(word))
+  const words = meaning(raw)
+  const statement = {
+    raw: raw.filter((word) => word !== '|'), words, stems: new Set(words), kinds: new Set(words.map(sameHere)), negators: 0, denied: [], context: [],
+    doubted: [],
+  }
+  if (first < 0) return statement
+  const inFront = meaning(raw.slice(0, first))
+  const after = meaning(raw.slice(first + 1))
+  const subjects = []
+  let subject = []
+  for (const word of raw.slice(0, first)) {
+    if (word === '|' || word === 'and' || word === 'or') {
+      subjects.push(subject)
+      subject = []
+    } else if (!FUNCTION_WORDS.has(word) && !GENERAL.has(stem(word))) subject.push(stem(word))
+  }
+  subjects.push(subject)
+  // "And found none": with nothing after the negator, it is what stands in front that is denied.
+  const denied = after.length ? after : inFront
+  const head = denied.find(carriesClaim) ?? denied[0] ?? ''
+  return {
+    ...statement,
+    // "..., not a recorded run" has no subject of its own.
+    context: first === raw.findIndex((word) => !JOINS.has(word)) ? meaning(before) : [],
+    // "Cannot prove what caused it", "cannot measure how much that mattered": the first word of what is not known.
+    asked: sameHere(head) === KNOWING || head === MEASURE ? denied.slice(denied.indexOf(head) + 1).find((word) => carriesClaim(word) && !HOW_MUCH.has(word)) : undefined,
+    // "..., but we cannot tell if it did": what we cannot tell is the part before.
+    doubted: raw[0] === 'but' && sameHere(head) === KNOWING ? meaning(prior) : [],
+    negators: raw.filter((word) => NEGATORS.has(word)).length,
+    denied,
+    head,
+    subjects: after.length ? subjects.filter((item) => item.length > 0) : [],
+  }
+}
+
+const sameHere = (word) => SAME_HERE.get(word) ?? word
+
+/** One form for "stop", "stops", "stopped" and "stopping", near enough. Used to compare words, never shown. */
+function stem(word) {
+  let out = PLAIN_FORMS[word] ?? word
+  if (out.length > 3 && out.endsWith('s') && !out.endsWith('ss')) out = out.slice(0, -1)
+  if (out.length > 5 && /(?:ing|est)$/.test(out)) out = out.slice(0, -3)
+  else if (out.length > 4 && /(?:ed|er|ly)$/.test(out)) out = out.slice(0, -2)
+  out = out.replace(/([a-z])\1$/, '$1')
+  if (out.length > 3 && out.endsWith('e')) out = out.slice(0, -1)
+  if (out.length > 3 && out.endsWith('y')) out = `${out.slice(0, -1)}i`
+  return out
+}
+
+/** How many words of `a` appear in `b` in the same order. */
+function inOrder(a, b) {
+  let row = new Array(b.length + 1).fill(0)
+  for (const word of a) {
+    const next = [0]
+    for (let j = 1; j <= b.length; j++) next[j] = word === b[j - 1] ? row[j - 1] + 1 : Math.max(row[j], next[j - 1])
+    row = next
+  }
+  return row[b.length]
 }
 
 /** Does this sentence claim no more than our text does? */

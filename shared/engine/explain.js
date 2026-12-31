@@ -90,7 +90,7 @@ export function explainRun({ run, runs, checkIns } = {}) {
 
   return {
     status: 'ok',
-    headline: headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler: coolerDay(context) }),
+    headline: headline({ verdict, deltaSecPerKm, usual, top, isWalk, isHard: effort.isHard, cooler: coolerDay(context) }),
     detail: detail({ context, effort, top, sure, count: similar.length }),
     confidence,
     sure,
@@ -428,10 +428,11 @@ function gapText(sec) {
   return `${formatDuration(Math.abs(sec))} per km`
 }
 
-function headline({ verdict, deltaSecPerKm, usual, top, isWalk, cooler }) {
+function headline({ verdict, deltaSecPerKm, usual, top, isWalk, isHard, cooler }) {
   if (verdict === 'usual') return `About your usual pace for this distance, ${formatPace(usual)}.`
   const gap = `${gapText(deltaSecPerKm)} ${verdict} than usual`
-  if (isWalk) return `${gap}, so this may have been a walk or a very easy day.`
+  // The detail says of a hard effort that it "was not an easy day", so the headline must not offer one.
+  if (isWalk) return `${gap}, so this may have been a walk${isHard ? '' : ' or a very easy day'}.`
   if (!top) return cooler ? `${gap}, on a cooler day than usual.` : `${gap}, and the data does not show why.`
   const because = {
     easier_effort: 'because you took it easier',

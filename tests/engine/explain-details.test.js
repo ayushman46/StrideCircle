@@ -264,6 +264,18 @@ describe('the runner\'s own hot runs', () => {
   })
 })
 
+describe('a walk', () => {
+  test('is offered as an easy day, except where the same answer says that the day was not easy', () => {
+    const easy = explain({ pace: 720 })
+    assert.equal(easy.headline, '6 min 29 s per km slower than usual, so this may have been a walk or a very easy day.')
+    assert.doesNotMatch(easy.detail, /not an easy day/)
+    for (const hard of [explain({ pace: 720, avgHr: 165 }, past(6, { avgHr: 150 })), explain({ pace: 720 }, past(6), [{ at: ago(1), runId: 'me', effort: 9 }])]) {
+      assert.match(hard.detail, /, so this was not an easy day\./, hard.detail)
+      assert.equal(hard.headline, '6 min 29 s per km slower than usual, so this may have been a walk.')
+    }
+  })
+})
+
 describe('order and edges', () => {
   test('the likely reason leads, then the more specific one', () => {
     const history = past(6, { avgHr: 150, weather: weather(15), elevationGainM: 10, sleepMin: 450 })
