@@ -70,3 +70,14 @@
     grid-column: 2;
   }
 }
+
+/* Windows high contrast: the marks were a shadow and a fill, and both are taken away there. */
+@media (forced-colors: active) {
+  .welcome-page .progress span {
+    border: 1px solid CanvasText;
+  }
+
+  .welcome-page .progress .done {
+    background: CanvasText;
+  }
+}

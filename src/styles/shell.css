@@ -269,6 +269,64 @@ main {
   }
 }
 
+/* ------------------------------------------------------------------ navigation: a low window */
+
+/*
+  A phone held sideways, or a desk zoomed to four times: the window is only a few lines tall, and the bar with the
+  fade above it would keep a third of it. In px, because this is about the height of the window and not the size
+  of the text. First, the bar is no taller than a thumb needs.
+*/
+@media (max-height: 448px) and (max-width: 64.99rem) {
+  .tabs {
+    --tab-height: var(--target);
+    padding: var(--space-1) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tab {
+    gap: 0;
+    line-height: 1.25;
+  }
+
+  .has-tabs .foot {
+    padding-bottom: calc(var(--target) + var(--space-7) + env(safe-area-inset-bottom, 0px));
+  }
+
+  html:has(.has-tabs) {
+    scroll-padding-bottom: calc(var(--target) + var(--space-6));
+  }
+}
+
+/*
+  Sideways there is room in the header itself, between the name and the settings button. The bar goes there, and
+  leaves with the header when the page scrolls, so the whole window is for the answer. It is laid over the header
+  and takes no room of its own: nothing moves when it arrives.
+*/
+@media (max-height: 448px) and (min-width: 35rem) and (max-width: 64.99rem) {
+  .shell {
+    position: relative;
+  }
+
+  .tabs {
+    position: absolute;
+    inset: var(--space-2) 0 auto;
+    padding: 0 calc(var(--gutter) + var(--target) + var(--space-3)) 0 calc(var(--gutter) + 10rem);
+    background: none;
+  }
+
+  .tabs ul {
+    max-width: 24rem;
+    box-shadow: var(--shadow-1);
+  }
+
+  .has-tabs .foot {
+    padding-bottom: var(--space-6);
+  }
+
+  html:has(.has-tabs) {
+    scroll-padding-bottom: 0;
+  }
+}
+
 /* ------------------------------------------------------------------ the page: one column of cards */
 
 .page {
@@ -508,6 +566,15 @@ main {
     max-width: var(--page-wide);
   }
 
+  /*
+    Beside the rail a page of one column (nothing to show yet, something that did not load) starts on the same
+    left edge as a page of two, so a card does not change places when its answer arrives or fails to.
+  */
+  .has-tabs .page:not(.wide, .two-up),
+  .has-tabs .sample-note:not(:has(+ :is(.wide, .two-up))) {
+    margin-inline: max(0px, (100% - var(--page-wide)) / 2) auto;
+  }
+
   .page.wide > .page-head,
   .page.wide > .span,
   .page.two-up > .span {
@@ -555,5 +622,28 @@ main {
     .has-tabs .page.wide > .column.aside {
       grid-column: 1;
     }
+  }
+}
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/* Shadows and tints are gone there, so the bar and the chosen tab get an edge and the system's own highlight. */
+@media (forced-colors: active) {
+  .icon-button {
+    border: 1px solid CanvasText;
+  }
+
+  .tab[aria-current='page'],
+  .tab[aria-current='page']:hover {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* The bar floats over the page only under 65rem. On a desk the rail has its own line. */
+@media (forced-colors: active) and (max-width: 64.99rem) {
+  .tabs ul {
+    border: 1px solid CanvasText;
   }
 }

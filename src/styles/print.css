@@ -1,0 +1,188 @@
+/*
+  Stride Circle, "Calm coach", on paper. An answer printed to take along: the words, the drawing and the numbers
+  behind it, in ink on white. Nothing to press is printed, because paper cannot be pressed.
+*/
+
+@page {
+  margin: 16mm 14mm;
+}
+
+@media print {
+  html,
+  body {
+    background: none;
+  }
+
+  .shell {
+    display: block;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  main,
+  .has-tabs > main {
+    min-height: 0;
+    padding: 0;
+  }
+
+  /* The name of the site stays, as a letterhead. */
+  .top,
+  .has-tabs > .top {
+    position: static;
+    min-height: 0;
+    margin: 0;
+    padding: 0 0 var(--space-4);
+  }
+
+  /* Everything that is for pressing, and the placeholders of things still on their way. */
+  .skip-link,
+  .tabs,
+  .top-links,
+  .foot ul,
+  .back,
+  .actions,
+  .button,
+  .link-button,
+  .text-link,
+  .chev,
+  .plan,
+  .choices,
+  .checkin,
+  .sample-note a,
+  .stale,
+  .sync,
+  .run-row .dist svg,
+  [aria-busy='true'] {
+    display: none;
+  }
+
+  .has-tabs::before {
+    content: none;
+  }
+
+  /* A question whose only answer is a button: the check-in under the last run, a race time to add. */
+  main .today-page .check-in-slot,
+  .race-page .card:has(> .slot) {
+    display: none;
+  }
+
+  /* The date of a record is a link to its run. On paper it is the date. */
+  .records-page .record-times .text-link {
+    display: block;
+    padding: 0;
+  }
+
+  .records-page .record-times .text-link svg {
+    display: none;
+  }
+
+  .records-page .rows > li > .record-times:last-child {
+    margin-bottom: 0;
+  }
+
+  .foot,
+  .has-tabs > .foot,
+  .has-tabs .foot {
+    position: static;
+    padding: var(--space-5) 0 0;
+  }
+
+  .foot-inner {
+    max-width: none;
+  }
+
+  /* One column, as wide as the paper allows a line to be read. */
+  .page,
+  .page.wide,
+  .page.two-up,
+  .notices,
+  .sample-note {
+    display: block;
+    max-width: 44rem;
+    margin-inline: 0;
+  }
+
+  .page > * + *,
+  .column > * + * {
+    margin-top: var(--space-4);
+  }
+
+  /* A card is a ruled box on paper: no shadow, no fill. An answer is never cut in two by the end of a sheet. */
+  .card,
+  .notice,
+  .offer {
+    background: none;
+    box-shadow: none;
+    border: 1px solid var(--control);
+    break-inside: avoid;
+  }
+
+  .rows > li,
+  .figures > div,
+  figure {
+    break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3,
+  .eyebrow {
+    break-after: avoid;
+  }
+
+  /* Nothing arrives on paper: it is there. */
+  .answer > *,
+  .page-intro,
+  .column.aside > * {
+    animation: none !important;
+  }
+
+  /* The drawings are the answer in a picture, so their fills are printed even where backgrounds are not. */
+  .lane-track,
+  .scene,
+  .hill,
+  .moon,
+  .swatch,
+  .sure,
+  .sure-marks span,
+  .verdict,
+  .chip,
+  .glyph,
+  mark::before,
+  svg {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* A link is its words on paper. */
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /*
+    The numbers behind an answer are printed with it, opened or not. Where a browser cannot open a drawer from a
+    stylesheet, a closed one is left out whole rather than printed as a title with nothing under it.
+  */
+  .numbers > summary,
+  .drawer > summary {
+    min-height: 0;
+    padding-block: var(--space-3);
+    color: var(--ink);
+  }
+
+  details:not([open]) {
+    display: none;
+  }
+
+  @supports selector(::details-content) {
+    details:not([open]) {
+      display: block;
+    }
+
+    details::details-content {
+      content-visibility: visible;
+      display: block;
+    }
+  }
+}

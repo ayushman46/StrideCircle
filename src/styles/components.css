@@ -1025,6 +1025,11 @@ fieldset:has(> .choices.segments) {
   padding: var(--card-pad);
 }
 
+/* However wide the page, a message is read in lines of a comfortable length. */
+.notices > .notice > p {
+  max-width: var(--measure);
+}
+
 /* Something to do: agree again, link a watch again, read a message from us. */
 .notice.warn {
   background: var(--surface);
@@ -1478,5 +1483,97 @@ fieldset:has(> .choices.segments) {
     position: static;
     margin-block: 0;
     padding: 0;
+  }
+
+  html:has(.checkin-save) {
+    scroll-padding-bottom: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/*
+  In forced colours the browser takes away every background and shadow, and here the edge of each card and control
+  is one of those. So everything that was a surface gets a line, every control an edge of its own, and whatever
+  is chosen takes the system's highlight. Outlines for what cannot take focus, so nothing changes size.
+*/
+@media (forced-colors: active) {
+  .card,
+  .notice,
+  .offer,
+  .sure,
+  .verdict,
+  .check,
+  .chip,
+  .choices.segments,
+  .brand-letter,
+  .step-number,
+  .hold-lane {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  .hold span {
+    outline: 1px solid GrayText;
+  }
+
+  .button,
+  .field-box input,
+  .input,
+  .check input,
+  .choice span {
+    border: 2px solid ButtonText;
+  }
+
+  .button:disabled,
+  .button[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  /* Inside the one pill only the chosen name has an edge. */
+  .choices.segments .choice span {
+    border: 0;
+  }
+
+  /* What is chosen. */
+  .choice input:checked + span,
+  .choices.segments .choice input:checked + span,
+  .check input:checked {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .check input:checked::after {
+    border-color: HighlightText;
+  }
+
+  /* These fields drew their own ring with a shadow. */
+  .input:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .field-box input[aria-invalid='true'],
+  .input[aria-invalid='true'] {
+    border-style: dashed;
+  }
+
+  /* Small marks that were a fill and nothing else. */
+  .sure-marks span,
+  .chip .dot,
+  .plain-list > li::before,
+  .divide {
+    background: CanvasText;
+  }
+
+  .sure-marks span {
+    border: 1px solid CanvasText;
+  }
+
+  .sure-marks .off {
+    background: Canvas;
   }
 }

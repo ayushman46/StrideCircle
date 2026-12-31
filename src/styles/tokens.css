@@ -256,6 +256,26 @@
   }
 }
 
+/*
+  More contrast, where the reader's system asks for it: quiet words darker, hairlines as strong as the edge of a
+  control, and the edge of a control as strong as words. After the two themes, so it wins over both.
+*/
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #3b4540;
+    --control: #5c564a;
+    --line: var(--control);
+    --edge: var(--control);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --muted: #ccd2ca;
+    --control: #a9b2ab;
+  }
+}
+
 /* The three breakpoints of the site: 45rem (tablet), 65rem (desk, where the tab bar becomes a rail). */
 @media (min-width: 45rem) {
   :root {

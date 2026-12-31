@@ -20,6 +20,16 @@
   overflow-wrap: anywhere;
 }
 
+/* A name as long as a paragraph is cut after three lines, so every row stays a row. The run's own page has it whole. */
+.runs-page .about,
+.runs-page .run-row .when .names {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
 .runs-page .about > span + span::before,
 .runs-page .about > span > span + span::before {
   content: ', ';
@@ -64,6 +74,8 @@
 
   .runs-page .run-row .when .names {
     grid-area: 1 / 2;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     color: var(--ink);
     font-size: var(--text-md);
     line-height: var(--lh-md);

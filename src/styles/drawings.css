@@ -412,3 +412,19 @@
   background: var(--moon);
   box-shadow: 0 0 0 0.5rem var(--moon-glow);
 }
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/* The drawings keep their own colours there. What holds them was a background, so it gets a line instead. */
+@media (forced-colors: active) {
+  .lane-track,
+  .scene {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  /* The key to a drawing keeps the drawing's colours. */
+  .swatch {
+    forced-color-adjust: none;
+  }
+}

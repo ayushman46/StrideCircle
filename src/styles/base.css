@@ -285,3 +285,17 @@ form.stack > * + * {
 [role='status']:empty {
   position: absolute;
 }
+
+/* ------------------------------------------------------------------ Windows high contrast */
+
+/* The tint behind the figure is a background, and those are taken away: the system's own highlight marks it. */
+@media (forced-colors: active) {
+  mark {
+    background: Mark;
+    color: MarkText;
+  }
+
+  mark::before {
+    content: none;
+  }
+}
