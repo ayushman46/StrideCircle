@@ -13,18 +13,19 @@ the TCX v2 schema.
 
 | Our code | The documentation | Result |
 |---|---|---|
-| Sign-in is found from the 401 reply, then the resource and server metadata (`providers/coros.js:50`) | The same steps, with the same fallback address | Match |
-| Registers as a public client, PKCE S256, scopes `openid mcp.tools offline_access` (`:15`, `:96`, `:222`) | The same | Match |
-| Registers again after 30 days (`:22`) | Registering again returns the original id | Hardened: a forgotten registration repairs itself |
-| Refresh a day before the end, form without a secret, never repeated (`:274`) | 30 day access token, 180 day refresh token, both replaced at each refresh | Match |
-| Unlinking sends the refresh token to `revocation_endpoint` (`:384`) | In the server metadata | Match |
-| Runs by week: `startDate`, `endDate` as `yyyyMMdd`, `limit` 20 (`:187`) | Dates in the account's time zone, default limit 20, no paging | Match. The largest `limit` is unknown, so full weeks are split |
-| `labelId` and `sportType` for a file, at most 40 files a sync (`:18`, `:171`) | Both required, 50 files and links in 24 hours, once the activity has ended and synced | Match |
-| Sport comes from the file, or from the list's name when the file has none (`:187` on) | Sport codes are not documented | Unknown |
+| Sign-in is found from the 401 reply, then the resource and server metadata (`providers/coros.js:86`) | The same steps, with the same fallback address | Match |
+| Registers as a public client, PKCE S256, scopes `openid mcp.tools offline_access` (`:15`, `:110`, `:250`) | The same | Match |
+| Registers again after 30 days (`:25`) | Registering again returns the original id | Hardened: a forgotten registration repairs itself |
+| Refresh a day before the end, form without a secret, never repeated (`:304`) | 30 day access token, 180 day refresh token, both replaced at each refresh | Match |
+| Unlinking sends the refresh token to `revocation_endpoint` (`:429`) | In the server metadata | Match |
+| Runs by week: `startDate`, `endDate` as `yyyyMMdd`, `limit` 20 (`:212`) | Dates in the account's time zone, default limit 20, no paging | Match. The largest `limit` is unknown, so full weeks are split |
+| `labelId` and `sportType` for a file, at most 40 files a sync (`:19`, `:198`) | Both required, 50 files and links in 24 hours, once the activity has ended and synced | Match |
+| Sport comes from the file, or from the list's name when the file has none (`:212` on) | Sport codes are not documented | Unknown |
 | File as link, resource, base64 in JSON or in text (`providers/coros-parse.js`) | "FIT files", without the wrapping | Unknown, all four are read |
 | File hosts: any public address, checked while connecting (`providers/public-fetch.js`) | Hosts are not named | Unknown, hardened |
-| Sleep: `days`, then date ranges, wake-up dates, naps left out (`:367`) | The same | Match |
-| One sync an hour (`minSyncIntervalSec`) | Poll at most once an hour | Match |
+| Sleep: `days`, then date ranges, wake-up dates, naps left out (`:405`) | The same | Match |
+| One poll an hour of one account (`minSyncIntervalSec`, `strictInterval`), also after a failure, after linking again and after deleting the account. Sooner only when no request got as far as a tool: no connection, or an HTTP error | Poll at most once an hour | **Fixed**: a retry after 5 minutes or linking again could poll twice |
+| Files are booked before the first one is asked for, and each repeated request counts as one more | 50 files and links in 24 hours | **Fixed**: files of a sync that we cut off were not counted, nor was a repeated request |
 | Limit words in an error end the sync (`providers/mcp.js`) | The wording is not documented | Unknown |
 
 Rules: export files only when the person asks or agrees, and ask before storing. The consent screen covers both.
@@ -146,6 +147,4 @@ Garmin, once approved
 
 ## Outside this folder
 
-- The nightly job skips brands that push, so a Garmin refresh token dies after about 90 days. Unlinking then cannot
-  tell Garmin. The job should refresh those tokens too.
 - Garmin's name beside its data and in the export, Polar's credit, and Google's Limited Use statement on the privacy page.

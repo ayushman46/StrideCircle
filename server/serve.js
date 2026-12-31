@@ -26,11 +26,14 @@ const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 export const TIMES = {
   headersMs: 10_000, // to send the headers of a request
   requestMs: 30_000, // to send a whole request
-  answerMs: 60_000, // to begin answering one. On Vercel maxDuration is longer, for the nightly job. Here NIGHTLY_SYNC runs it without a request
+  answerMs: 60_000, // to begin answering one
+  nightMs: 290_000, // the same for the nightly job, when a host's own clock asks for it. It answers when it is done
   idleMs: 120_000, // a connection on which nothing moves
   keepAliveMs: 75_000, // longer than the 60 seconds most load balancers keep a connection
-  shutdownMs: 250_000, // longer than any one call or nightly sync (LIMITS.nightMs in app.js). A test compares them
+  shutdownMs: 290_000, // longer than any one call or nightly sync (nightMs + nightSaveMs in app.js). A test compares them
 }
+
+const NIGHTLY_PATH = '/api/cron/sync'
 
 // The same as in vercel.json, so a page cannot work on one host and break on another. A test compares them.
 const BASE_HEADERS = {
@@ -260,7 +263,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     }
   }
 
-  const sendApi = async (req, res) => {
+  const sendApi = async (req, res, pathname) => {
     wrapAnswer(req, res)
     if (Number(req.headers['content-length']) > WEBHOOK_LIMIT_BYTES) {
       return sendError(req, res, 413, 'too_large', 'That request is too large.', { Connection: 'close' })
@@ -270,9 +273,12 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
       logger.info('A request came through a proxy, but TRUST_PROXY is not set. All visitors behind it count as one address.')
     }
     req.headers['x-real-ip'] = readAddress(req)
+    // Google Cloud Run also takes the processor away once a request is answered, so an early answer would end the job.
+    const isNight = pathname === NIGHTLY_PATH
+    if (isNight) req.socket.setTimeout(limits.nightMs)
     const timer = setTimeout(() => {
       if (!res.headersSent) sendError(req, res, 503, 'too_slow', 'This took too long. Try again later.', { 'Retry-After': '60' })
-    }, limits.answerMs)
+    }, isNight ? limits.nightMs : limits.answerMs)
     try {
       await app(req, res)
     } finally {
@@ -288,7 +294,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     const { pathname } = new URL(req.url, 'http://local')
     // Not /healthz: Google Cloud Run keeps some addresses that end in z for itself.
     if (pathname === '/health') return sendJson(req, res, stopping ? 503 : 200, { ok: !stopping })
-    if (pathname === '/api' || pathname.startsWith('/api/')) return sendApi(req, res)
+    if (pathname === '/api' || pathname.startsWith('/api/')) return sendApi(req, res, pathname)
     return sendPage(req, res, pathname)
   }
 
@@ -319,7 +325,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
   const runNightly = async () => {
     try {
       const res = { statusCode: 0, setHeader() {}, end(text) { this.text = text } }
-      await app({ method: 'GET', url: '/api/cron/sync', headers: { authorization: `Bearer ${env.CRON_SECRET}` } }, res)
+      await app({ method: 'GET', url: NIGHTLY_PATH, headers: { authorization: `Bearer ${env.CRON_SECRET}` } }, res)
       const body = JSON.parse(res.text)
       if (res.statusCode !== 200) throw Object.assign(new Error('Refused'), { code: body.error?.code })
       return body // the job itself writes the line with its counts (server/routes/system.js)

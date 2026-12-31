@@ -3,6 +3,7 @@ import Button from '../components/Button.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
 import Stale from '../components/Stale.jsx'
+import Waiting from '../components/Waiting.jsx'
 import { raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDayShort, formatRunMonth } from '../lib/format.js'
 import { useNow, useTitle } from '../lib/hooks.js'
@@ -88,6 +89,7 @@ const Runs = () => {
   if (!list.length) {
     return (
       <div className="page runs-page">
+        <Waiting />
         <div className="card">
           <h1 className="title big">No runs here yet</h1>
           <p>
@@ -111,6 +113,7 @@ const Runs = () => {
   return (
     <div className="page runs-page list">
       <Stale query={runs} />
+      <Waiting />
       <div className="page-intro">
         <p className="eyebrow">{QUESTION}</p>
         <h1>

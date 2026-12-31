@@ -106,7 +106,8 @@ describe('linking a watch', () => {
     assert.equal(me.onboarded, false)
     assert.deepEqual(me.consents, { storage: true, ai: false, adult: true })
     assert.equal(me.connections.length, 1)
-    assert.deepEqual(Object.keys(me.connections[0]).sort(), ['id', 'lastSyncAt', 'moreToCome', 'needsReconnect', 'provider', 'status'])
+    assert.deepEqual(Object.keys(me.connections[0]).sort(), ['id', 'lastSyncAt', 'moreToCome', 'needsReconnect', 'provider', 'status', 'wait'])
+    assert.equal(me.connections[0].wait, null)
     assert.equal(me.connections[0].lastSyncAt, NOW)
 
     const consents = await app.store.listConsents(me.user.id)

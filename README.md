@@ -58,4 +58,6 @@ To change a setting, copy [.env.example](.env.example) to `.env.local`. The serv
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the rules, data shapes and API
 - [docs/DATA.md](docs/DATA.md): what is stored about a runner, why, and for how long
 - [docs/LAUNCH.md](docs/LAUNCH.md): how to put the site online
+- [docs/HOSTING.md](docs/HOSTING.md): where to run the site once it holds real runners' data, and how
+- [docs/BRANDS.md](docs/BRANDS.md): our code against each watch brand's documentation
 - [docs/INCIDENTS.md](docs/INCIDENTS.md): what to do if runners' data may have leaked

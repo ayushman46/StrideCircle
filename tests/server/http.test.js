@@ -320,13 +320,16 @@ describe('Vercel settings', () => {
     }
     // A refresh is waited for even when it outlasts the first sync's budget.
     assert.ok(LIMITS.firstSyncMs >= REFRESH_MS)
-    // The nightly job ends its syncs by nightMs. After that come the last saves, each bounded, and Vercel's own
-    // start-up: a minute for both.
-    assert.ok(LIMITS.nightMs + 60_000 <= maxDuration * 1000)
+    // The nightly job ends its syncs by nightMs and answers after nightSaveMs more, whatever its last saves do. The
+    // time counts from the start of the call, so what is left is for Vercel's own start-up and the answer.
+    assert.ok(LIMITS.nightSaveMs >= 30_000)
+    assert.ok(LIMITS.nightMs + LIMITS.nightSaveMs + 20_000 <= maxDuration * 1000)
     // No sync is begun that cannot get its whole time, and a token refresh that has begun always fits in that.
     assert.ok(NIGHT.syncMs >= REFRESH_MS && NIGHT.syncMs * 3 <= LIMITS.nightMs)
     // On our own host the job is waited for when the server is told to stop.
-    assert.ok(TIMES.shutdownMs > LIMITS.nightMs && TIMES.answerMs <= 60_000)
+    assert.ok(TIMES.shutdownMs > LIMITS.nightMs + LIMITS.nightSaveMs && TIMES.answerMs <= 60_000)
+    // So is a request for it, from a host's own clock.
+    assert.ok(TIMES.nightMs > LIMITS.nightMs + LIMITS.nightSaveMs && TIMES.nightMs < maxDuration * 1000)
   })
 
   it('sends API calls to the function and everything else to the page', () => {

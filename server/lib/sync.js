@@ -1,11 +1,12 @@
 import { raceRange } from '../../shared/engine/index.js'
+import { StoreError } from '../store/errors.js'
 import { hmac, sealTokens, tokensNeedNewKey, unsealTokens, providerClientStore } from './crypto.js'
 import { mayStore } from './consents.js'
 import { endLink, longestNights } from './links.js'
 import { cleanNights, cleanRun } from './run-shape.js'
 import { loadRunner } from './runner.js'
-import { DAY_MS, eachLimit, isoMinusDays, localDay, withTimeout } from './time.js'
-import { isWaiting, noteWait } from './waits.js'
+import { DAY_MS, DeadlineError, eachLimit, isoMinusDays, localDay, withTimeout } from './time.js'
+import { claimPoll, givePollBack, isPolled, isWaiting, noteFilesUsed, noteWait, waitFor } from './waits.js'
 import { addWeather } from './weather.js'
 
 const FIRST_DAYS = 90
@@ -23,6 +24,11 @@ export const REFRESH_MS = 13_000
 // The nightly job. docs/ARCHITECTURE.md works out how many runners this reaches.
 export const NIGHT = {
   lanes: 40, // syncs side by side
+  // How many of them one brand may have while others have links waiting. Half is the smallest share with which two
+  // brands still fill all the lanes: with a third each, 14 of the 40 would stand still.
+  brandShare: 20,
+  // And at any time. No brand says how many syncs at once are fine, so one brand never meets all we have.
+  brandLanes: 30,
   links: 3000, // how many it reads from the line at a time
   // It reads on while there is time and the links it read could not be moved: a brand that is down or wants a
   // pause may fill the front of the line for days, and the runners of every other brand stand behind it.
@@ -53,7 +59,11 @@ const MESSAGES = {
   reconnect: 'This link has expired. Connect the watch again.',
   rate_limited: 'The watch brand asked us to wait. Try again later.',
   error: 'We could not reach the watch brand. Try again later.',
+  our_error: 'Something went wrong on our side, so new runs are not here yet. Try again later.',
 }
+
+/** The least time between two syncs of one link that worked. */
+const pauseSec = (provider) => Math.max(provider.minSyncIntervalSec ?? 0, MIN_INTERVAL_SEC)
 
 const needsReconnect = (error) => error?.code === 'reconnect' || error?.code === 'denied'
 
@@ -93,20 +103,50 @@ export const savePredictions = async (ctx, user, nowIso) => {
   }
 }
 
-// How many files a brand handed out for one watch account, counted by the hour and under a keyed hash, like the
-// limits. This hour and the 24 before it together are at least the brand's "24 hours", wherever those begin.
-const filesKey = (ctx, { provider, providerUserId }, hour) => hmac(`files:${provider}:${providerUserId}:${hour}`, ctx.config.sessionSecret)
-const thisHour = (ctx) => Math.floor(ctx.nowMs() / HOUR_MS)
-const filesLeft = async (ctx, provider, connection) => {
-  if (!provider.filesPerDay) return undefined
-  const hour = thisHour(ctx)
-  const keys = Array.from({ length: 25 }, (_, back) => filesKey(ctx, connection, hour - back))
-  return Math.max(0, provider.filesPerDay - (await ctx.store.getHits(keys, ctx.nowIso())))
+/**
+ * Books files before a brand is asked for any, so that a sync which is cut off has them on the books already. They
+ * are counted for one watch account by the hour, under a keyed hash like the limits. This hour and the 24 before it
+ * together are at least the brand's "24 hours", wherever those begin. Null when the brand sets no limit.
+ *
+ * It books first and looks after. Of two syncs at one moment the later one then always sees what the earlier took,
+ * so together they never get more than the day has. `settle` gives back what was not used. When nobody can say how
+ * much that was, all of it stays on the books.
+ */
+const bookFiles = async (ctx, { filesPerDay, filesPerSync = filesPerDay }, { provider, providerUserId }, deadlineAt) => {
+  if (!filesPerDay) return null
+  const hourOf = (ms) => Math.floor(ms / HOUR_MS)
+  const keyOf = (hour) => hmac(`files:${provider}:${providerUserId}:${hour}`, ctx.config.sessionSecret)
+  const first = hourOf(ctx.nowMs()) - 24
+  // In the hour this sync has to be over by, so a file asked for just after the full hour is not counted too early.
+  const last = hourOf(ctx.nowMs() + Math.max(0, deadlineAt - Date.now()))
+  const add = (count) => ctx.store.countHit(keyOf(last), 27 * 3600, count)
+  const giveBack = (count) => (count === 0 ? null : add(-count).catch((error) => ctx.logError('files', error)))
+
+  await add(filesPerSync)
+  const keys = Array.from({ length: last - first + 1 }, (_, i) => keyOf(first + i))
+  const booked = await ctx.store.getHits(keys, ctx.nowIso()).catch(async (error) => {
+    await giveBack(filesPerSync)
+    throw error
+  })
+  const allowed = Math.max(0, filesPerSync - Math.max(0, booked - filesPerDay))
+  await giveBack(filesPerSync - allowed)
+  return {
+    allowed,
+    settle: (used = allowed) => giveBack(allowed - used),
+    /** From when on a sync may ask for a file again: when enough of the day's files no longer count. Past if some are left. */
+    async freeAt() {
+      const isFree = async (from) =>
+        from > last || (await ctx.store.getHits(keys.slice(from - first), ctx.nowIso())) < filesPerDay
+      let [low, high] = [first, last + 1] // the first hour that may still count
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2)
+        if (await isFree(middle)) high = middle
+        else low = middle + 1
+      }
+      return new Date((low + 24) * HOUR_MS).toISOString()
+    },
+  }
 }
-const countFiles = (ctx, connection, used) =>
-  used > 0
-    ? ctx.store.countHit(filesKey(ctx, connection, thisHour(ctx)), 26 * 3600, used).catch((error) => ctx.logError('files', error))
-    : null
 
 /** Fills in sleep and weather on stored runs that still lack them, including ones from earlier syncs. */
 export const enrichRuns = async (ctx, userId, { sinceIso, deadlineAt }) => {
@@ -217,17 +257,31 @@ const fetchAndStore = async (ctx, provider, connection, { nowIso, deadlineAt, pr
 
   // The brand module stops a little early and returns what it has, which leaves time to save it.
   const fetchBy = Date.now() + timeLeft() * 0.9
-  const maxFiles = await filesLeft(ctx, provider, connection)
-  const fetching = provider.fetchRuns({ tokens, meta, sinceIso, nowIso, knownIds, deadlineAt: fetchBy, utcOffsetMin, maxFiles })
-  // Files count against the brand's day whether the sync worked or not, and before anything else is saved.
-  const counted = fetching.then(({ filesUsed }) => filesUsed, (error) => error?.filesUsed).then((used) => countFiles(ctx, connection, used))
-  const { runs, partial = false, retryAfterSec = null, fileLimit = false } = await withTimeout(fetching, timeLeft()).catch(
-    async (error) => {
-      if (error?.filesUsed !== undefined) await counted
-      throw error
-    },
-  )
-  await counted
+  const files = await bookFiles(ctx, provider, connection, deadlineAt)
+  const usage = {} // kept up to date by the brand module while it works, so it is right when we stop waiting too
+  const stop = new AbortController()
+  let answer
+  try {
+    answer = await withTimeout(
+      provider.fetchRuns({
+        tokens, meta, sinceIso, nowIso, knownIds, deadlineAt: fetchBy, utcOffsetMin, maxFiles: files?.allowed, usage, signal: stop.signal,
+      }),
+      timeLeft(),
+    )
+  } catch (error) {
+    usage.files = error?.filesUsed ?? usage.files
+    throw error
+  } finally {
+    // Only once nothing more can be asked for is it known what was used.
+    stop.abort()
+    progress.polled = usage.polled ?? true
+    await files?.settle(answer?.filesUsed ?? usage.files)
+  }
+  const { runs, partial = false, retryAfterSec = null, fileLimit = false } = answer
+  if (fileLimit && files) {
+    const freeAt = await files.freeAt().catch((error) => ctx.logError('files', error))
+    if (freeAt) await noteFilesUsed(ctx, connection, freeAt)
+  }
   // From here on the brand has done its part. Whatever fails now is ours.
   progress.answered = true
   let nights = []
@@ -272,10 +326,10 @@ const fetchAndStore = async (ctx, provider, connection, { nowIso, deadlineAt, pr
 /**
  * After a sync that failed: the runner may try again in five minutes, and not after the brand's full pause. The
  * nightly job waits longer each time, so a link that never works cannot hold up the line. Not when the brand asked
- * us to slow down: then its own pause stands. And not when the brand had `answered` and the failure came after, in
- * our own saving: the brand has served this poll, and its rule of one an hour counts the polls it served.
+ * us to slow down: then its own pause stands. And not when the brand has `served` this poll: it had answered and the
+ * failure came after, in our own saving, or it allows one poll an hour and this one got as far as its data.
  */
-const noteFailure = async (ctx, { id, linkId, syncFailures = 0 }, error, { answered = false } = {}) => {
+const noteFailure = async (ctx, { id, linkId, syncFailures = 0 }, error, { served = false } = {}) => {
   if (error?.code === 'rate_limited') return
   const nowMs = ctx.nowMs()
   const failures = syncFailures + 1
@@ -283,7 +337,7 @@ const noteFailure = async (ctx, { id, linkId, syncFailures = 0 }, error, { answe
   const patch = {
     syncFailures: failures,
     syncRetryAt: new Date(nowMs + waitSec * 1000).toISOString(),
-    ...(answered ? {} : { syncFreeAt: new Date(nowMs + RETRY_SEC * 1000).toISOString() }),
+    ...(served ? {} : { syncFreeAt: new Date(nowMs + RETRY_SEC * 1000).toISOString() }),
   }
   await ctx.store.updateConnection(id, patch, { linkId }).catch((problem) => ctx.logError('sync failure', problem))
 }
@@ -319,7 +373,8 @@ export const syncConnection = async (ctx, connection, { deadlineAt }) => {
   })
   let { linkId } = connection
   let claimed = null
-  const progress = { answered: false }
+  const progress = { answered: false, polled: false }
+  let holdsPoll = false
   try {
     const provider = ctx.getProvider(connection.provider)
     if (!provider) return result('error')
@@ -328,9 +383,18 @@ export const syncConnection = async (ctx, connection, { deadlineAt }) => {
     if (connection.status === 'reconnect') return result('reconnect')
     if (await isWaiting(ctx, connection)) return result('too_soon', { message: MESSAGES.rate_limited })
     const nowIso = ctx.nowIso()
-    const interval = Math.max(provider.minSyncIntervalSec ?? 0, MIN_INTERVAL_SEC)
+    const interval = pauseSec(provider)
+    if (provider.strictInterval && (await isPolled(ctx, connection))) return result('too_soon')
     if (!(await ctx.store.claimSync(connection.id, nowIso, interval))) return result('too_soon')
     claimed = connection
+    if (provider.strictInterval) {
+      holdsPoll = await claimPoll(ctx, connection, interval)
+      if (!holdsPoll) {
+        // A sync from before the runner linked again is still running. If it gets nowhere, this link may try at once.
+        await ctx.store.updateConnection(connection.id, { syncFreeAt: null }, { linkId })
+        return result('too_soon')
+      }
+    }
 
     // Read again after the claim: an earlier sync may have replaced the tokens.
     const current = await ctx.store.getConnection(connection.userId, connection.id)
@@ -345,17 +409,24 @@ export const syncConnection = async (ctx, connection, { deadlineAt }) => {
     return result('ok', { added, message, moreToCome: partial })
   } catch (error) {
     await noteWait(ctx, connection, error)
+    // Asked to slow down, on whatever request: the hour stands.
+    if (error?.code === 'rate_limited') progress.polled = true
     if (needsReconnect(error)) {
       await markBroken(ctx, connection.id, linkId)
       return result('reconnect')
     }
-    if (claimed) await noteFailure(ctx, claimed, error, progress)
-    ctx.logError(`sync ${connection.provider}`, error)
-    return result('error', error?.code === 'rate_limited' ? { message: MESSAGES.rate_limited } : {})
+    if (claimed) await noteFailure(ctx, claimed, error, { served: progress.answered || (holdsPoll && progress.polled) })
+    // Our database at any moment, or anything at all after the brand gave its answer.
+    const isOurs = error instanceof StoreError || progress.answered
+    ctx.logError(`sync ${connection.provider}${isOurs ? ', on our side' : ''}`, error)
+    const message = isOurs ? MESSAGES.our_error : error?.code === 'rate_limited' ? MESSAGES.rate_limited : MESSAGES.error
+    return result('error', { message })
+  } finally {
+    if (holdsPoll && !progress.polled) await givePollBack(ctx, connection)
   }
 }
 
-/** Syncs every brand a runner has linked, then saves today's predictions. */
+/** Syncs every brand a runner has linked, then saves today's predictions. A result that has to wait says until when. */
 export const syncUser = async (ctx, user, { budgetMs = ctx.limits.syncMs, only = null } = {}) => {
   const deadlineAt = Date.now() + budgetMs
   const connections = (await ctx.store.listConnections(user.id)).filter((item) => !only || item.id === only)
@@ -363,7 +434,14 @@ export const syncUser = async (ctx, user, { budgetMs = ctx.limits.syncMs, only =
   if (results.some((item) => item.status === 'ok')) {
     await savePredictions(ctx, user, ctx.nowIso()).catch((error) => ctx.logError('predictions', error))
   }
-  return results
+  const mustWait = ({ status, moreToCome }) => status === 'too_soon' || status === 'error' || moreToCome === true
+  if (!results.some(mustWait)) return results
+  // Read again: the sync itself has just changed when the next one may start.
+  const links = await ctx.store.listConnections(user.id).catch(() => [])
+  return Promise.all(results.map(async (result, index) => {
+    const link = mustWait(result) && links.find(({ id }) => id === connections[index].id)
+    return link ? { ...result, wait: await waitFor(ctx, link) } : result
+  }))
 }
 
 /** Tonight's order. Both kinds stay in the order of the line, and every fifth turn goes to a link that failed last time. */
@@ -378,22 +456,72 @@ export const nightOrder = (due) => {
 }
 
 /**
+ * Runs `work` on every link, in tonight's order as far as the brands' shares allow: a free lane goes to the brand
+ * that is next in line and has room. Once no other brand has links waiting, a brand may go on up to
+ * `NIGHT.brandLanes`. The turns for links that failed are dealt out within each brand: over the whole line, one brand
+ * could get most of them, and its other runners would wait behind those.
+ */
+export const runNight = (links, work) => {
+  const queues = new Map() // brand -> its links, and which turns in the whole line are the brand's
+  for (const [turn, { provider }] of nightOrder(links).entries()) {
+    if (!queues.has(provider)) queues.set(provider, { turns: [], links: nightOrder(links.filter((link) => link.provider === provider)) })
+    queues.get(provider).turns.push(turn)
+  }
+  const running = new Map([...queues.keys()].map((brand) => [brand, 0]))
+  let busy = 0
+  const next = () => {
+    const waiting = [...queues.keys()].filter((brand) => queues.get(brand).links.length)
+    const room = waiting.length > 1 ? NIGHT.brandShare : NIGHT.brandLanes
+    const [brand] = waiting
+      .filter((name) => running.get(name) < room)
+      .sort((a, b) => queues.get(a).turns[0] - queues.get(b).turns[0])
+    if (!brand) return null
+    queues.get(brand).turns.shift()
+    return queues.get(brand).links.shift()
+  }
+  return new Promise((resolve, reject) => {
+    const change = (brand, by) => {
+      running.set(brand, running.get(brand) + by)
+      busy += by
+    }
+    const fill = () => {
+      for (let link; busy < NIGHT.lanes && (link = next()); ) {
+        const { provider } = link
+        change(provider, 1)
+        work(link).then(() => {
+          change(provider, -1)
+          fill()
+        }, reject)
+      }
+      if (!busy) resolve()
+    }
+    fill()
+  })
+}
+
+/**
  * The nightly job: whoever was brought up to date longest ago comes first, until the time or the list runs out.
  * Only a sync that finished moves a link to the back of the line. One that failed or was cut short keeps its
  * place, so a bad night does not cost a runner a whole round. Four things keep links that cannot be synced from
  * holding up the rest: the wait after each failure (`noteFailure`), their share of the turns (`nightOrder`),
  * leaving a brand alone for the night once nothing has worked there several times in a row, and reading on past
  * the links that stayed where they were.
+ *
+ * Its time counts from `startedAt`, when the call began. Syncs end by `nightMs`. After that `saveMs` is left
+ * for what they brought to be saved, and then the job answers whatever the database does: the host would end it
+ * soon after, with no answer and nothing in the log. A link still being saved then counts as failed. Nothing of it
+ * is lost, because its place in the line and how far it was fetched are written last.
  */
-export const syncDue = async (ctx, { budgetMs = ctx.limits.nightMs } = {}) => {
-  const deadlineAt = Date.now() + budgetMs
+export const syncDue = async (ctx, { budgetMs = ctx.limits.nightMs, saveMs = ctx.limits.nightSaveMs, startedAt = Date.now() } = {}) => {
+  const deadlineAt = startedAt + budgetMs
   const totals = { synced: 0, failed: 0, skipped: 0 }
+  let unfinished = 0
   const failedInARow = new Map()
   const outOfTime = () => deadlineAt - Date.now() < Math.min(NIGHT.syncMs, budgetMs / 3)
   const seen = new Set()
   // How many of the links read so far are still at the front of the line: the next read starts behind them.
   let stayed = 0
-  const sync = async (connection) => {
+  const syncOne = async (connection) => {
     // Nothing is started that might not get its full time: being cut off by us would count as the brand's failure.
     // And a brand that is down is not asked a thousand times: its runners keep their place for tomorrow.
     const brandIsDown = (failedInARow.get(connection.provider) ?? 0) >= NIGHT.brandFailures
@@ -425,26 +553,40 @@ export const syncDue = async (ctx, { budgetMs = ctx.limits.nightMs } = {}) => {
     else if (status === 'ok') failedInARow.set(connection.provider, 0)
     if (keptPlace) stayed += 1
     if (status === 'ok') {
-      totals.synced += 1
       try {
         const user = await ctx.store.getUser(connection.userId)
         if (user) await savePredictions(ctx, user, nowIso)
       } catch (error) {
         ctx.logError('predictions', error)
       }
+      totals.synced += 1
     } else if (status === 'too_soon') totals.skipped += 1
     else totals.failed += 1
   }
-  for (let read = 0; read < NIGHT.reads; read += 1) {
-    const line = await ctx.store.listActiveConnections({ limit: NIGHT.links, dueAt: ctx.nowIso(), offset: stayed })
-    // `stayed` is a close guess, not a count, so a link can come round twice. Once a night is enough.
-    const due = line.filter((link) => !seen.has(link.id))
-    for (const link of due) seen.add(link.id)
-    await eachLimit(nightOrder(due), NIGHT.lanes, sync)
-    // A short read was the end of the line. A full one with time left means there may be runners behind it.
-    if (line.length < NIGHT.links || !due.length || outOfTime()) break
+  const sync = async (connection) => {
+    unfinished += 1
+    await syncOne(connection)
+    unfinished -= 1
   }
-  return totals
+  const work = async () => {
+    for (let read = 0; read < NIGHT.reads; read += 1) {
+      const line = await ctx.store.listActiveConnections({ limit: NIGHT.links, dueAt: ctx.nowIso(), offset: stayed })
+      // `stayed` is a close guess, not a count, so a link can come round twice. Once a night is enough.
+      const due = line.filter((link) => !seen.has(link.id))
+      for (const link of due) seen.add(link.id)
+      await runNight(due, sync)
+      // A short read was the end of the line. A full one with time left means there may be runners behind it.
+      if (line.length < NIGHT.links || !due.length || outOfTime()) break
+    }
+  }
+  try {
+    await withTimeout(work(), deadlineAt + saveMs - Date.now())
+  } catch (error) {
+    if (!(error instanceof DeadlineError)) throw error
+    ctx.logError('nightly saves', error)
+  }
+  // A copy: on a server that stays up, the saves given up on may still end and count themselves.
+  return { ...totals, failed: totals.failed + unfinished }
 }
 
 /** Stores what a brand pushed to us. Unknown runners are ignored. */

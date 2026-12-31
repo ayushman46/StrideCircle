@@ -2,7 +2,7 @@
 // Unknown fields are dropped here, so raw GPS or samples can never reach the database by accident.
 
 import { offsetOf } from '../../shared/engine/util.js'
-import { cleanText } from './validate.js'
+import { cleanJson, cleanText } from './validate.js'
 
 const SPORTS = ['run', 'trail', 'treadmill']
 const DETAILS = ['samples', 'splits', 'summary']
@@ -60,7 +60,7 @@ export const cleanRun = (run, provider, nowMs = Date.now()) => {
       avgHr: finite(item.avgHr),
     })),
     detail: DETAILS.includes(run.detail) ? run.detail : 'summary',
-    weather: run.weather ?? null,
+    weather: cleanJson(run.weather),
     sleepMin: whole(run.sleepMin),
   }
 }

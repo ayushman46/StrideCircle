@@ -6,7 +6,7 @@ import { clearInviteCookie, clearOauthCookie, oauthCookie, OAUTH_COOKIE, session
 import { revokeGrant, syncUser } from '../lib/sync.js'
 import { isoMinusDays, withTimeout } from '../lib/time.js'
 import { isWaiting, noteWait } from '../lib/waits.js'
-import { cleanText, isOnboarded, readUtcOffset } from '../lib/validate.js'
+import { cleanJson, cleanText, isOnboarded, readUtcOffset } from '../lib/validate.js'
 
 const STATE_MS = 10 * 60 * 1000
 const STATE_PURPOSE = 'oauth-state'
@@ -119,7 +119,7 @@ const linkAccount = async (ctx, providerId, currentUser, linked, pending) => {
       provider: providerId,
       providerUserId: linked.providerUserId,
       tokens: sealTokens(linked.tokens, ctx.config.encryptionKey, providerId, linked.providerUserId),
-      meta: linked.meta ?? {},
+      meta: cleanJson(linked.meta ?? {}),
     })
     return { user, connection, isNew }
   } catch (error) {
@@ -199,7 +199,8 @@ const callback = async (request) => {
     result = await linkAccount(ctx, params.provider, linkingUser(user), linked, pending)
   } catch (error) {
     ctx.logError(`connect save ${params.provider}`, error)
-    return fail('temporary')
+    // The brand did its part. Saving is ours, and the page must not blame the brand for it.
+    return fail('ours')
   }
   if (result.refused) {
     await giveBack(ctx, params.provider, linked).catch((error) => ctx.logError(`revoke ${params.provider}`, error))

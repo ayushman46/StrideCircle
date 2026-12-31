@@ -11,9 +11,9 @@ import { wantsInvite } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
 import { connectUrl } from '../lib/api.js'
 import { utcOffsetMin } from '../lib/dates.js'
-import { useFocusOnChange, useTitle } from '../lib/hooks.js'
+import { useFocusOnChange, useNow, useTitle } from '../lib/hooks.js'
 import { useMe, useProviders } from '../lib/queries.js'
-import { moreToCome } from '../lib/sync.js'
+import { runsToCome } from '../lib/sync.js'
 import '../styles/pages/connect.css'
 
 const ERRORS = {
@@ -21,6 +21,7 @@ const ERRORS = {
   state: 'The link took too long or was opened in another browser. Press the button again to start fresh.',
   already_linked: 'That watch account is already linked to a different Stride Circle runner. Log out in Settings, then link that watch to open that runner.',
   temporary: 'The brand did not answer properly. Nothing was lost. Wait a few minutes, then try again.',
+  ours: 'Something went wrong on our side, so the watch is not linked yet. Wait a few minutes, then try again.',
   not_ready: 'That brand is not ready yet. Pick one that is ready.',
   too_many: 'That was a lot of tries in a short time. Wait ten minutes, then press the button again.',
   invite: 'That watch has no account here yet, and a new account needs an invite code. Nothing was stored. Enter your code below, then link the watch.',
@@ -48,7 +49,8 @@ const Status = ({ link }) => {
 
 const Brand = ({ provider, allowed, link }) => {
   const action = link ? `Link ${provider.name} again` : `Link ${provider.name}`
-  const more = moreToCome(link)
+  const now = useNow()
+  const more = runsToCome(link, now)
   return (
     <li className="brand">
       <div className="brand-head">

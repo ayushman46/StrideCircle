@@ -86,14 +86,17 @@ If the number is too high, visitors can invent addresses and get past the limits
 
 ### What the server does
 
-- It refuses to start if a setting is missing or unsafe, or if the pages were not built. It does not check the database tables. To do that,
-  run `VERCEL_ENV=production node scripts/check-deploy.js` with the same settings before each release. The image contains it.
+- It refuses to start if a setting is missing or unsafe, or if the pages were not built. It does not check the database. To do that,
+  run `VERCEL_ENV=production node scripts/check-deploy.js` with the same settings before each release. It looks for every table, the columns
+  that were added later and one function. The image contains it.
 - `/health` answers `{"ok":true}`. It does not test the database, so a database fault does not make the host restart the site in a loop.
   `/api/status` does, for you: see [Watching it](#watching-it).
-- When told to stop, it takes no new visitors and waits up to 65 seconds for running syncs. Give it that long if the host allows. A
+- When told to stop, it takes no new visitors and waits up to 290 seconds for running syncs: the nightly job can take 280. Give it that long if the host allows.
+  Cloud Run ends a server [after 10 seconds](https://docs.cloud.google.com/run/docs/container-contract), Fly.io after what you set, up to 300. A
   sync that is cut off is not lost: the next one looks back 14 days.
 - It writes no access log. **The host may.** Its log can hold addresses with a one-time sign-in code after the `?`.
-- The nightly sync runs only while the server is up. A missed night is caught up by the next one. Two copies do not do the work twice.
+- The nightly sync runs only while the server is up. A missed night is caught up by the next one. Two copies, or a job started twice, do not do the work
+  twice: the second does nothing while the first is at work.
 
 ## Setting up Google Cloud Run
 
@@ -106,7 +109,9 @@ You do these steps. Nothing here has been run yet.
 4. Put the secret settings in Secret Manager, not in plain settings. Set `TRUST_PROXY=1`. Leave `NIGHTLY_SYNC` empty: Cloud Run
    gives a quiet server no processor time, so its own clock cannot be trusted.
 5. In Cloud Scheduler, add one job: `GET https://<site>/api/cron/sync` at `30 1 * * *`, UTC, with the header
-   `Authorization: Bearer <CRON_SECRET>`. Do not add a Google sign-in token: it would replace that header.
+   `Authorization: Bearer <CRON_SECRET>`. Do not add a Google sign-in token: it would replace that header. The job answers after up to 280
+   seconds, so set its attempt deadline to 5 minutes: [the default is 3, the most is 30](https://docs.cloud.google.com/scheduler/docs/reference/rest/v1/projects.locations.jobs).
+   Leave the service's request timeout at [its default of 5 minutes](https://docs.cloud.google.com/run/docs/configuring/request-timeout), or longer.
 6. In Cloud Logging, exclude request logs for addresses that contain `/callback`. Logs are otherwise [kept for 30 days](https://docs.cloud.google.com/logging/quotas).
 7. Check the proxy setting, as below.
 
@@ -115,7 +120,8 @@ For your own domain, use a load balancer. Google calls the simpler domain settin
 [adds two addresses](https://docs.cloud.google.com/load-balancing/docs/https), so start with `TRUST_PROXY=2` and check again. Then turn the `run.app`
 address off, or visitors can go around the load balancer and invent addresses.
 
-**On Fly.io:** `TRUST_PROXY=fly-client-ip`, `kill_signal = "SIGTERM"`, `kill_timeout = 70`, `auto_stop_machines = "off"`, `NIGHTLY_SYNC=true`.
+**On Fly.io:** `TRUST_PROXY=fly-client-ip`, `kill_signal = "SIGTERM"`, `kill_timeout = 300`, `auto_stop_machines = "off"`, `NIGHTLY_SYNC=true`.
+`kill_timeout` is in seconds: [5 when you set nothing, 300 at most](https://docs.fly.io/reference/configuration).
 **On Lightsail:** the Micro size, which has 1 GB. `NIGHTLY_SYNC=true`, health check path `/health`, and find the right `TRUST_PROXY` with the check below.
 
 ### Check the proxy setting

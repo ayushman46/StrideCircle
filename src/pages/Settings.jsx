@@ -16,7 +16,7 @@ import { waysIn } from '../lib/access.js'
 import { areaName, brandName, raceName, RACES } from '../lib/constants.js'
 import { formatClock, formatDay } from '../lib/format.js'
 import { useFocusOnChange, useHashTarget, useNow, useTitle } from '../lib/hooks.js'
-import { linkStatus, moreToCome } from '../lib/sync.js'
+import { linkStatus, runsToCome } from '../lib/sync.js'
 import {
   useAgree,
   useDeleteEverything,
@@ -38,7 +38,7 @@ const Watch = ({ connection, onUnlinked }) => {
   const now = useNow()
   const unlink = useUnlink({ onDone: onUnlinked })
   const name = brandName(connection.provider)
-  const more = moreToCome(connection)
+  const more = runsToCome(connection, now)
 
   return (
     <li className="watch">

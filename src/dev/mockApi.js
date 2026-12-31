@@ -1,6 +1,6 @@
 // Development only. Turned on with VITE_MOCK_API=1 and never part of a production build.
 // Pick a state with ?mock=<name>. The choice is kept for the browser tab.
-//   ok, over, needs_input, returning, see_physio, watch, empty, reconnect, sync, more_to_come, error, signed_out, accuracy,
+//   ok, over, needs_input, returning, see_physio, watch, empty, reconnect, sync, more_to_come, waiting, error, signed_out, accuracy,
 //   long (two years of runs, for the pages of the Runs list)
 import {
   explainRun,
@@ -44,7 +44,7 @@ function buildOlderRuns(runs) {
 }
 
 function buildRuns(mode) {
-  if (mode === 'needs_input' || mode === 'empty') return []
+  if (['needs_input', 'empty', 'waiting'].includes(mode)) return []
   const shift = Date.now() - Date.parse(SAMPLE_NOW) - (mode === 'returning' ? 45 * DAY : 0)
   const runs = sampleRuns.map((run) => ({
     ...run,
@@ -89,6 +89,8 @@ function buildCheckIns(mode) {
   return [checkIn('c1', 4, 0)]
 }
 
+const waitUntil = (minutes, runs) => ({ reason: 'hourly', until: new Date(Date.now() + minutes * 60_000).toISOString(), runs })
+
 export function createState() {
   const mode = scenario()
   return {
@@ -114,6 +116,7 @@ export function createState() {
         lastSyncAt: isoAgo(0.1),
         needsReconnect: mode === 'reconnect',
         moreToCome: mode === 'more_to_come',
+        wait: mode === 'waiting' ? waitUntil(35, 'none') : null,
       },
     ],
   }
@@ -149,6 +152,9 @@ function me(state) {
 function syncResults(state) {
   if (state.mode === 'more_to_come') {
     return [{ provider: 'coros', status: 'ok', added: 40, message: 'Up to date.', moreToCome: true }]
+  }
+  if (state.mode === 'waiting') {
+    return [{ provider: 'coros', status: 'too_soon', added: 0, message: 'Synced a short while ago. Try again later.', wait: waitUntil(35, 'none') }]
   }
   if (state.mode !== 'sync') {
     return [{ provider: 'coros', status: 'too_soon', added: 0, message: 'Synced a short while ago. Try again later.' }]

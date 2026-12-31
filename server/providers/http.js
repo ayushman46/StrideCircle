@@ -98,6 +98,12 @@ function retryAfter(headers) {
   return reset[0] > 0 ? reset[0] : null
 }
 
+// No connection was made, so the brand has done nothing for us. After a timeout or a cut connection nobody can tell.
+const NO_CONNECTION = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
+])
+const neverConnected = ({ code, cause }) => NO_CONNECTION.has(cause?.code ?? code)
+
 /**
  * Tests pass `fetchImpl`, which then answers every request. In production, requests marked `publicOnly` go
  * through `publicFetch`, which refuses to connect to a private address.
@@ -128,16 +134,20 @@ export function createHttp({
       return await Promise.race([work, timeout])
     } catch (error) {
       if (error instanceof ProviderError) throw error
-      throw new ProviderError('temporary', 'Could not reach the brand')
+      throw Object.assign(new ProviderError('temporary', 'Could not reach the brand'), { unreached: neverConnected(error) })
     } finally {
       clearTimeout(timer)
       work.catch(() => {})
     }
   }
 
-  /** `retry` is for reads only. Token calls and anything that changes state must leave it off. */
+  /**
+   * `retry` is for reads only. Token calls and anything that changes state must leave it off.
+   * `onRetry` is asked just before a second request goes out, and stops it by returning false. `missed` says that
+   * the first one surely did nothing at the brand: no connection, or an answer that it was too busy.
+   */
   async function request(url, options = {}) {
-    const { method = 'GET', headers = {}, body, maxBytes = 5 * 1024 * 1024, retry = false, readBody, publicOnly = false } = options
+    const { method = 'GET', headers = {}, body, maxBytes = 5 * 1024 * 1024, retry = false, onRetry, readBody, publicOnly = false } = options
     const init = { method, headers, body, maxBytes, readBody, publicOnly }
     let result = null
     let failure = null
@@ -156,6 +166,10 @@ export function createHttp({
     // A long wait belongs to the next sync, not to this request.
     if (asked > MAX_RETRY_WAIT_MS) return result
     await sleep(Math.max(asked, 500 + Math.random() * 500))
+    if (onRetry?.({ missed: Boolean(busy || failure?.unreached) }) === false) {
+      if (failure) throw failure
+      return result
+    }
     return once(url, init)
   }
 

@@ -10,6 +10,7 @@ import { giveSupportCode, isSupportCode } from '../lib/support.js'
 import { revokeAtBrand, savePredictions } from '../lib/sync.js'
 import { emptyProfile, isOnboarded, isUuid, parseProfilePatch } from '../lib/validate.js'
 import { countVisit } from '../lib/visits.js'
+import { mayMissRuns, waitFor } from '../lib/waits.js'
 
 const withoutCode = (profile) => Object.fromEntries(Object.entries(profile ?? {}).filter(([name]) => name !== 'supportCode'))
 
@@ -45,12 +46,15 @@ const me = async ({ ctx, user, cookies }) => {
     noticesFor(ctx, user),
     countVisit(ctx, user),
   ])
+  // Looked up only for a link whose runs may be missing. For all others the next check is nothing to wait for.
+  const waits = await Promise.all(connections.map((link) => (mayMissRuns(link) ? waitFor(ctx, link) : null)))
   return json({
     user: publicUser(user),
-    connections: connections.map(({ id, provider, status, lastSyncAt, syncedTo }) => ({
+    connections: connections.map(({ id, provider, status, lastSyncAt, syncedTo }, index) => ({
       id, provider, status, lastSyncAt, needsReconnect: status === 'reconnect',
       // The last sync was cut short, by time or by what the brand hands out in a day: more runs will follow.
       moreToCome: status === 'active' && Boolean(lastSyncAt) && syncedTo !== lastSyncAt,
+      wait: waits[index],
     })),
     consents: currentConsents(consents),
     needsConsent: needsConsent(consents),

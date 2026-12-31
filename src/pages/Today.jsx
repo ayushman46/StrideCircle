@@ -15,6 +15,7 @@ import { RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
 import Stale from '../components/Stale.jsx'
 import SyncButton from '../components/SyncButton.jsx'
+import Waiting from '../components/Waiting.jsx'
 import { renewals } from '../lib/account.js'
 import { brandName } from '../lib/constants.js'
 import { formatDay, formatKm, formatRunDayShort, parseKm } from '../lib/format.js'
@@ -139,6 +140,7 @@ const Today = () => {
           {brandName(connection.provider)} stopped sending runs. <Link to="/connect">Link it again</Link>
         </p>
       ))}
+      <Waiting />
     </>
   )
 

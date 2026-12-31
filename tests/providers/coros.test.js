@@ -283,6 +283,105 @@ test('a sync asks for no more files than the day has left, and says when that is
   assert.equal(provider(known).filesPerDay, 50) // what COROS gives one person in 24 hours
 })
 
+test('every request for a file counts, a repeated one too, and none goes out beyond the allowance', async () => {
+  const activities = Array.from({ length: 4 }, (_, i) => ({ id: `run-${i}`, type: 100, start: daysAgo(i + 1), fit: { seconds: 30 } }))
+  const isFile = (call) => call.path === '/mcp' && String(call.body).includes('queryActivityFitFileDownloadUrls')
+  // The first try of each file fails at the server, the second works.
+  const flaky = () => {
+    let requests = 0
+    const server = corosServer({ activities, onRequest: (call) => (isFile(call) && ++requests % 2 ? new Response('', { status: 503 }) : null) })
+    return { server, requests: () => requests }
+  }
+  for (const [maxFiles, used, read] of [[8, 8, 4], [4, 4, 2], [3, 3, 1], [1, 1, 0]]) {
+    const { server, requests } = flaky()
+    const usage = {}
+    const answer = await sync(server, { maxFiles, usage }).catch((error) => error)
+    assert.deepEqual([usage.files, requests(), answer.filesUsed], [used, used, used], String(maxFiles))
+    assert.equal(answer.runs?.length ?? 0, read)
+    assert.equal(usage.polled, true)
+  }
+})
+
+test('says while it works whether COROS’s tools were reached', async () => {
+  const refused = (code) => Object.assign(new TypeError('fetch failed'), { cause: { code } })
+  const isTool = (call) => call.path === '/mcp' && String(call.body).includes('tools/call')
+  /** What each request for a tool gets, one after the other: the second is our own repeat of the first. */
+  const inTurn = (...answers) => {
+    let asked = 0
+    return (call) => isTool(call) && answers[Math.min(asked++, answers.length - 1)]()
+  }
+  const down = () => new Response('', { status: 503 })
+  const cut = () => { throw refused('ECONNRESET') }
+  const noConnection = () => { throw refused('ECONNREFUSED') }
+  const cases = [
+    [false, noConnection],
+    [false, inTurn(noConnection)],
+    [false, inTurn(noConnection, down)],
+    // One that may have been served is enough, whichever of the two it was.
+    [true, inTurn(cut, down)],
+    [true, inTurn(down, cut)],
+    [true, inTurn(cut, noConnection)],
+    [false, () => new Response('', { status: 503 })],
+    [false, (call) => isTool(call) && new Response('', { status: 401 })],
+    [false, (call) => isTool(call) && new Response('', { status: 502 })],
+    [false, (call) => isTool(call) && new Response(null, { status: 307, headers: { Location: 'https://elsewhere.example/mcp' } })],
+    [true, (call) => { if (isTool(call)) throw refused('ECONNRESET') }],
+    [true, (call) => isTool(call) && new Response('this is not an answer')],
+    [true, () => null],
+  ]
+  for (const [i, [polled, onRequest]] of cases.entries()) {
+    const usage = {}
+    await sync(corosServer({ activities: [], onRequest: (call) => onRequest(call) || null }), { usage }).catch(() => {})
+    assert.deepEqual([usage.polled, usage.files], [polled, 0], String(i))
+  }
+})
+
+test('asks for nothing more once it has answered, even when an answer it no longer waits for comes in', async () => {
+  let late
+  const server = corosServer({
+    activities: [{ id: 'run-0', type: 100, start: daysAgo(1), fit: { seconds: 30 } }],
+    tools: { queryActivityFitFileDownloadUrls: () => text('No links available'), downloadActivityFitFiles: () => text('None') },
+  })
+  // The answer to the first request for a file comes after the time is up. It would lead to a second request.
+  const slowly = async (url, init) => {
+    const answer = await server.fetchImpl(url, init)
+    if (String(init?.body).includes('queryActivityFitFileDownloadUrls')) await new Promise((resolve) => (late = resolve))
+    return answer
+  }
+  const usage = {}
+  await sync({ ...server, fetchImpl: slowly }, { usage, deadlineAt: NOW + 50 }).catch(() => {})
+  assert.equal(usage.files, 1)
+  late()
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(usage.files, 1)
+  assert.ok(!server.toolCalls.some((call) => call.name === 'downloadActivityFitFiles'))
+})
+
+test('a repeat can be stopped, and then the first answer or failure stands', async () => {
+  const seen = []
+  const ask = (first) => {
+    let requests = 0
+    const http = createHttp({ fetchImpl: async () => (requests += 1, first()), sleep: instantSleep })
+    return http.request('https://mcp.coros.com/mcp', { retry: true, onRetry: (told) => (seen.push(told), false) })
+      .then((result) => [requests, result.status], (error) => [requests, error.code, error.unreached])
+  }
+  const failing = (code) => () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code } }) }
+  assert.deepEqual(await ask(() => new Response('', { status: 503 })), [1, 503])
+  assert.deepEqual(await ask(failing('ENOTFOUND')), [1, 'temporary', true])
+  assert.deepEqual(await ask(failing('ECONNRESET')), [1, 'temporary', false])
+  assert.deepEqual(seen, [{ missed: true }, { missed: true }, { missed: false }])
+})
+
+test('asks for nothing more once the caller has stopped waiting', async () => {
+  const activities = Array.from({ length: 5 }, (_, i) => ({ id: `run-${i}`, type: 100, start: daysAgo(i + 1), fit: { seconds: 30 } }))
+  const stop = new AbortController()
+  const server = corosServer({ activities, onRequest: (call) => (call.path === '/run-1.fit' && stop.abort(), null) })
+  const usage = {}
+  const answer = await sync(server, { usage, signal: stop.signal })
+  assert.deepEqual([usage.files, answer.filesUsed, answer.partial, answer.runs.length], [2, 2, true, 2])
+  assert.equal(server.toolCalls.filter((call) => call.name.includes('Fit')).length, 2)
+})
+
 test('broken and missing files are skipped, and the rest still arrive', async () => {
   const activities = [
     { id: 'broken', type: 100, start: daysAgo(1), file: Buffer.from('this is not a FIT file') },

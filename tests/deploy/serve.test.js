@@ -13,6 +13,7 @@ import zlib from 'node:zlib'
 import { createAddressReader, createSite, nextNight, pickEncoding, readNightly } from '../../server/serve.js'
 import { sealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
+import { CONSENT_VERSION } from '../../server/lib/consents.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSampleStore } from '../../server/store/sample.js'
 import { createFakeProvider } from '../server/helpers/app.js'
@@ -286,6 +287,18 @@ describe('API', () => {
     assert.deepEqual(site.logs, [])
   })
 
+  it('waits for the nightly job when a clock of the host asks for it, longer than for any other request', async () => {
+    const { env, store, brand, user, appOptions } = await withLinkedRunner({ env: { CRON_SECRET: 'c'.repeat(32) } })
+    await store.addConsent({ userId: user.id, kind: 'storage', granted: true, version: CONSENT_VERSION, at: new Date().toISOString() })
+    const hold = holdRuns(brand)
+    const site = await start({ env, store, appOptions, times: { answerMs: 60, idleMs: 60 } })
+    setTimeout(hold.release, 400)
+    const night = await site.request('/api/cron/sync', { headers: { authorization: `Bearer ${env.CRON_SECRET}` } })
+    assert.ok(hold.started())
+    assert.deepEqual([night.status, JSON.parse(night.text).synced], [200, 1])
+    assert.equal((await store.listRuns(user.id)).length, 1)
+  })
+
   it('drops a visitor who sends the request too slowly', async () => {
     const site = await start({ times: { headersMs: 100, requestMs: 200 } })
     const socket = net.connect(site.port, '127.0.0.1')
@@ -467,7 +480,9 @@ describe('nightly sync', () => {
     const [first, second] = await Promise.all([copy({ listen: false }), copy({ listen: false })])
     const totals = await Promise.all([first.site.runNightly(), second.site.runNightly()])
     assert.equal(totals[0].synced + totals[1].synced, 1)
-    assert.equal(totals[0].skipped + totals[1].skipped, 1)
+    // The second start does nothing at all, and says so.
+    assert.deepEqual(totals.filter(({ alreadyRunning }) => alreadyRunning).map(({ synced, skipped }) => [synced, skipped]), [[0, 0]])
+    assert.equal([...first.logs, ...second.logs].filter((line) => /another one is still running/.test(JSON.stringify(line))).length, 1)
     assert.equal(brand.named('fetchRuns').length, 1)
     assert.equal((await store.listRuns(user.id)).length, 1)
   })

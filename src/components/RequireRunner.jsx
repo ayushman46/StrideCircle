@@ -2,7 +2,7 @@ import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { renewals } from '../lib/account.js'
 import { focusMain } from '../lib/hooks.js'
-import { useMe, useNewDay } from '../lib/queries.js'
+import { useCheckAfterWait, useMe, useNewDay } from '../lib/queries.js'
 import ErrorState from './ErrorState.jsx'
 import Loading from './Loading.jsx'
 
@@ -21,6 +21,7 @@ const SampleNote = () => (
 
 const RequireRunner = () => {
   useNewDay()
+  useCheckAfterWait()
   const me = useMe()
   const { pathname } = useLocation()
   const [later, setLater] = useState(postponedBy)

@@ -193,6 +193,36 @@ describe('replacing TOKEN_ENCRYPTION_KEY', () => {
   })
 })
 
+describe('a nightly job that was started twice', () => {
+  it('does not count the start that did nothing as a finished night', async () => {
+    const app = createTestApp({ env: { CRON_SECRET: CRON } })
+    await signedIn(app)
+    const { deleteDemoUsersBefore } = app.store
+    let finish
+    app.store.deleteDemoUsersBefore = async (...args) => {
+      if (!finish) await new Promise((resolve) => (finish = resolve))
+      return deleteDemoUsersBefore.apply(app.store, args)
+    }
+    app.clock.now = '2026-12-31T01:30:00.000Z'
+    const first = night(app)
+    while (!finish) await new Promise((resolve) => setImmediate(resolve))
+    assert.equal((await night(app)).json.alreadyRunning, true)
+    // The first one is still at work, or was ended from outside: no night has finished yet.
+    const during = await status(app)
+    assert.deepEqual([during.status, during.json.nightly.lastFinished], [503, null])
+    assert.match(during.json.problems[0], /nightly sync has not finished/)
+
+    finish()
+    assert.equal('alreadyRunning' in (await first).json, false)
+    const after = await status(app)
+    assert.deepEqual([after.status, after.json.nightly.lastFinished], [200, '2026-12-31T01:30:00.000Z'])
+    // The claim is given back, the note stays: the next night starts, and its clean-up leaves the note alone.
+    app.clock.now = '2027-01-01T01:30:00.000Z'
+    assert.equal('alreadyRunning' in (await night(app)).json, false)
+    assert.equal((await status(app)).json.nightly.lastFinished, '2027-01-01T01:30:00.000Z')
+  })
+})
+
 describe('going back to the version before', () => {
   // A release that takes something out of the database cannot be undone by going back: the version before still
   // asks for it. docs/HOSTING.md, "Going back". Whoever adds a line here has read that, and removes in a later release.

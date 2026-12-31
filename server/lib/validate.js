@@ -31,9 +31,19 @@ export const isOnboarded = (profile) => Object.keys(profile ?? {}).some((field) 
 
 export const isUtcOffset = (value) => Number.isInteger(value) && value >= -720 && value <= 840
 
-/** Text Postgres will accept: it refuses a NUL character and half of an emoji. Empty becomes null. */
-export const cleanText = (value) =>
-  typeof value === 'string' ? value.replaceAll('\u0000', '').toWellFormed().trim() || null : null
+/** Text Postgres will accept: it refuses a NUL character and half of an emoji. */
+const storable = (text) => text.replaceAll('\u0000', '').toWellFormed()
+
+/** The same for what a person or a brand wrote. Empty becomes null. */
+export const cleanText = (value) => (typeof value === 'string' ? storable(value).trim() || null : null)
+
+/** The same for every text and name inside JSON a brand sent, or one of them would make Postgres refuse the whole row. */
+export const cleanJson = (value) => {
+  if (typeof value === 'string') return storable(value)
+  if (Array.isArray(value)) return value.map(cleanJson)
+  if (!value || typeof value !== 'object') return value ?? null
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [storable(name), cleanJson(item)]))
+}
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 

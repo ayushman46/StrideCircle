@@ -297,24 +297,32 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - When two brands have a figure for one night, the longest counts. A watch taken off halfway reports too little.
 - `fetchRuns` gets the runner's `utcOffsetMin` as a fallback, for files that do not say which time zone they are in.
 - A call has 300 seconds (`maxDuration` in `vercel.json`, the most on Vercel's free plan, and only with `"fluid": true`). What a runner
-  waits for still fits in 60: the budgets are in `server/app.js`. Only the nightly job uses more, 240 seconds (`nightMs`), which leaves a
-  minute for the last saves. `tests/server/http.test.js` holds these numbers together, and the 250 seconds our own server waits when stopped.
+  waits for still fits in 60: the budgets are in `server/app.js`. Only the nightly job uses more: its syncs end after 240 seconds
+  (`nightMs`), their last saves get 40 more (`nightSaveMs`), and then it answers whatever the database does. The clock starts with the call,
+  so the clean-up before the syncs is inside it. A link still being saved then counts as failed and keeps its place, so its runs come the
+  next time. `tests/server/http.test.js` holds these numbers together, and the 290 seconds our own server waits for the job.
 - The nightly job (`NIGHT` in `server/lib/sync.js`) runs 40 syncs side by side, each for at most 30 seconds, reads 3,000 links at a time, and
-  starts none in the last 30 of its 240 seconds. At 3 seconds a runner that is about 2,800 a night, at 10 seconds 880, at 25 seconds 360.
-  Before, with 15 lanes and 45 seconds, it was 165 and 60, and a sync that needed more than 15 seconds never finished.
+  starts none in the last 30 of its 240 seconds. At 3 seconds a runner that is about 2,800 a night, at 10 seconds 880, at 25 seconds 360,
+  when there are two brands or more.
+- One brand gets at most 20 of the 40 lanes while another has links waiting (`brandShare`): half is the smallest share with which two brands
+  still fill every lane. It never gets more than 30 (`brandLanes`), because no brand says how many requests at once are fine. When runners of
+  one brand only are left, a night therefore reaches a quarter fewer: 2,130, 660 and 270. With 900 COROS links in front of 100 of Polar, at 25
+  seconds each, all 100 of Polar are reached and not 39. These figures come from the nightly tests' simulated clock.
 - The line is ordered by when a link was last brought fully up to date (`caught_up_at`, never first). Only a sync that finished moves a link
   to the back. One that failed or was cut short keeps its place, so nobody loses a round to a bad night. No run is lost by waiting, because
   a sync looks back to 14 days before the last complete one.
 - A link that failed is left alone by the nightly job for 5 hours, then 10, 20, 40 and from then on 70 (`sync_retry_at`), so the first
-  failures are tried again the next night and a link that never works costs a turn every third night. Failed links get every fifth turn.
+  failures are tried again the next night and a link that never works costs a turn every third night. Within each brand, failed links get
+  every fifth turn.
   After 8 failures in a row with nothing working between them, a brand is left alone for the rest of that night, so a brand that is down
   costs 30 seconds and not the night. A sync that works sets all of this back.
 - Links the job could not move stay at the front of the line: a brand that is down or asked for a pause, a sync cut short. When they fill
   a whole read, the job reads on behind them (`offset`), up to ten reads while there is time. Before, 3,000 such links in front meant the
   runners of every other brand were not reached for as long as that lasted. Nobody is tried twice in one night.
-- Vercel may miss a night or start the job twice. A missed night costs nothing but the day: the line keeps its order. Two jobs at once
-  cannot sync one link twice, because a sync starts with a claim only one of them gets, but together they run 80 syncs side by side.
-  There is no limit on how many of the 40 go to one brand. No brand documents one, so this is a decision still to take.
+- Vercel may miss a night or start the job twice. A missed night costs nothing but the day: the line keeps its order. A second start
+  while the first is at work does nothing and answers `alreadyRunning: true`: the job begins with a claim in `sc_limits` that only one can
+  have, on any instance. It gives the claim back at the end, within the 40 seconds for the last saves. A job that was ended from outside
+  cannot, so the claim runs out by itself 300 seconds after it was made (`claimNight` in `server/lib/waits.js`).
 - File data from brands is held to 64 MB at once over every sync in a server instance (`FILE_MEMORY_BYTES` in `server/providers/http.js`),
   counted as it arrives and until the file has been read. One file is at most 15 MB, one COROS reply with a file inside at most 40 MB, and
   40 lanes of those would be 1.6 GB before anything is read. Sized for a function with 1 GB: the files that wait are at most 64 MB;
@@ -328,11 +336,18 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
   run, in no window and no record: the engine leaves out what starts after now.
 - After a sync that failed, the runner may try again after 5 minutes instead of the brand's full pause (`sync_free_at`). Not when the brand
   asked us to slow down: then its own pause stands. And not when the brand had answered and the failure was in our own saving: that poll
-  was served, and COROS allows one an hour. Linking again clears every wait, so the runs missed meanwhile come in at once. Both the
-  5 minutes after a failure at the brand and the clean slate after linking again can mean a second COROS poll within the hour.
-- COROS hands out 50 files for one person in 24 hours. Every sync counts the files it asked for, also when it failed, under a keyed hash
-  per watch account and hour, and the next sync is told how many of the 50 are left in the last 25 hours. A sync that stops there says
-  so (`moreToCome`, and a message), and `/api/me` says `moreToCome` on the link until a sync has finished.
+  was served. Linking again clears these waits, so the runs missed meanwhile come in at once.
+- COROS allows one poll of an account an hour, whatever became of it (`strictInterval` in `providers/coros.js`). So for COROS the hour also
+  holds after a failure, after linking again, and after unlinking or deleting the account and coming back: it is kept per watch account under
+  a keyed hash in `sc_limits`, not on the link. **A runner who unlinks, deletes the runs and links again within the hour sees no runs until
+  the hour is over.** The page says so, with the time (`wait`, below). The 5 minutes and the clean slate stay when none of our requests got as far as a tool of COROS: sign-in failed, there was
+  no connection, or an HTTP error came back. When we cannot tell, as after a timeout, the hour stands.
+- COROS hands out 50 files for one person in 24 hours. A sync books up to 40 of them before it asks for the first, under a keyed hash
+  per watch account and hour, and gives back what it did not use. It books first and then looks at the sum of the last 25 hours, so two
+  syncs at one moment cannot both take the same files. A sync that is cut off, or a server that dies, leaves too many on the books and never
+  too few. A request that is repeated after a failure counts again. A sync that stops there says
+  so (`moreToCome`, and a message), and `/api/me` says `moreToCome` on the link until a sync has finished. When the day's files are used
+  up, the sync also works out from the booked hours when the next can be had, and keeps that time for the pages (`wait`).
 - Race ranges are saved after every sync, after the runner changes an answer or a race time, and when the Race page shows one. Only when
   the range differs from the last one saved for that distance. A range nobody is looking at grows about a second a day as its run gets
   older: that alone is not saved until it adds up to 0.5% of the middle time. What the Race page shows is saved exactly, so "we said" is
@@ -364,7 +379,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/me` | `{ user: { id, displayName, isDemo, supportCode, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
+| `GET /api/me` | `{ user: { id, displayName, isDemo, supportCode, profile } or null, connections: [{ id, provider, status, lastSyncAt, needsReconnect, moreToCome, wait }], consents: { storage, ai, adult }, needsConsent, notices, inviteOnly, invited, onboarded, demoAvailable, sampleOnly }`. See below. |
 | `GET /api/providers` | `{ providers: [{ id, name, status, note, sendsHistory }] }`, status `ready`, `needs_setup`, `awaiting_approval`, `later` |
 | `GET /api/connect/:provider/start?adult=1&storage=1&utcOffsetMin=` | 302 to the brand. Must be opened from one of our pages (`Sec-Fetch-Site`, or `Referer` in older browsers), otherwise it goes to `/connect`. Refusals go to `/connect?error=` `consent`, `too_many`, `not_ready`, `state` or `temporary`; the callback adds `denied`, `already_linked` and `invite`. `utcOffsetMin` is optional (whole number, -720 to 840), ignored when invalid, and saved on the profile before the first sync. |
 | `GET /api/connect/:provider/callback` | 302 to `/welcome` (new) or `/today`; errors go to `/connect?error=<code>` |
@@ -375,7 +390,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `POST /api/logout` | `{ ok, everywhere }`. Signs out every device and every copy of the cookie. `everywhere` is false when only this browser could be signed out (`STORE=sample`, or a database fault). |
 | `PUT /api/profile` | body: any Profile fields -> `{ profile }` |
 | `PUT /api/consents` | body `{ ai: boolean }`, `{ storage: true }` or both -> `{ consents, needsConsent }`. `storage: false` is a 400: stopping means unlinking or deleting. |
-| `POST /api/sync` | `{ results: [{ provider, status, added, message, moreToCome }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent`. `moreToCome` is true on an `ok` that was cut short, by time or by the brand's files of the day |
+| `POST /api/sync` | `{ results: [{ provider, status, added, message, moreToCome, wait }] }`, status `ok`, `too_soon`, `reconnect`, `error`, `push_only`, `needs_consent`. `moreToCome` is true on an `ok` that was cut short, by time or by the brand's files of the day. `wait` as on a link in `/api/me`, on a result that did not bring everything. The message of an `error` says whether the brand or our side failed: ours is our database at any moment, or anything after the brand had answered. The log then says `sync <brand>, on our side` |
 | `GET /api/today?plannedKm=` | `{ safe, weekly, pain, lastRun: { run, explanation, checkedIn } or null, sync: { lastSyncAt } }` |
 | `GET /api/runs?limit=&cursor=` | `{ runs, next }`, newest first. `limit` is 1 to 500, 50 when left out. `next` is the cursor of the following page, null at the end. 400 for a cursor we did not hand out |
 | `GET /api/runs/:id` | `{ run, explanation, checkIn }` |
@@ -389,7 +404,7 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 | `DELETE /api/me` | body `{ confirm: 'DELETE' }` -> `{ ok, unconfirmed }`. Revokes, then deletes everything. |
 | `GET /api/accuracy` | public `{ races, inside, ready }`; `ready` is false and counts are null under 20 races or under 10 different runners. Each runner counts with their latest 3 races. Takes no query: anything after `?` is sent on to the plain address (302, not cached, not counted, nothing added up), so a decorated link still ends at the figure and nobody can fill the shared cache or get past it |
 | `POST /api/webhooks/garmin/:secret` | 200 |
-| `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET` |
+| `GET /api/cron/sync` | needs `Authorization: Bearer $CRON_SECRET`. `{ synced, failed, skipped, demosDeleted }`, and `alreadyRunning: true` when another start is still at work |
 | `GET /api/status` | needs `Authorization: Bearer $CRON_SECRET`. For the owner: 200 `{ ok: true, problems: [] }`, or 503 with `problems` in plain words when the database does not answer, the nightly sync has not finished for 36 hours, or most links of a brand fail. Also `database`, `nightly.lastFinished`, `links` per brand, `brandsReady`, `ai`, and `errors`: counts by fixed label since this instance started. Counts and brand names only |
 
 ### Invites, consent, notices and unlinking, for the website
@@ -409,6 +424,12 @@ HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last vis
 - **Export.** `receivers` is `[{ company, received, since? }]`: every company that may have received something of this runner.
 - **More to come.** After linking, `connections[].moreToCome` is true while the first sync has not reached the end, for example because
   COROS hands out 50 files a day. Say that more runs will arrive over the next nights.
+- **Waiting for a brand.** `wait` is `{ reason, until, runs }` when a brand's own limit holds back the next sync, else null. `reason` is
+  `hourly` (one poll an hour), `files` (the files of the day are used up), `asked` (the brand wants a pause) or `unfinished`: the time stands
+  as well, but the last check began and did not get to its end, which may have been our fault, so no rule of the brand is given as the
+  reason. `until` is when we may ask again. `runs` is what we hold: `none`, `some`, or `all` we know of. On a link in `/api/me` it is there only while runs may be missing:
+  after linking again, after a sync that failed, or while `moreToCome`. The page says it with the time on the viewer's clock (`sayWait` in
+  `src/lib/sync.js`), and an open page checks by itself 20 seconds after that time, at most once in five minutes (`useCheckAfterWait`).
 - **Check-ins.** `GET /api/checkins` lists them all. `pain` there, and everywhere else, is worked out from the last 150 days and from
   the whole of any pain that is still going on.
 

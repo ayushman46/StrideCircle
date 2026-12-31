@@ -13,11 +13,11 @@ import { getStore } from './store/index.js'
 
 const BODY_LIMIT_BYTES = 100 * 1024
 
-// A function call has 300 seconds (maxDuration in vercel.json), which only the nightly job comes near: nightMs,
-// and a minute to finish what was begun. Everything a runner waits for stays under a minute. Linking uses authMs
+// A function call has 300 seconds (maxDuration in vercel.json), which only the nightly job comes near: its syncs end by
+// nightMs, their last saves have nightSaveMs more, and then it answers, saved or not. Everything a runner waits for stays under a minute. Linking uses authMs
 // and then firstSyncMs. These leave room for the database work around them.
 export const LIMITS = {
-  syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000, pushMs: 20_000, nightMs: 240_000,
+  syncMs: 45_000, firstSyncMs: 25_000, authMs: 20_000, revokeMs: 8_000, pushMs: 20_000, nightMs: 240_000, nightSaveMs: 40_000,
 }
 
 const SECURITY_HEADERS = {

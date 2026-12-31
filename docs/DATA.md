@@ -31,7 +31,7 @@ Everything is in one Supabase (Postgres) project, in the region chosen when it w
 | Our own registration at COROS, encrypted. Nothing about a runner | `sc_provider_clients` | To connect to COROS |
 | Messages we have to give runners, such as about a data leak: title, text, time, and for whom | `sc_notices` | To tell them inside the site, since we hold no email address |
 | Which runner has read which message, and when | `sc_notice_reads` | To stop showing it |
-| Counters, each stored under a keyed hash and never under the address or id itself: requests from one visitor's address, requests by one runner, files fetched from COROS for one watch account in each hour, link attempts already used, and pauses a brand asked for | `sc_limits` | To slow down misuse and to keep to the brands' limits. The nightly job removes each row when its period is over |
+| Counters, each stored under a keyed hash and never under the address or id itself: requests from one visitor's address, requests by one runner, files fetched from COROS for one watch account in each hour, whether COROS was asked for that account's runs in the last hour, when that account's files of the day are free again, link attempts already used, and pauses a brand asked for. Also whether the nightly job is at work, which is about nobody | `sc_limits` | To slow down misuse and to keep to the brands' limits. The nightly job removes each row when its period is over |
 
 ## Read once, never stored
 
