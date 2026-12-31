@@ -9,14 +9,14 @@ const SAID = 'You reported [a-zA-Z ]*pain (?:today|yesterday|\\d+ days ago)\\.'
 const WHOM = '(a doctor or )?a physiotherapist'
 const KINDS = {
   sore: new RegExp(`^${SAID} Do not run until it has settled\\. Then check in without pain\\. If it keeps coming back, see ${WHOM}\\.`),
-  seen: new RegExp(`^${SAID} Do not run until ${WHOM} has seen it, or until it has gone and you have checked in without pain\\.`),
+  seen: new RegExp(`^${SAID} Do not run until ${WHOM} has seen it, or until it has gone and you have checked in without pain(?:, tomorrow at the earliest)?\\.`),
   // Not a reason to rest: pain that stopped a run, more than two weeks ago, with no check-in since.
   later: new RegExp(`^${SAID} If it has not gone, do not run, and see ${WHOM}\\.`),
 }
 const PAIN = 'You reported left calf pain 2 days ago. Do not run until it has settled. Then check in without pain. If it keeps coming back, see a physiotherapist.'
 const PHYSIO = 'You reported left calf pain 10 days ago. Do not run until a physiotherapist has seen it, or until it has gone and you have checked in without pain.'
 const SAME_PLACE = /^Your \w+ is where you told us about a past injury\. In one study of 224 runners, those who had been injured before were about twice as likely to be injured again, so it is worth being extra careful with it\. /
-const GUIDE = 'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
+const GUIDE = 'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently. It knows your runs, not your health.'
 
 const nowIso = '2026-05-20T08:00:00Z'
 const runs = [4, 8, 12, 16].map((ago, index) => ({
@@ -43,9 +43,10 @@ test('a rest answer opens with the pain, before how the distance was worked out'
   assert.equal(answer.headline, 'Do not run until it has settled.')
   assert.equal(
     answer.detail,
-    `${PAIN} Your longest run in the last 30 days was 8.0 km on 4 May. We add 10% to that. A bigger jump was linked with more injuries in one large study. This uses 4 runs from the last 30 days, so we are fairly sure of the starting point.`,
+    `${PAIN} Your longest run in the last 30 days was 8.0 km on 4 May. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${GUIDE} This uses 4 runs from the last 30 days, so we are fairly sure of the starting point.`,
   )
-  assert.equal(answer.caveat, GUIDE)
+  // Nothing stands under "do not run": the guide sentence is about the distance, and is with how it was worked out.
+  assert.equal(answer.caveat, null)
   assert.equal(answer.limitKm, 8.8)
   assert.deepEqual(answer.numbers.at(-1), { label: 'Guide once you are free of pain', value: '8.8 km' })
 })
@@ -69,13 +70,14 @@ test('pain that needs a physiotherapist opens the answer in the same way', () =>
   assert.equal(answer.rest, true)
   assert.equal(answer.headline, 'Do not run today. Please see a physiotherapist first.')
   assert.ok(answer.detail.startsWith(`${PHYSIO} Your longest run in the last 30 days was 8.0 km`))
-  assert.equal(answer.caveat, GUIDE)
+  assert.equal(answer.caveat, null)
+  assert.ok(answer.detail.includes(GUIDE))
   assert.doesNotMatch(`${answer.headline} ${answer.detail}`, /short and easy/)
 })
 
 test('a niggle is not a reason to rest: it opens the headline, and the detail stays where it was', () => {
   const answer = safeDistance({ runs, checkIns: [checkIn(1)], nowIso })
-  assert.equal(answer.headline, 'You reported a little left calf pain. Keep today short and easy, well under 8.8 km.')
+  assert.equal(answer.headline, 'You reported a little left calf pain. Keep today short and easy: 4.8 km or less.')
   assert.ok(answer.detail.startsWith('Your longest run in the last 30 days was 8.0 km'))
   assert.equal(answer.caveat, GUIDE)
 })
@@ -137,25 +139,35 @@ describe('rest, for 2,000 invented runners', () => {
     each(({ answer, calm }) => {
       const reason = reasonIn(answer)
       // But for one clause: nobody is told to begin with a short, easy run in the breath after being told not to run.
-      const plain = /^(?:Do not run|You reported)/.test(answer.headline) ? calm.detail.replace(', so begin with a short, easy run and build from there', '') : calm.detail
+      let plain = /^(?:Do not run|You reported)/.test(answer.headline) ? calm.detail.replace(', so begin with a short, easy run and build from there', '') : calm.detail
+      // And the guide sentence, which a rest answer keeps with the working and not under "do not run".
+      if (answer.rest && answer.limitKm !== null) plain = plain.replace('one large study. ', `one large study. ${GUIDE} `)
       assert.equal(answer.detail, reason ? `${reason} ${plain}` : plain)
     })
   })
-  test('the caution of a rest answer is the guide sentence, after an old injury in the same place, or nothing when there is no distance', () => {
+  test('the caution of a rest answer is an old injury in the same place or nothing, and the guide sentence is with the working', () => {
     let samePlace = 0
     each(({ answer }) => {
       if (!answer.rest) return
-      if (SAME_PLACE.test(answer.caveat ?? '')) samePlace += 1
-      assert.equal(answer.caveat?.replace(SAME_PLACE, '') ?? null, answer.limitKm === null ? null : GUIDE)
+      if (SAME_PLACE.test(`${answer.caveat} `)) samePlace += 1
+      assert.equal((answer.caveat ? `${answer.caveat} ` : '').replace(SAME_PLACE, ''), '')
+      assert.equal(answer.detail.split(GUIDE).length - 1, answer.limitKm === null ? 0 : 1)
     })
     assert.ok(samePlace >= 10, `in the place of an old injury: ${samePlace}`)
   })
-  test('pain changes the words and never a number', () => {
+  test('pain changes the words and never a number of the limit; a short day adds its own figure below it', () => {
     each(({ answer, calm }) => {
-      for (const key of ['limitKm', 'longestKm', 'longestRunId', 'longestAt', 'basis', 'confidence', 'sure', 'planned']) {
+      for (const key of ['limitKm', 'longestKm', 'longestRunId', 'longestAt', 'basis', 'confidence', 'sure']) {
         assert.deepEqual(answer[key], calm[key], key)
       }
-      assert.deepEqual(answer.numbers.map((row) => row.value), calm.numbers.map((row) => row.value))
+      const { short, ...planned } = answer.planned ?? {}
+      assert.deepEqual(planned, calm.planned ?? {})
+      assert.equal(typeof short, answer.shortKm !== null && answer.planned ? 'boolean' : 'undefined')
+      const own = (row) => row.label !== 'Short for you today'
+      assert.deepEqual(answer.numbers.filter(own).map((row) => row.value), calm.numbers.map((row) => row.value))
+      assert.equal(answer.numbers.every(own), answer.shortKm === null)
+      assert.equal(calm.shortKm, null)
+      if (answer.shortKm !== null) assert.ok(answer.shortKm > 0 && answer.shortKm <= Math.max(0.1, answer.limitKm))
     })
   })
 })

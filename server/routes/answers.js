@@ -28,7 +28,7 @@ const today = async ({ ctx, user, query }) => {
   const latest = begun.reduce((newest, item) => (!newest || item.startAt > newest.startAt ? item : newest), null)
   // A last run from weeks ago is compared with months this page has not read, so those are read for it alone.
   const last = latest && ((isInWindow(latest, nowIso) ? null : await loadRun(ctx.store, user, latest.id)) ?? { ...loaded, run: latest })
-  const pain = painPattern({ checkIns, runs, nowIso })
+  const pain = painPattern({ checkIns, runs, nowIso, profile })
   return json({
     safe: safeDistance({ runs, profile, checkIns, nowIso, plannedKm }),
     weekly: weeklyAction({ runs, profile, checkIns, nowIso }),

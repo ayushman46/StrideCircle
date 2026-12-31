@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 import { painPattern, safeDistance, simplePlan, weeklyAction } from '../../shared/engine/index.js'
 import { ago, effort, makeRun, NOW, seeded } from './helpers.js'
 
-const GUIDE = ' This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
+const GUIDE = ' This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently. It knows your runs, not your health.'
 const safe = (runs, more = {}) => safeDistance({ runs, profile: {}, checkIns: [], nowIso: NOW, ...more })
 const check = (days, pain, area = 'knee', more = {}) => ({ at: ago(days), pain, area, side: 'left', ...more })
 const ten = [makeRun({ distanceM: 10000 })]
@@ -212,13 +212,13 @@ describe('why to stay below the limit', () => {
     const JUMP = 'Your 9.0 km run on 27 Jun was already a big step, so keep the next few days easy.'
     // A little pain is told in the headline. What stays here is that it is in the place of the old injury.
     assert.equal(caveat(back, [check(7, 1)], past), SAME_PLACE)
-    assert.equal(safe(back, { checkIns: [check(7, 1)], profile: past }).headline, 'You reported a little left knee pain. Keep today short and easy, well under 5.5 km.')
+    assert.equal(safe(back, { checkIns: [check(7, 1)], profile: past }).headline, 'You reported a little left knee pain. Keep today short and easy: 3.0 km or less.')
     assert.match(caveat(ten, [check(7, 1, 'hip')], past), /^You told us about a past injury\./)
     assert.equal(caveat(back, [check(7, 1)]), BACK)
     // While pain asks for short or easy runs the headline says so, and the caution is free for the next reason.
     assert.equal(safe(back, { checkIns: [check(8, 1)] }).headline, 'You reported a little left knee pain. Keep today easy, and inside 5.5 km.')
     assert.equal(caveat(back, [check(8, 1)]), BACK)
-    assert.equal(safe(jump, { checkIns: [check(14, 2)] }).headline, 'You reported left knee pain. Keep today short and easy, well under 9.9 km.')
+    assert.equal(safe(jump, { checkIns: [check(14, 2)] }).headline, 'You reported left knee pain. Keep today short and easy: 4.2 km or less.')
     // Once it only keeps hard efforts away, it is said here, before anything else.
     assert.equal(caveat(back, [check(14.1, 1)]), LATER('a little left knee pain', '14 days ago'))
     assert.equal(caveat(jump, [check(21.5, 2)]), LATER('left knee pain', '21 days ago'))
@@ -234,14 +234,16 @@ describe('why to stay below the limit', () => {
     const REST = 'You reported left knee pain 7 days ago. Do not run until it has settled. Then check in without pain. If it keeps coming back, see a physiotherapist. '
     const SEEN = (when) => `You reported left knee pain ${when}. Do not run until a physiotherapist has seen it, or until it has gone and you have checked in without pain. `
     const PHYSIO = SEEN('8 days ago')
-    const plain = safe(back).detail
+    // What follows is the detail without pain, with the guide sentence moved in from the caution: under "do not run" it
+    // would read as leave to run, so it stands with the working, in the drawer.
+    const plain = safe(back).detail.replace('one large study. ', `one large study.${GUIDE} `)
     assert.match(plain, /^Your longest run in the last 30 days was 5\.0 km on 26 Jun\./)
     // Of two reasons, the one that asks to be seen is the one given.
     for (const [checkIns, opening] of [[[check(7, 2)], REST], [[check(8, 3)], PHYSIO], [[check(7, 2), check(8, 3)], PHYSIO]]) {
       const answer = safe(back, { checkIns, profile: { pastInjuries: ['hip'] } })
       assert.equal(answer.detail, opening + plain)
-      assert.equal(answer.caveat, GUIDE.trim())
-      assert.match(safe(back, { checkIns, profile: past }).caveat, /^Your knee is where you told us about a past injury\./)
+      assert.equal(answer.caveat, null)
+      assert.match(safe(back, { checkIns, profile: past }).caveat, /^Your knee is where you told us about a past injury\.(?!.*guide)/)
     }
     // Without a recent run there is no number to explain, and no other caution either.
     const away = [makeRun({ startAt: ago(60) })]
@@ -295,7 +297,9 @@ describe('what the pain pattern says', () => {
 
   test('while there is no clear pattern', () => {
     assert.equal(pattern([check(2, 1)]).headline, 'Keep an eye on your left knee.')
-    assert.equal(pattern([check(2, 1)]).detail, 'You reported a little left knee pain 2 days ago. Keep runs short and easy, and stop if it hurts. Check in after each one.')
+    assert.equal(pattern([check(2, 1)], [makeRun()]).detail, 'You reported a little left knee pain 2 days ago. Keep runs short and easy, and stop if it hurts. Check in after each one.')
+    // With no run in 30 days there is nothing to keep short: the week and the plan say to wait, and so does this.
+    assert.equal(pattern([check(2, 1)]).detail, 'You reported a little left knee pain 2 days ago. Wait until it has gone. Then start with short, easy runs, and check in after each one.')
     assert.equal(pattern([check(4, 1), check(2, 1, 'knee', { side: null })]).side, 'left', 'a side left out is not another side')
     assert.equal(pattern([check(2, 1, null, { side: null })]).headline, 'Keep an eye on that pain.')
     assert.match(pattern([check(2, 1, null, { side: null })]).detail, /^You reported a little pain 2 days ago\./)

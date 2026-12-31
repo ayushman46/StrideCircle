@@ -1,9 +1,9 @@
 import { feelsLike } from './explain.js'
 import { formatDay, formatKm, formatKmExact } from './format.js'
-import { BUILD_MS, jumpWords, recentBreak, recentJumps } from './jumps.js'
-import { clearedLately, patternFrom, whoToSee } from './pain.js'
+import { BUILD_MS, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
+import { clearedLately, freeWords, patternFrom, whoToSee } from './pain.js'
 import { bestEffort } from './race.js'
-import { safeFrom } from './safe.js'
+import { safeFrom, shortKmOf, shortRunM } from './safe.js'
 import {
   credibleRuns, DAY_MS, floor1, latestOffset, list, localDay, longestBetween, median, num, paceOf, positive, runId, toMs,
 } from './util.js'
@@ -64,7 +64,7 @@ function longRunGoalKm(goalDistanceM) {
 function lookAt({ runs, profile, checkIns, nowIso }) {
   const nowMs = toMs(nowIso)
   const { usable, leftOut } = nowMs === null ? { usable: [], leftOut: [] } : credibleRuns(runs, nowMs)
-  const pattern = patternFrom({ checkIns, nowMs, usable })
+  const pattern = patternFrom({ checkIns, runs, nowMs, usable, profile })
   return {
     nowMs,
     usable,
@@ -171,8 +171,9 @@ function chooseAction(state, profile) {
   // Three or more runs in the past 16 weeks that were clearly longer than anything in the last 30 days, while the
   // running went on: that looks like easing off before a race. One long day out does not. We cannot know that it is a
   // race, so we say what we see, and suggest nothing longer or harder.
+  // Not within 3 weeks of coming back from a break: then the longer runs are from before it, and nobody is easing off.
   const longer = usable.filter((r) => r.startMs >= nowMs - BUILD_MS && r.distanceM >= safe.longestKm * 1300)
-  if (longer.length >= 3) {
+  if (longer.length >= 3 && !recentBreak(usable, nowMs, 21)) {
     const peak = longestBetween(longer, 0, nowMs)
     return {
       kind: 'keep_going',
@@ -232,9 +233,14 @@ function chooseAction(state, profile) {
     headline: 'Keep doing what you are doing.',
     detail: care
       ? `You recorded ${lastFourWeeks.length} runs in the last 4 weeks. ${said} Leave hard efforts for later.`
-      : `You recorded ${lastFourWeeks.length} runs in the last 4 weeks and nothing in your data asks for a change. Keep most runs easy.`,
+      : clearedLately({ checkIns: state.checkIns, nowMs })
+        ? `You recorded ${lastFourWeeks.length} runs in the last 4 weeks. You told us a doctor has cleared you to run. Leave hard efforts for later, and go by what the doctor said.`
+        : `You recorded ${lastFourWeeks.length} runs in the last 4 weeks and nothing in your data asks for a change. Keep most runs easy.`,
   }
 }
+
+const REST = 'Rest, or a walk if you feel like it.'
+const REST_WITH_PAIN = 'Rest, or a walk if it does not hurt.'
 
 // Which of the next 7 days to run on, by runs per week. The second set is for when today is better as a rest day.
 const DAYS_FROM_TODAY = { 2: [0, 3], 3: [0, 2, 5], 4: [0, 2, 4, 6], 5: [0, 1, 3, 4, 6] }
@@ -253,11 +259,16 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   const ranOn = new Set(starts.map((ms) => localDay(ms, offset)))
   const ranToday = ranOn.has(dayOf(0))
   const startTomorrow = ranToday || ranOn.has(dayOf(-1))
+  // A rest day says what the week says. While pain asks for no runs it says so, and offers nothing in their place: we do
+  // not know what a walk does to that pain. While pain asks for care, a walk is only for when it does not hurt.
+  const waiting = stage === 'short' && safe.status !== 'ok'
+  const restNote =
+    stage === 'rest' ? 'Do not run.' : waiting ? 'Do not run until the pain has gone.' : care && stage !== 'no_hard' ? REST_WITH_PAIN : REST
   const rest = (index) => ({
     dateIso: dayOf(index),
     kind: 'rest',
     km: null,
-    note: index === 0 && ranToday ? 'You already ran today.' : 'Rest, or a walk if you feel like it.',
+    note: index === 0 && ranToday ? 'You already ran today.' : restNote,
   })
   const week = Array.from({ length: 7 }, (_, i) => rest(i))
   const put = (index, kind, km, note) => {
@@ -274,7 +285,7 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
       days: week,
       note:
         care.level === 3
-          ? `No runs planned. Please see ${state.whom} first. If the pain has gone, check in without pain.`
+          ? `No runs planned. Please see ${state.whom} first. ${freeWords(care)}`
           : 'No runs planned. Do not run until the pain has settled. Then check in without pain.',
     }
   }
@@ -300,7 +311,9 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
 
   if (stage === 'short') {
     // Short runs with a rest day between them, each 6 tenths of the usual: what Today calls short.
-    const km = fit(Math.min(recentKm, limitKm) * 0.6)
+    // Never more than the figure in Today's headline, "Keep today short and easy: 4.8 km or less."
+    const shortKm = shortKmOf(shortRunM(usable.filter((r) => r.startMs >= nowMs - WINDOW_MS), safe.longestKm * 1000))
+    const km = Math.min(fit(Math.min(recentKm, limitKm) * 0.6), shortKm)
     const indexes = startTomorrow ? [1, 4] : [0, 3, 6].slice(0, Math.max(2, Math.min(3, perWeek)))
     for (const index of indexes) put(index, 'easy', km, 'Only if it does not hurt. Stop if it does.')
     return { days: week, note: `Short, easy runs only, because ${said}.${care.level === 3 ? ` If it has not gone, do not run, and see ${state.whom}.` : ''}` }

@@ -1,10 +1,20 @@
-import { DAY_MS, longestBetween, median, wholePct } from './util.js'
+import { DAY_MS, longestBetween, median, positive, toMs, wholePct } from './util.js'
 
 /** "Recent" means the last 30 days, by exact time. */
 export const WINDOW_MS = 30 * DAY_MS
 
 /** The past 16 weeks: long enough to hold the long runs of a race build, and the weeks of easing off after them. */
 export const BUILD_MS = 112 * DAY_MS
+
+/** What the runner told us their longest run was, while it is still less than 30 days old. */
+export function declaredLongest(profile, nowMs) {
+  const km = positive(profile?.declaredLongestKm)
+  const atMs = toMs(profile?.declaredLongestAt)
+  if (km === null || atMs === null) return null
+  // A plain date can look a few hours ahead of UTC for runners in the east.
+  if (atMs < nowMs - WINDOW_MS || atMs > nowMs + DAY_MS) return null
+  return { distanceM: km * 1000, at: profile.declaredLongestAt }
+}
 
 // A step only counts as a jump when it is also this much further. The study behind the 10% guide followed people who
 // ran several kilometres at a time. For someone whose longest run is 2 km, 10% is 200 m: two minutes on their feet, and

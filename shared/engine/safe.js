@@ -1,13 +1,13 @@
 import { formatDay, formatKm, formatKmExact, tensOfMetres } from './format.js'
-import { BUILD_MS, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
-import { patternFrom, whoToSee } from './pain.js'
+import { BUILD_MS, declaredLongest, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
+import { clearedLately, patternFrom, whoToSee } from './pain.js'
 import {
   credibleRuns, DAY_MS, DISTANCES, latestOffset, localDay, longestBetween, median, offsetOf, paceOf, positive, runId, toMs,
   wholePct,
 } from './util.js'
 
 const GUIDE_CAVEAT =
-  'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
+  'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently. It knows your runs, not your health.'
 
 /**
  * The longest recent run as we show it plus 10%, in km, rounded down to 0.1. It starts from the figure on the screen
@@ -28,7 +28,7 @@ function planLevel(plannedM, longestM) {
 export function safeDistance({ runs, profile, checkIns, nowIso, plannedKm } = {}) {
   const nowMs = toMs(nowIso)
   const { usable, leftOut } = nowMs === null ? { usable: [], leftOut: [] } : credibleRuns(runs, nowMs)
-  const pattern = patternFrom({ checkIns, nowMs, usable })
+  const pattern = patternFrom({ checkIns, runs, nowMs, usable, profile })
   return safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, plannedKm })
 }
 
@@ -43,7 +43,8 @@ function painWords(care, whom) {
     return care.level === 3
       ? {
           headline: `Do not run today. Please see ${whom} first.`,
-          text: `${said} Do not run until ${whom} has seen it, or until it has gone and you have checked in without pain.`,
+          // Reported today: a check-in without pain counts from tomorrow, and the words promise no more than that.
+          text: `${said} Do not run until ${whom} has seen it, or until it has gone and you have checked in without pain${care.tooSoon ? ', tomorrow at the earliest' : ''}.`,
         }
       : {
           headline: 'Do not run until it has settled.',
@@ -119,12 +120,19 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   const careful = stage === 'rest' || stage === 'short' || stage === 'easy'
   const raceDay = planned && !careful ? raceDayNote({ planned, usable, nowMs }) : null
   if (raceDay) planned.note = raceDay.note
+  // What "short" is while pain asks for short runs: 6 tenths of the longest run, or of the usual one when that is less.
+  // The plan counts the same way, so a distance it would not plan is never called short here. `shortKm` is the figure
+  // in the headline, and then the drawing shows it too: the full limit beside it would say the opposite.
+  const shortM = shortRunM(recent, longestM)
+  const shortKm = stage === 'short' ? shortKmOf(shortM) : null
+  if (planned && shortKm !== null) planned.short = planned.km * 1000 <= shortM + 1e-6
   const numbers = [
     { label: 'Longest run in the last 30 days', value: longestText },
     { label: 'Date of that run', value: dayText },
     { label: 'Added on top', value: '10%' },
-    { label: resting ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
+    { label: resting || shortKm !== null ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
   ]
+  if (shortKm !== null) numbers.push({ label: 'Short for you today', value: formatKm(shortKm * 1000) })
   if (planned) {
     numbers.push({ label: 'Your plan', value: planText(planned.km) })
     numbers.push({ label: 'Compared with your longest run', value: jumpText(planned.jumpPct) })
@@ -148,21 +156,26 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     status: 'ok',
     headline: resting
       ? words.headline
-      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan }),
+      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm }),
     detail: restFirst(
       restText ?? (careful && care.level === 3 ? words.text : null),
-      `Your longest run in the last 30 days was ${longestText} on ${dayText}. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${sure}${leftOutText(leftOut, nowMs, longestM)}`,
+      // Under "do not run", a sentence that says "a guide, your body may respond differently" reads as leave to run. It
+      // belongs to the distance, so it goes with how the distance was worked out, which the page keeps in the drawer.
+      `Your longest run in the last 30 days was ${longestText} on ${dayText}. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${resting ? `${GUIDE_CAVEAT} ` : ''}${sure}${leftOutText(leftOut, nowMs, longestM)}`,
     ),
     confidence,
     sure,
     numbers,
     caveat: [
+      // The stop is over, and the runner should not have to wonder whether we still know of it.
+      !resting && clearedLately({ checkIns, nowMs }) ? CLEARED : null,
       samePlaceText(profile, care) ??
         (resting ? null : (careText({ gap, usable, nowMs, later: stage === 'no_hard' ? `${said} ${care.when}` : null }) ?? pastInjuryText(profile))),
       resting || useDeclared ? null : startingPointText(recent, longestM),
-      GUIDE_CAVEAT,
-    ].filter(Boolean).join(' '),
+      resting ? null : GUIDE_CAVEAT,
+    ].filter(Boolean).join(' ') || null,
     limitKm,
+    shortKm,
     longestKm: shownTens / 100,
     longestRunId: useDeclared ? null : runId(longestRun.run),
     longestAt,
@@ -180,6 +193,7 @@ const NO_ANSWER = {
   numbers: [],
   caveat: null,
   limitKm: null,
+  shortKm: null,
   longestKm: null,
   longestRunId: null,
   longestAt: null,
@@ -202,9 +216,14 @@ function leftOutText(leftOut, nowMs, longestM) {
   const others = more ? ` and ${more} other ${more === 1 ? 'recording' : 'recordings'}` : ''
   return ` We left out your ${formatKm(distanceM)} recording from ${formatDay(run.startAt, run.utcOffsetMin)}${others}, because ${
     isUnsure ? TOO_FAST_TO_PLACE : isWalk ? 'the speed looks more like a walk' : 'the speed or length does not look like a run on foot'
-  }.`
+  }.` + (isUnsure ? ` ${SETTLE}` : '')
 }
 
+/** Said for 3 weeks after the runner told us that a doctor cleared them. The doctor knows more than this site does. */
+export const CLEARED = 'You told us a doctor has cleared you to run. If the doctor told you something different from this, go by what the doctor said.'
+
+/** How the runner settles a recording that was held back. The same on Today, Race and Records. */
+const SETTLE = 'If it was a race, open it and choose “This was a race”.'
 const TOO_FAST_TO_PLACE = 'we have too few of your runs to tell whether one this fast was on foot'
 
 /**
@@ -217,7 +236,7 @@ export function heldBackText(leftOut, sinceMs = -Infinity) {
   const { run, distanceM } = held[held.length - 1]
   const more = held.length - 1
   const others = more ? ` and ${more} other ${more === 1 ? 'recording' : 'recordings'}` : ''
-  return `We left out your ${formatKm(distanceM)} recording from ${formatDay(run.startAt, run.utcOffsetMin)}${others}: ${TOO_FAST_TO_PLACE}. If it was a race, open it and choose “This was a race”.`
+  return `We left out your ${formatKm(distanceM)} recording from ${formatDay(run.startAt, run.utcOffsetMin)}${others}: ${TOO_FAST_TO_PLACE}. ${SETTLE}`
 }
 
 /** A reason to stay well inside the limit, even though the sum allows it. */
@@ -279,14 +298,25 @@ function planText(km) {
   return Number.isInteger(Math.round(exact * 100) / 10) ? formatKm(exact * 1000) : `${exact.toFixed(2)} km`
 }
 
-/** A run this short is "short" for this runner: at most 6 tenths of their longest recent run. */
+/** A run this short is "short" for this runner: at most 6 tenths of their longest recent run, or of their usual one. */
 const SHORT_SHARE = 0.6
 
-function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan }) {
+/** The same length as a figure to show: in km, rounded down to 0.1, and never nothing. */
+export function shortKmOf(shortM) {
+  return Math.max(0.1, Math.floor(shortM / 100 + 1e-6) / 10)
+}
+
+/** That length in metres. `recent` are the runs of the last 30 days. One sum, for Today and for the plan. */
+export function shortRunM(recent, longestM) {
+  return Math.min(longestM, median(recent.map((r) => r.distanceM)) ?? longestM) * SHORT_SHARE
+}
+
+function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm }) {
   // The pain comes first: a full limit in front of it reads as leave to run the whole of it.
   if (stage === 'short') {
-    if (!planned) return `${said}. Keep today short and easy, well under ${limitText}.`
-    return planned.km * 1000 <= longestM * SHORT_SHARE
+    // The figure the plan uses for its short runs, not the limit: "well under 68.2 km" tells an ultra runner nothing.
+    if (!planned) return `${said}. Keep today short and easy: ${formatKm(shortKm * 1000)} or less.`
+    return planned.short
       ? `${said}. ${planText(planned.km)} is short for you, but stop if it hurts.`
       : `${said}. ${planText(planned.km)} is too far today: keep it short and easy.`
   }
@@ -324,14 +354,4 @@ function plan(plannedKm, longestM) {
   const km = positive(plannedKm)
   if (km === null) return null
   return { km, jumpPct: wholePct((km * 1000) / longestM), level: planLevel(km * 1000, longestM) }
-}
-
-/** What the runner told us, while it is still less than 30 days old. */
-function declaredLongest(profile, nowMs) {
-  const km = positive(profile?.declaredLongestKm)
-  const atMs = toMs(profile?.declaredLongestAt)
-  if (km === null || atMs === null) return null
-  // A plain date can look a few hours ahead of UTC for runners in the east.
-  if (atMs < nowMs - WINDOW_MS || atMs > nowMs + DAY_MS) return null
-  return { distanceM: km * 1000, at: profile.declaredLongestAt }
 }

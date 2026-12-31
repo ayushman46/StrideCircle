@@ -53,7 +53,8 @@ const AGES = [0, 3, 7, 14, 22, 29, 36]
 const LEVELS = [1, 2, 3]
 const PLANS = [null, 3, 5, 21.0975, 42.195]
 // What comes after the pain: nothing, a check-in without pain, or the same pain again a little later.
-const AFTER = ['nothing', 'no pain', 'again']
+// And two check-ins without pain that settle less than they seem to: one made the same day, and one about an older run.
+const AFTER = ['nothing', 'no pain', 'again', 'no pain the same day', 'no pain about an older run']
 
 const words = (answer) => [answer?.headline, answer?.detail, answer?.caveat, answer?.note, answer?.planned?.note].filter(Boolean).join(' ')
 
@@ -85,11 +86,20 @@ function* combinations() {
           for (const after of AFTER) {
             if (after !== 'nothing' && age < 3) continue
             const first = { id: `c${++id}`, at: ago(age), pain: level, area, side: area && area !== 'back' ? 'left' : null }
-            const second = after === 'no pain' ? { id: `c${++id}`, at: ago(age - 1), pain: 0, area: null } : after === 'again' ? { ...first, id: `c${++id}`, at: ago(age - 2) } : null
+            // The older run: the first one after the pain when two or more came after it, or else the one before the newest.
+            // The check-in about it is kept under the start of that run, as the server keeps it (`checkInTime`).
+            const since = runs.filter((r) => r.startAt > first.at).sort((a, b) => (a.startAt < b.startAt ? -1 : 1))
+            const older = since.length > 1 ? since[0] : [...runs].sort((a, b) => (a.startAt < b.startAt ? 1 : -1))[1]
+            if (after === 'no pain about an older run' && !older) continue
+            const second = after === 'no pain' ? { id: `c${++id}`, at: ago(age - 1), pain: 0, area: null }
+              : after === 'again' ? { ...first, id: `c${++id}`, at: ago(age - 2) }
+                : after === 'no pain the same day' ? { id: `c${++id}`, at: ago(age, 3_600_000), pain: 0, area: null }
+                  : after === 'no pain about an older run' ? { id: `c${++id}`, at: older.startAt, runId: older.id, pain: 0, area: null } : null
             for (const pastInjuries of [[], area && area !== 'other' ? [area] : ['hip']]) {
               for (const plannedKm of PLANS) {
                 yield {
                   label: `${history}, pain ${level} in ${area} ${age} days ago, then ${after}, past ${pastInjuries}, plan ${plannedKm}`,
+                  twin: (other) => `${history}, pain ${level} in ${area} ${age} days ago, then ${other}, past ${pastInjuries}, plan ${plannedKm}`,
                   history, level, area, age, after, plannedKm,
                   input: { runs, checkIns: second ? [first, second] : [first], profile: { pastInjuries }, plannedKm },
                 }
@@ -122,7 +132,7 @@ const forbids = {
   pain: ({ pain }) => /do not run/i.test(pain.detail) && !/If it has not gone, do not run/.test(pain.detail),
 }
 // Words that tell somebody to go and run. None of them may stand in a set of answers that also says not to.
-const GO = /short and easy|keep it easy|easy run|Easy enough|well under|sensible limit|is short for you|fits:|strong (?:5 km|mile)|faster stretches|nothing in your data asks for a change|Keep doing what you are doing/i
+const GO = /short and easy|keep it easy|easy run|Easy enough|well under|or less\b|sensible limit|is short for you|fits:|strong (?:5 km|mile)|faster stretches|nothing in your data asks for a change|Keep doing what you are doing/i
 
 describe('every combination of pain, place, age, history and plan', () => {
   test('there are thousands of them, and every stage of care comes up', () => {
@@ -139,6 +149,9 @@ describe('every combination of pain, place, age, history and plan', () => {
         assert.equal(item.running.length, 0)
         assert.match(item.safe.headline, /Start short once it has gone\.$/)
         assert.match(item.weekly.headline, /^Start short once the pain has gone\.$/)
+        // The pain card stands beside them. It may not tell the runner to keep runs short while they say to wait.
+        assert.match(item.pain.detail, /Wait until it has gone\. Then start with short, easy runs/)
+        assert.doesNotMatch(item.pain.detail, /Keep runs short and easy/)
         return
       }
       assert.equal(new Set(Object.values(said)).size, 1, JSON.stringify(said))
@@ -159,6 +172,12 @@ describe('every combination of pain, place, age, history and plan', () => {
         assert.ok(running.every((day) => day.kind === 'easy'))
         if (safe.status === 'ok') {
           assert.match(safe.headline, /short/)
+          // Without a typed distance the headline names that size, and never "well under" the full limit.
+          if (item.plannedKm === null) {
+            const [, km] = /Keep today short and easy: ([\d.]+) km or less\.$/.exec(safe.headline) ?? []
+            assert.ok(Number(km) > 0 && Number(km) <= safe.longestKm * 0.6 + 1e-9, safe.headline)
+            for (const day of running) assert.ok(day.km <= Number(km), `${day.km} km planned, ${km} km on Today`)
+          }
           // "Short" is one size everywhere: no planned run is longer than what Today would call short.
           for (const day of running) assert.ok(day.km <= safe.longestKm * 0.6 + 1e-9, `${day.km} of ${safe.longestKm}`)
           assert.equal(weekly.headline, 'Keep every run short and easy this week.')
@@ -167,7 +186,7 @@ describe('every combination of pain, place, age, history and plan', () => {
       }
       if (stage === 'easy') {
         assert.ok(!long && !hard)
-        assert.doesNotMatch(text, /sensible limit|nothing in your data|Keep doing what you are doing|well under/)
+        assert.doesNotMatch(text, /sensible limit|nothing in your data|Keep doing what you are doing|well under|or less\b/)
         if (safe.status === 'ok') assert.match(safe.headline, /easy/)
       }
       if (stage === 'no_hard') {
@@ -183,8 +202,42 @@ describe('every combination of pain, place, age, history and plan', () => {
       if (item.pain.status !== 'see_physio') return
       assert.equal(item.stage, 'rest')
       assert.doesNotMatch(item.text, GO)
-      assert.match(item.pain.detail, /Until then, do not run\. If the pain has gone, check in without pain\.$|came shortly before/)
+      assert.match(item.pain.detail, /Until then, do not run\. If (?:the pain has gone|it has gone tomorrow), check in without pain\.$|came shortly before/)
+      // Pain like this from today is not over today, and the words do not promise that it could be.
+      if (item.pain.care.when === 'today') assert.doesNotMatch(item.text, /If the pain has gone, check in|checked in without pain\.(?! Your)/)
+      else assert.doesNotMatch(item.text, /tomorrow/)
     })
+  })
+
+  test('after pain that stopped a run, a check-in without pain on the same day settles nothing; for sore and a little it does', () => {
+    const byLabel = new Map(all.map((item) => [item.label, item]))
+    let strict = 0
+    each((item) => {
+      if (item.after !== 'no pain the same day') return
+      const [alone, later] = [byLabel.get(item.twin('nothing')), byLabel.get(item.twin('no pain'))]
+      if (item.level === 3) {
+        assert.equal(item.stage, alone.stage)
+        assert.equal(item.text, alone.text)
+        assert.deepEqual(item.plan.days, alone.plan.days)
+        strict += later.stage !== alone.stage
+      } else {
+        assert.equal(item.stage, later.stage)
+      }
+    })
+    assert.ok(strict > 300, String(strict))
+  })
+
+  test('a check-in without pain about a run that is not the newest settles nothing, whatever the pain was', () => {
+    const byLabel = new Map(all.map((item) => [item.label, item]))
+    let strict = 0
+    each((item) => {
+      if (item.after !== 'no pain about an older run') return
+      const [alone, later] = [byLabel.get(item.twin('nothing')), byLabel.get(item.twin('no pain'))]
+      assert.equal(item.text, alone.text)
+      assert.deepEqual([item.stage, item.plan.days, item.race.caveat, item.race.detail], [alone.stage, alone.plan.days, alone.race.caveat, alone.race.detail])
+      strict += later.stage !== alone.stage
+    })
+    assert.ok(strict > 1000, String(strict))
   })
 
   test('sore says the same sentence in every answer', () => {
@@ -220,7 +273,8 @@ describe('every combination of pain, place, age, history and plan', () => {
     assert.ok(beside.running.every((day) => day.km <= 8.8))
     const alone = quiet('heldBackOnly')
     assert.deepEqual([alone.safe.status, alone.safe.limitKm], ['needs_input', null])
-    assert.match(alone.safe.detail, new RegExp(`because ${WHY}\\.$`))
+    assert.match(alone.safe.detail, new RegExp(`because ${WHY}\\. If it was a race, open it and choose “This was a race”\\.$`))
+    assert.match(beside.safe.detail, / on foot\. If it was a race, open it and choose “This was a race”\./)
     assert.equal(alone.hard, false)
     assert.equal(alone.race.status, 'needs_input')
     // With pain, in every combination: never a number from that recording, in any answer.
@@ -249,6 +303,37 @@ describe('every combination of pain, place, age, history and plan', () => {
       if (item.stage === 'rest') assert.doesNotMatch(item.safe.headline, /km/)
       if (['rest', 'short', 'easy'].includes(item.stage)) assert.equal(item.safe.planned.note, undefined)
     })
+  })
+
+  test('a rest day never offers a walk while the advice is not to run, and only a walk without pain while pain asks for care', () => {
+    each((item) => {
+      const notes = new Set(item.plan.days.filter((day) => day.kind === 'rest').map((day) => day.note))
+      notes.delete('You already ran today.')
+      if (item.stage === 'rest') assert.deepEqual([...notes], ['Do not run.'])
+      else if (item.safe.wait) assert.deepEqual([...notes], ['Do not run until the pain has gone.'])
+      else if (item.stage === 'short' || item.stage === 'easy') assert.deepEqual([...notes], ['Rest, or a walk if it does not hurt.'])
+      else assert.deepEqual([...notes], ['Rest, or a walk if you feel like it.'])
+    })
+  })
+
+  test('the race page asks for no run, and calls its range no reason to race, while pain asks for rest or for short or easy runs', () => {
+    let ranges = 0
+    let asks = 0
+    each((item) => {
+      const { race, stage } = item
+      const careful = ['rest', 'short', 'easy'].includes(stage)
+      const told = /^You reported (?:a little )?[\w ]*pain (?:today|yesterday|\d+ days ago)/
+      if (race.status === 'ok') {
+        assert.equal(/^You reported .*\. This range is what your runs point to\. It does not say that you should race\. /.test(race.caveat), careful)
+        if (careful) assert.match(race.caveat, told)
+        ranges += careful
+      } else {
+        assert.equal(/^Run /.test(race.detail), !careful)
+        if (careful) assert.match(race.detail, /^You reported .*, so this can wait\. Once you are running as usual again, run /)
+        asks += careful
+      }
+    })
+    assert.ok(ranges > 100 && asks > 1000, `${ranges} ranges and ${asks} questions`)
   })
 
   test('nothing is a diagnosis, a promise, or surer than one study', () => {

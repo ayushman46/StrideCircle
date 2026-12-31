@@ -1,4 +1,4 @@
-import { painPattern } from '../../shared/engine/index.js'
+import { checkInTime, painPattern } from '../../shared/engine/index.js'
 import { badRequest, HttpError, json, notFound } from '../lib/http.js'
 import { loadRunner } from '../lib/runner.js'
 import { sampleCookieWith } from '../lib/session.js'
@@ -7,8 +7,8 @@ import { CHEST, isUuid, parseCheckIn } from '../lib/validate.js'
 /** What the check-ins say about pain now. That needs the last five months, and a spell of pain from its start. */
 const currentPain = async (ctx, user) => {
   const nowIso = ctx.nowIso()
-  const { runs, checkIns, keptId } = await loadRunner(ctx.store, user, nowIso)
-  return { keptId, pain: painPattern({ checkIns, runs, nowIso }) }
+  const { runs, checkIns, profile, keptId } = await loadRunner(ctx.store, user, nowIso)
+  return { keptId, pain: painPattern({ checkIns, runs, nowIso, profile }) }
 }
 
 /**
@@ -37,7 +37,15 @@ export const MAX_CHECK_INS = 2000
 
 const add = async ({ ctx, user, session, readBody }) => {
   const input = parseCheckIn(await readBody(), ctx.nowIso())
-  if (input.runId && !(await ctx.store.getRun(user.id, input.runId))) throw notFound('We could not find that run.')
+  const run = input.runId ? await ctx.store.getRun(user.id, input.runId) : null
+  if (input.runId && !run) throw notFound('We could not find that run.')
+  // "No pain" about a run that is not the newest says how that run felt, not how the body is now. It is kept under
+  // the start of that run, and so cannot end the rest that a pain reported since then asks for.
+  // Which run is the newest is asked once, here: a run that arrives later, or a shorter history, changes nothing.
+  if (run && input.pain === 0) {
+    const [newest] = await ctx.store.listRuns(user.id, { beforeIso: new Date(Date.parse(input.at) + 1).toISOString(), limit: 1, outline: true })
+    input.at = checkInTime({ pain: input.pain, area: input.area, run, newest, nowIso: input.at })
+  }
   let checkIn
   try {
     // The same answers sent twice within a minute, by a double tap or a retry, give one check-in.

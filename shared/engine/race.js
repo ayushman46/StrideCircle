@@ -1,10 +1,10 @@
 import { formatClock, formatDay, formatKm } from './format.js'
 import { recentBreak, WINDOW_MS } from './jumps.js'
-import { medicalStop } from './pain.js'
+import { careFor, medicalStop } from './pain.js'
 import { heldBackText } from './safe.js'
 import {
   credibleRuns, DAY_MS, DISTANCES, distanceLabel, isPossibleTime, list, median, num, offsetOf, paceOf, positive, round1, runId,
-  toMs, usableRuns,
+  latestOffset, toMs, usableRuns,
 } from './util.js'
 
 const WINDOW_DAYS = 90
@@ -159,7 +159,11 @@ function lostToConditions(run) {
   return Math.min(0.06, Math.max(0, feels - 16) * 0.003 + Math.max(0, climb - 5) * 0.0025)
 }
 
-/** `checkIns` are only read for one thing: Chest chosen in one of them, which stops this answer like the others. */
+/**
+ * `checkIns` are read for two things. Chest chosen in one of them stops this answer like the others. And while pain
+ * asks for no runs, or for short or easy ones, the range stays and says that it is no reason to race, and nothing
+ * here asks for a run.
+ */
 export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const target = positive(distanceM)
   const nowMs = toMs(nowIso)
@@ -173,6 +177,8 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const held = heldBack ? ` ${heldBack}` : ''
   const stop = medicalStop({ checkIns, nowMs, offset: num(usable[usable.length - 1]?.run.utcOffsetMin) ?? 0 })
   if (stop) return { ...needsInput(target, stop.headline, stop.detail), status: 'stop' }
+  const care = careFor({ checkIns, runs, nowMs, offset: latestOffset(usable) })
+  const painful = care && care.stage !== 'no_hard' ? `You reported ${care.told} ${care.when}` : null
   const unbroken = bestEffort({ usable, profile, nowMs, target })
   const { found, hadStops } = unbroken
   // No unbroken stretch long enough, but runs with stops in them: the whole time of one of those, on the clock.
@@ -196,7 +202,10 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
     return needsInput(
       target,
       `We need a longer recent run before we can estimate ${name}.`,
-      `Run ${inSentence(needed.label, true)} or further without stopping, or tell us a race result from the last ${WINDOW_DAYS} days. ${
+      `${
+        // Today says not to run, or to keep runs short and easy. An unbroken run for our sake would be neither.
+        painful ? `${painful}, so this can wait. Once you are running as usual again, run` : 'Run'
+      } ${inSentence(needed.label, true)} or further without stopping, or tell us a race result from the last ${WINDOW_DAYS} days. ${
         hadStops ? 'Your recent runs of that length had stops in them, and we only count unbroken stretches.' : soFar
       }${held}`,
     )
@@ -244,6 +253,7 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const wide = isTooWide({ lowSec, midSec, highSec })
 
   const caveats = []
+  if (painful) caveats.push(`${painful}. This range is what your runs point to. It does not say that you should race.`)
   if (isAway) {
     caveats.push('You have no recorded runs from the last 30 days. After a break, expect to be slower than this until you have built back up.')
   }

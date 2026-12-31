@@ -173,7 +173,9 @@ const Today = () => {
   const failed = plan.waiting && plannedKm !== null && checked.isError
   // The marker may trail the box by a moment, because it carries its own distance. The words may not.
   const planned = plan.km === null ? null : (checked.data?.safe.planned ?? null)
-  const over = Boolean(planned) && planned.level !== 'within'
+  // While something hurts, today's figure is a short run. The drawing then shows that one, not the limit it lies below.
+  const isShort = safe.shortKm > 0
+  const over = Boolean(planned) && (isShort ? planned.short === false : planned.level !== 'within')
   // Before there is a limit, the answer at the top already says to start short. Once is enough.
   const repeats = weekly?.kind === 'start_short' && safe.status !== 'ok'
   // A yes to chest pain, trouble breathing or feeling faint: one answer, to get medical help, and no running advice
@@ -196,15 +198,16 @@ const Today = () => {
         <Answer
           question={QUESTION}
           answer={answer}
-          highlight={safe.limitKm && !safe.rest && !stopped ? formatKm(safe.limitKm * 1000) : false}
+          highlight={safe.limitKm && !safe.rest && !stopped ? formatKm((safe.shortKm ?? safe.limitKm) * 1000) : false}
           scene={safe.rest && !stopped ? <RestScene /> : null}
         >
           {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
           {safe.limitKm > 0 && !safe.rest && !stopped && (
             <>
               <DistanceLane
-                longestKm={safe.longestKm}
-                limitKm={safe.limitKm}
+                longestKm={isShort ? null : safe.longestKm}
+                limitKm={safe.shortKm ?? safe.limitKm}
+                label={isShort ? 'Short today' : undefined}
                 plannedKm={planned?.km ?? null}
                 over={over}
               />

@@ -130,7 +130,7 @@ describe('caution', () => {
   })
   test('a little pain is said in the headline and changes no other word; old pain is said last, and only for hard efforts', () => {
     const little = safe(runs, pain(1, 3))
-    assert.equal(little.headline, 'You reported a little knee pain. Keep today short and easy, well under 11.0 km.')
+    assert.equal(little.headline, 'You reported a little knee pain. Keep today short and easy: 6.0 km or less.')
     assert.doesNotMatch(`${little.detail} ${little.caveat}`, /pain/i)
     const old = safe(runs, pain(2, 22))
     assert.equal(old.headline, 'Up to 11.0 km is a sensible limit today.')

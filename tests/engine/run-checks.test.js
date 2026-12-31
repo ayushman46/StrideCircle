@@ -127,7 +127,7 @@ describe('recordings that do not look like this runner', () => {
     assert.match(range.detail, new RegExp(` We left out your 10\\.0 km recording from 29 Jun: ${why}\\.`))
     const safe = safeDistance({ runs: [fast], profile: {}, checkIns: [], nowIso: NOW })
     assert.equal(safe.limitKm, null)
-    assert.match(safe.detail, new RegExp(` We left out your 10\\.0 km recording from 29 Jun, because ${why}\\.$`))
+    assert.match(safe.detail, new RegExp(` We left out your 10\\.0 km recording from 29 Jun, because ${why}\\. If it was a race, open it and choose “This was a race”\\.$`))
     // With slower runs beside it the other answers come from those, and still say what was left out.
     const slow = usual(3, { efforts: [effort(5000, 1650)] })
     const records = honestRecords({ runs: [...slow, fast], nowIso: NOW })

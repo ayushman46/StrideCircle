@@ -12,18 +12,20 @@ const ROOM = 1.46
 // The scale holds still for ordinary plans, so the ring is what moves along the lane.
 const STILL = 1.75
 
+const LIMIT = 'Limit'
+
 const km = (value) => formatKm(value * 1000)
 // Shown as the engine's sentence shows it, so that this figure plus 10% is always the limit beside it. The plan too:
 // 10.15 km must not turn into 10.2.
 const exactKm = (value) => formatKmExact(value * 1000)
 
-function describe({ longestKm, limitKm, plannedKm, over }) {
+function describe({ longestKm, limitKm, plannedKm, over, label }) {
   const parts = []
   if (longestKm) parts.push(`Longest recent run ${exactKm(longestKm)}.`)
-  parts.push(`Limit ${km(limitKm)}.`)
+  parts.push(`${label} ${km(limitKm)}.`)
   if (plannedKm) {
     const where = over ? 'past' : isPastFlag(plannedKm, limitKm) ? 'at' : 'inside'
-    parts.push(`Plan ${exactKm(plannedKm)}, ${where} the limit.`)
+    parts.push(`Plan ${exactKm(plannedKm)}, ${where} ${label === LIMIT ? 'the limit' : 'that'}.`)
   }
   return parts.join(' ')
 }
@@ -31,9 +33,10 @@ function describe({ longestKm, limitKm, plannedKm, over }) {
 /**
  * A lane: filled as far as you have run lately, a flag at the limit, and today's plan as a ring that crosses into
  * clay hatching when it is past the limit. Everything that depends on the distances is an SVG attribute, in per
- * cent of the lane, so nothing needs a style attribute.
+ * cent of the lane, so nothing needs a style attribute. `label` is for a flag that is not the limit but less, such as
+ * a short run while something hurts.
  */
-const DistanceLane = ({ longestKm, limitKm, plannedKm = null, over = false }) => {
+const DistanceLane = ({ longestKm, limitKm, plannedKm = null, over = false, label = LIMIT }) => {
   const id = useId()
   const stage = useRef(null)
   const width = useWidth(stage)
@@ -71,7 +74,7 @@ const DistanceLane = ({ longestKm, limitKm, plannedKm = null, over = false }) =>
         </div>
         <svg className="lane-marks" focusable="false">
           <line className="lane-pin" x1={pct(limitKm)} x2={pct(limitKm)} y1="37.5" y2="78.5" />
-          <LaneFlag at={limitKm / max} stage={width} label="Limit" value={km(limitKm)} />
+          <LaneFlag at={limitKm / max} stage={width} label={label} value={km(limitKm)} />
           {plannedKm > 0 && (
             <svg className="lane-plan" x={pct(plannedKm)} y={MID}>
               <circle className="halo" r="17" />
@@ -80,21 +83,23 @@ const DistanceLane = ({ longestKm, limitKm, plannedKm = null, over = false }) =>
           )}
         </svg>
       </div>
-      <ul className="key" aria-hidden="true">
-        {longestKm > 0 && (
-          <li>
-            <span className="swatch" />
-            Longest lately <b>{exactKm(longestKm)}</b>
-          </li>
-        )}
-        {plannedKm > 0 && (
-          <li>
-            <span className={over ? 'swatch ring over' : 'swatch ring'} />
-            Your plan <b>{exactKm(plannedKm)}</b>
-          </li>
-        )}
-      </ul>
-      <figcaption className="visually-hidden">{describe({ longestKm, limitKm, plannedKm, over })}</figcaption>
+      {(longestKm > 0 || plannedKm > 0) && (
+        <ul className="key" aria-hidden="true">
+          {longestKm > 0 && (
+            <li>
+              <span className="swatch" />
+              Longest lately <b>{exactKm(longestKm)}</b>
+            </li>
+          )}
+          {plannedKm > 0 && (
+            <li>
+              <span className={over ? 'swatch ring over' : 'swatch ring'} />
+              Your plan <b>{exactKm(plannedKm)}</b>
+            </li>
+          )}
+        </ul>
+      )}
+      <figcaption className="visually-hidden">{describe({ longestKm, limitKm, plannedKm, over, label })}</figcaption>
     </figure>
   )
 }

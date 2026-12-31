@@ -98,3 +98,24 @@ test('first visit: a week’s tip that says something of its own is shown in ful
   await expect(week.getByRole('heading')).toHaveText('Keep doing what you are doing.')
   await expect(week.locator('p:not(.eyebrow)')).toContainText('Leave hard efforts for later.')
 })
+
+test('first visit: with a little pain the drawing shows the short run of the headline, not the limit above it', async ({ page }) => {
+  await openSample(page)
+  await page.goto('/check-in')
+  await page.getByLabel('A little', { exact: true }).check()
+  await page.getByLabel('Knee', { exact: true }).check()
+  await page.getByRole('button', { name: 'Save check-in' }).click()
+  await page.getByRole('link', { name: 'Open Today' }).click()
+
+  await expect(heading(page)).toHaveText(/Keep today short and easy: \d+\.\d\skm or less\./)
+  const short = /(\d+\.\d)\skm or less/.exec(await heading(page).textContent())[1]
+  const lane = page.getByRole('main').locator('figure.lane')
+  await expect(lane.locator('figcaption')).toHaveText(`Short today ${short} km.`)
+  await expect(lane).not.toContainText('Limit')
+  await expect(page.getByRole('main').locator('.card.answer mark')).toHaveText(`${short} km`)
+  // A plan inside the limit but longer than that is drawn as too far, as the words say.
+  await page.getByLabel('What does your plan say today?').fill('8')
+  await expect(page.getByText('8.0 km is too far today: keep it short and easy.')).toBeVisible()
+  await expect(lane).toHaveClass('lane over')
+  await expect(lane.locator('figcaption')).toHaveText(`Short today ${short} km. Plan 8.0 km, past that.`)
+})

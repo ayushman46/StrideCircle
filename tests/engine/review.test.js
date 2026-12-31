@@ -77,7 +77,7 @@ describe('pain', () => {
       const answer = safe({ runs, checkIns, plannedKm: 5 })
       assert.equal(answer.headline, 'Do not run today. Please see a physiotherapist first.')
       assert.match(answer.detail, /^You reported (?:a little )?calf pain (?:yesterday|10 days ago)\. Do not run until a physiotherapist has seen it, or until it has gone and you have checked in without pain\. /)
-      assert.doesNotMatch(answer.caveat, /physiotherapist|pain/)
+      assert.equal(answer.caveat, null)
       assert.doesNotMatch(`${answer.headline} ${answer.detail}`, /short and easy/)
       assert.equal(answer.planned.km, 5)
     }
@@ -90,7 +90,7 @@ describe('pain', () => {
     const input = { runs, checkIns: [check(8, 2)], profile: { goalDistanceM: 21097.5 } }
     assert.equal(weekly(input).kind, 'ease_pain')
     assert.deepEqual(hardDays(plan(input)), [])
-    assert.equal(safe(input).headline, 'You reported calf pain. Keep today short and easy, well under 9.9 km.')
+    assert.equal(safe(input).headline, 'You reported calf pain. Keep today short and easy: 5.4 km or less.')
   })
   test('no test effort or fast run within three weeks of a little pain, even a cleared one', () => {
     // No efforts to go by, and a quicker run in every three: only somebody who already runs hard is asked for a strong effort.
