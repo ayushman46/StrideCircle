@@ -310,6 +310,8 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - A request can reach a server instance that never saw the runner. Their session cookie is marked `sample`. From it that instance builds
   the same runner again, with the same user id and the same run ids: ids are a hash of the user id and the run's own number.
 - What a visitor adds stays on the instance that got it, and may be gone on the next request. That is never an error.
+  Chest check-ins are the exception, because they stop every answer: the signed cookie carries them (`stop`) and those removed
+  (`gone`), and every instance adds or deletes its copy before it answers.
 - `POST /api/demo { utcOffsetMin }` builds the runner around the visitor's day, not the server's: just after midnight in India it is
   still yesterday in UTC, and the plan would start a day early. The offset is checked like the one on a profile, ignored when it is not
   valid, and carried in the signed cookie so that every instance builds the same runner.

@@ -156,7 +156,7 @@ export const createApp = ({
     // Leaving and deleting are never held up by a limit.
     if (user && !options.unlimited && !(await ctx.limiter.allow(route.method === 'GET' ? 'read' : 'write', user.id))) throw tooMany()
     const readBody = () => readJsonBody(req, options.bodyLimit ?? BODY_LIMIT_BYTES)
-    const result = await route.handler({ ctx, req, params, query, cookies, user, readBody })
+    const result = await route.handler({ ctx, req, params, query, cookies, user, session, readBody })
     if (result.parts) {
       // The first part is fetched here, where a failure still becomes a proper error answer.
       result.parts = result.parts[Symbol.asyncIterator]()
