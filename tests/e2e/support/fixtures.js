@@ -14,7 +14,8 @@ const OWN_REMARKS = {
   // A slow machine draws the first text a few seconds after the page. Chromium's own warning about this still counts.
   firefox: [/preloaded with link preload was not used within a few seconds/],
   // Said of any page that is kept apart from other windows but does not ask for shared memory.
-  webkit: [/^warning: This document is not cross-origin isolated/],
+  // And, as in Firefox, of a page fetched ahead of its use on a slow machine.
+  webkit: [/^warning: This document is not cross-origin isolated/, /was preloaded using link preload but not used within a few seconds/],
 }
 
 export const test = base.extend({
