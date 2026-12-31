@@ -123,7 +123,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     the recording is held back and not called a ride: it sets no limit, gives no record and no race range, and each of
     those answers says so (`isUnsure` in `leftOut`, `heldBack` on the records, a sentence in `detail`). Five runs, or
     "This was a race" on the run, settle it. A ride slower than these lines, by somebody with few runs, still counts as a run.
-- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, shortKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
+- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, beyond, shortKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
   - Longest single run in the last 30 days (as shown: rounded down to 10 m), plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
@@ -134,6 +134,17 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     start on until it has gone, so nothing asks for a first run.
   - On the day after the longest run of the 30 days the headline gives the sum and not a distance for today: "The 10% guide gives
     33.0 km for one run. It does not tell you how soon." The study behind the guide is about how far, not how soon.
+  - Past a marathon (`beyond: true`, the longest run plus 10% is more than 42.2 km) the figure is a sum and no limit, for a
+    runner with an account and for a visitor's typed number alike: "Your longest run plus 10% is 68.5 km. This guide cannot
+    say if that is safe." The caveat opens with "The study behind this guide was of ordinary training runs. It says nothing
+    about distances past a marathon.", the drawer row is "Longest run plus 10%" and the flag on the drawing says "Plus 10%"
+    (`flagLabel` in `src/lib/words.js`). Nothing calls it sensible, a limit or a guide. Pain, a stop, a break and the day
+    after the longest run keep their own headline. A plan past 42.2 km gets `planned.beyond` and "This guide cannot judge a
+    run this long."; a plan up to 42.2 km is only compared with the longest run ("No longer than a marathon: 67% shorter
+    than your longest recent run."). `simplePlan` gives no run past 42.2 km and says so.
+  - A count of runs says how many it left out when it left any out: "This uses 3 of your 4 runs from the last 30 days", and
+    in the week's tip "We counted 3 of your 4 runs from the last 4 weeks". The Runs page counts every recording, so a bare
+    "3 runs" beside its "4 times" would read as two answers (`countWords`).
   - A past injury adds a line of caution. It never changes the number.
   - Recordings that cannot be a run (GPS jumps, bike rides, a watch left on) are left out, and `detail` says so. `jumpPct` is a whole number, rounded up just past a boundary.
 - `honestRecords({ runs, nowIso })` -> `{ records: [{ distanceM, label, nonstop: { sec, runId, startAt, utcOffsetMin }|null, watch: { sec, pausedSec, runId, startAt, utcOffsetMin }|null, differs }], confidence, sure, heldBack }`

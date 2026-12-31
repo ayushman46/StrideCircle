@@ -24,7 +24,7 @@ import { useDebounced, useFocusOnChange, useNow, useTitle } from '../lib/hooks.j
 import { readPlan } from '../lib/plan.js'
 import { useKeepTimeZone, useMe, useStop, useToday } from '../lib/queries.js'
 import { blamesWeather } from '../lib/sources.js'
-import { glue, layOut } from '../lib/words.js'
+import { flagLabel, glue, isPlanOver, layOut } from '../lib/words.js'
 import '../styles/pages/today.css'
 
 const QUESTION = 'How far is safe today?'
@@ -111,11 +111,12 @@ const LastRun = ({ lastRun, onHold }) => {
   )
 }
 
-const Today = () => {
+// `plan` is what stands in the plan box at first. Only a test gives one: it draws the page without a browser to type in.
+const Today = ({ plan: startPlan = '' }) => {
   useTitle('Today')
   useKeepTimeZone()
   const [held, setHeld] = useState(null)
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped] = useState(startPlan)
   const settled = useDebounced(typed)
   const plannedKm = parseKm(settled)
   const now = useNow()
@@ -175,7 +176,7 @@ const Today = () => {
   const planned = plan.km === null ? null : (checked.data?.safe.planned ?? null)
   // While something hurts, today's figure is a short run. The drawing then shows that one, not the limit it lies below.
   const isShort = safe.shortKm > 0
-  const over = Boolean(planned) && (isShort ? planned.short === false : planned.level !== 'within')
+  const over = isPlanOver(planned)
   // Before there is a limit, the answer at the top already says to start short. Once is enough.
   const repeats = weekly?.kind === 'start_short' && safe.status !== 'ok'
   // A yes to chest pain, trouble breathing or feeling faint: one answer, to get medical help, and no running advice
@@ -198,7 +199,7 @@ const Today = () => {
         <Answer
           question={QUESTION}
           answer={answer}
-          highlight={safe.limitKm && !safe.rest && !stopped ? formatKm((safe.shortKm ?? safe.limitKm) * 1000) : false}
+          highlight={safe.limitKm && !safe.rest && !stopped && (isShort || !safe.beyond) ? formatKm((safe.shortKm ?? safe.limitKm) * 1000) : false}
           scene={safe.rest && !stopped ? <RestScene /> : null}
         >
           {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
@@ -207,7 +208,7 @@ const Today = () => {
               <DistanceLane
                 longestKm={isShort ? null : safe.longestKm}
                 limitKm={safe.shortKm ?? safe.limitKm}
-                label={isShort ? 'Short today' : undefined}
+                label={flagLabel(safe)}
                 plannedKm={planned?.km ?? null}
                 over={over}
               />

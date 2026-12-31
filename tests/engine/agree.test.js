@@ -83,7 +83,7 @@ describe('the plan, the weekly tip and the distance for today', () => {
   })
   test('a tip to add a run, or to keep the number, is what the plan does', () => {
     each(({ weekly, running, plan }) => {
-      const recorded = Number(weekly.detail.match(/You recorded (\d+) runs?/)?.[1])
+      const recorded = Number(weekly.detail.match(/(?:You recorded|We counted) (\d+) (?:of your \d+ )?runs?/)?.[1])
       if (/^Add one/.test(weekly.headline)) {
         assert.ok(running.length > recorded / 4, `${running.length} runs`)
         const extra = plan.days.filter((d) => /extra run/.test(d.note))
