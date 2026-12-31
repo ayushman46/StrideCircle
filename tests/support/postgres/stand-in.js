@@ -321,7 +321,9 @@ const server = createServer(async (req, res) => {
     const refuse = error instanceof Refuse ? error : new Refuse(500, 'STANDIN', `stand-in fault: ${error.stack}`)
     stats.byStatus[refuse.status] = (stats.byStatus[refuse.status] ?? 0) + 1
     const entry = { database, status: refuse.status, code: refuse.code, message: refuse.message, request: `${req.method} ${req.url.slice(0, 300)}` }
-    ;(refuse.code === 'STANDIN' ? stats.refused : stats.errors).push(entry)
+    // A test that has ended takes its database with it. A request of its last page can still be on the way then, and
+    // fails on the closed connection. That says nothing about the site.
+    if (made.has(database)) (refuse.code === 'STANDIN' ? stats.refused : stats.errors).push(entry)
     if (stats.errors.length > 500) stats.errors.shift()
     send(refuse.status, JSON.stringify({ code: refuse.code, details: refuse.details, hint: refuse.hint, message: refuse.message }))
   }
