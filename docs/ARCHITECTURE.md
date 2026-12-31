@@ -440,3 +440,40 @@ Brands that send no history make the two sign-up questions essential.
   break the working link. The new tokens are thrown away, unstored.
 - Logs never contain tokens, codes, health values, names or full callback URLs.
 - One request exports everything; one request deletes everything.
+
+## Browsers
+
+The oldest browsers the site is built and tested for. `vite.config.js` holds the same list (`OLDEST_BROWSERS`), and a test compares the two.
+
+| Browser | Oldest | Build name | What sets the limit |
+| --- | --- | --- | --- |
+| Safari on iPhone, iPad and Mac | 16.4 (March 2023) | `safari16.4`, `ios16.4` | The built stylesheet writes its breakpoints as `(width>=45rem)`, and `Sec-Fetch-Site` guards the start of a link. iOS 16 is the last system for iPhone 8 and X |
+| Chrome, also on Android, and Edge | 111 (March 2023) | `chrome111`, `edge111` | `color-mix()`, which every tint in a drawing comes from |
+| Firefox, also on Android | 121 (December 2023) | `firefox121` | `:has()` |
+| Samsung Internet | 22 | follows Chrome 111 | the same |
+
+Older than that, the page still loads but is not promised to look right. What the oldest of these lack is either filled in or
+allowed to fall back, and nothing else newer may be used without one of the two:
+
+- `URL.canParse` (Safari 17, Chrome 120): filled in by `src/lib/older-browsers.js`, the first thing `main.jsx` loads.
+- `text-wrap: balance` (Safari 17.5) and `pretty` (Safari 26, not in Firefox), `size-adjust` on a stand-in font (Safari 17), a CSS
+  shadow on a part of a drawing (not in Safari): lines break a little differently or a shadow is missing. Nothing is hidden.
+- `light-dark()` is not used: see `styles/tokens.css`. No CSS nesting, no `@starting-style`, no popover, no `<dialog>`.
+
+Rules that come from phones:
+
+- Every field is 16 px or larger (they are 19 and 22), or Safari zooms the page when it takes the focus.
+- Numbers are typed into `type="text"` with `inputmode`, never `type="number"`: an iPhone set to German or French types a comma, and
+  `parseKm` takes both.
+- The page reaches under the edges of the screen (`viewport-fit=cover`), so the shell and the tab bar add `env(safe-area-inset-*)` on
+  the left, right and bottom. Anything new that is fixed to an edge must do the same.
+- Back and Forward can bring a page back from memory with its answers. `main.jsx` hears `pageshow` and `returnToPage` drops them.
+- Cookies are set by the server only, `SameSite=Lax`, and the way back from a brand is a plain top-level GET, so Safari sends them.
+  Nothing is kept in browser storage, so private browsing loses nothing but the session when the window closes.
+
+On the home screen (`public/manifest.webmanifest`): the icon opens `/today`, which sends a visitor who is not signed in to `/connect`.
+There is no service worker and nothing is stored for use without a connection. On an iPhone the icon has cookies of its own, apart
+from Safari's, so a runner signs in once more there; a brand's page opens inside the same window and comes back to it.
+
+`E2E_BROWSERS=firefox,webkit,mobile-safari,mobile-chrome npm run test:e2e` runs the browser tests in those too (`all` for every one).
+Without it they run in Chromium only. `.github/workflows/browsers.yml` runs the others for pull requests to main.

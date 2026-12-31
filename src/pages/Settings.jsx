@@ -287,6 +287,7 @@ const DeleteEverything = () => {
             type="text"
             autoComplete="off"
             autoCapitalize="characters"
+            autoCorrect="off"
             spellCheck="false"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}

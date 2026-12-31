@@ -32,6 +32,15 @@ export function markSignedOut(client) {
   forgetRunner(client)
 }
 
+/**
+ * The browser brought the page back from its memory (pageshow, persisted). Who is signed in may have changed, and the
+ * answers may be from another day: the page waits for new ones and shows no old one meanwhile.
+ */
+export function returnToPage(client) {
+  client.invalidateQueries({ queryKey: keys.me })
+  client.resetQueries({ queryKey: keys.runner })
+}
+
 /** Another tab can log out or open a different runner. Nothing of the first one may stay on screen here. */
 export async function fetchMe({ client, signal }) {
   const next = await request('/me', { signal })

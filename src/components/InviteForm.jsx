@@ -34,6 +34,7 @@ const InviteForm = ({ onReturning }) => {
           type="text"
           autoComplete="off"
           autoCapitalize="none"
+          autoCorrect="off"
           spellCheck="false"
           maxLength={100}
           value={code}

@@ -1,4 +1,18 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test'
+import { wantedBrowsers } from './support/browser.js'
+
+/**
+ * Chromium alone in an ordinary run. E2E_BROWSERS adds the others, see support/browser.js. The two phones are a real
+ * engine with a phone's screen, touch and name: they show a layout or an engine fault, not what only a phone does
+ * (the keyboard, the home indicator, the address bar that comes and goes).
+ */
+const PROJECTS = {
+  chromium: { browserName: 'chromium' },
+  firefox: { browserName: 'firefox' },
+  webkit: { browserName: 'webkit' },
+  'mobile-safari': devices['iPhone 13'],
+  'mobile-chrome': devices['Pixel 7'],
+}
 
 // Files end in .e2e.js so that `npm test`, which runs every *.test.js, leaves them alone.
 export default defineConfig({
@@ -23,4 +37,5 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'only-on-failure',
   },
+  projects: wantedBrowsers().map((name) => ({ name, use: PROJECTS[name] })),
 })

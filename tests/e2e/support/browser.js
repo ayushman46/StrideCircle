@@ -41,3 +41,21 @@ export function chooseBrowser() {
   if (executablePath) return { executablePath }
   throw new Error('These tests need Google Chrome. Install it, or set E2E_BROWSER_PATH to another Chromium-based browser.')
 }
+
+/**
+ * The browsers a run uses. Chromium alone, unless E2E_BROWSERS names others: `firefox`, `webkit`, `mobile-safari` (WebKit
+ * as an iPhone), `mobile-chrome` (Chromium as an Android phone), or `all`. Firefox and WebKit are Playwright's own builds
+ * and have to be there already (`npx playwright install firefox webkit`): a test run never downloads a browser.
+ */
+export const BROWSERS = ['chromium', 'firefox', 'webkit', 'mobile-safari', 'mobile-chrome']
+
+export function wantedBrowsers(setting = process.env.E2E_BROWSERS) {
+  const names = (setting ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean)
+  if (names.length === 0) return ['chromium']
+  if (names.includes('all')) return BROWSERS
+  const unknown = names.filter((name) => !BROWSERS.includes(name))
+  if (unknown.length > 0) throw new Error(`E2E_BROWSERS names ${unknown.join(', ')}. It knows ${BROWSERS.join(', ')} and all.`)
+  return BROWSERS.filter((name) => names.includes(name))
+}
+
+export const usesChromium = (names) => names.some((name) => name === 'chromium' || name === 'mobile-chrome')

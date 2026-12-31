@@ -90,7 +90,8 @@ test('the sample runner opens every page without a watch, and leaves again', asy
     await nav(page, name).click()
     await expect(heading(page)).toHaveText(text)
   }
-  await page.getByRole('link', { name: /^Settings/ }).click()
+  // The row on the More page. A phone also has Settings in its header.
+  await page.getByRole('main').getByRole('link', { name: /^Settings/ }).click()
   await expect(page.getByText('This is a sample runner, so no watch is linked.')).toBeVisible()
   await page.getByRole('button', { name: 'Leave the sample' }).click()
   await page.waitForURL(/\/$/)

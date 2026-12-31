@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test as base, expect } from '@playwright/test'
 import { chooseBrowser } from './browser.js'
+import { startDoor } from './door.js'
 import { createFakeBrands, SIGN_IN_HOSTS } from './fake-brands.js'
 import { START } from './runner.js'
 import { startSite } from './site.js'
@@ -22,7 +23,16 @@ export const test = base.extend({
   }, { scope: 'worker' }],
 
   // The browser finds the brands' real names at our fake, and no other address on the internet at all.
-  browser: [async ({ playwright, brands, headless }, use) => {
+  browser: [async ({ playwright, brands, headless, browserName }, use) => {
+    if (browserName !== 'chromium') {
+      // Firefox and WebKit have no rule for where a name lives, so they go through a proxy that knows. See door.js.
+      const door = await startDoor({ hosts: SIGN_IN_HOSTS, securePort: brands.securePort })
+      const browser = await playwright[browserName].launch({ headless, proxy: { server: door.server, bypass: '127.0.0.1' } })
+      await use(browser)
+      await browser.close()
+      await door.stop()
+      return
+    }
     const rules = [
       ...SIGN_IN_HOSTS.map((host) => `MAP ${host} 127.0.0.1:${brands.securePort}`), 'MAP * ~NOTFOUND', 'EXCLUDE 127.0.0.1',
     ]

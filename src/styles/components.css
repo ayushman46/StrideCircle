@@ -672,6 +672,22 @@ textarea.input {
   resize: vertical;
 }
 
+/*
+  A date. Safari on an iPhone draws it as a button of its own width with the day in the middle, and with no height at
+  all while it is empty. Without that look it is a field like the others, and it still opens the calendar.
+*/
+input[type='date'].input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  text-align: left;
+}
+
+.input::-webkit-date-and-time-value {
+  min-height: var(--lh-lg);
+  text-align: left;
+}
+
 /* Hours, minutes, seconds: three small fields side by side. */
 .time-fields {
   display: flex;
@@ -1452,11 +1468,12 @@ fieldset:has(> .choices.segments) {
 
 @media (max-width: 64.99rem) {
   html:has(.checkin-save) {
-    scroll-padding-bottom: calc(min(3.5rem, 18vw) + 8rem);
+    scroll-padding-bottom: calc(min(3.5rem, 18vw) + 8rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
-@media (min-width: 65rem) {
+/* Nor on a phone held on its side, or with the keyboard up where that makes the page lower: there is no room to pin it. */
+@media (min-width: 65rem), (max-height: 30rem) {
   .checkin-save {
     position: static;
     margin-block: 0;

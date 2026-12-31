@@ -6,6 +6,7 @@ import { keys } from '../../src/lib/keys.js'
 import { queryClient as client } from '../../src/lib/queryClient.js'
 import {
   applyCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, markSignedOut, refreshRunner,
+  returnToPage,
 } from '../../src/lib/session.js'
 
 const realFetch = globalThis.fetch
@@ -217,5 +218,23 @@ describe('no connection', () => {
     await assert.rejects(request('/sync', { method: 'POST' }), { status: 429, message: /Wait a few minutes/ })
     globalThis.fetch = async () => new Response('<html>504</html>', { status: 504 })
     await assert.rejects(request('/sync', { method: 'POST' }), { status: 504, message: /try again/ })
+  })
+})
+
+describe('a page the browser brings back from memory (Back in Safari)', () => {
+  it('shows no answer from before, and asks again who is signed in', async () => {
+    signIn('a')
+    reply(200, meFor('a'))
+    const onScreen = new QueryObserver(client, { queryKey: keys.today(null), queryFn: () => new Promise(() => {}) })
+    const stop = onScreen.subscribe(() => {})
+    try {
+      returnToPage(client)
+      for (const key of PRIVATE) assert.equal(client.getQueryData(key), undefined, key.join('/'))
+      assert.equal(onScreen.getCurrentResult().isPending, true)
+      assert.equal(client.getQueryState(keys.me).isInvalidated, true)
+      assert.deepEqual(client.getQueryData(keys.providers), { providers: [] })
+    } finally {
+      stop()
+    }
   })
 })

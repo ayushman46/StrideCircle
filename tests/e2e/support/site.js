@@ -44,6 +44,7 @@ async function startDatabase(now) {
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.json': 'application/json', '.txt': 'text/plain',
+  '.webmanifest': 'application/manifest+json',
 }
 
 /** The headers the live site sends with its pages, read from the file that sets them. */
