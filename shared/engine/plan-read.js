@@ -39,7 +39,8 @@ const MOVES = set('bike biking cycle cycling ride swim swimming row rowing walk 
 const STILL = set('yoga pilates strength gym weights')
 const RUNNING = set('run runs running jog jogging parkrun')
 const PARTS = set('warm warmup cool cooldown wu cd')
-const NESTERS = set('with w incl inc including includes include which instead')
+// "16 km, vs 15 km last week": the second one is another week's.
+const NESTERS = set('with w incl inc including includes include which instead vs versus than')
 const PACE = set('pace effort')
 // After a distance these say how it is run ("6 km tempo"). After "at" the distance names a pace ("at 10k tempo").
 const PACE_IF_AT = set('tempo speed')
@@ -297,6 +298,7 @@ function tokens(text, base = 0, inCell = false) {
       }
       const mark = text[j]
       let unsure = false
+      let clock = false
       if ((mark === '.' || mark === ',') && isDigit(text[j + 1] ?? '')) {
         NUMBER.lastIndex = j + 1
         const k = j + 1 + NUMBER.exec(text)[0].length
@@ -306,10 +308,11 @@ function tokens(text, base = 0, inCell = false) {
           // "5,12" and "8,14" may be two runs with no space between them. In a cell, or as in "5,02" and "10,50", not.
           const [one, two] = [Number(text.slice(i, j)), Number(text.slice(j + 1, k))]
           unsure = !inCell && mark === ',' && k - j === 3 && text[j + 1] !== '0' && two > one && two <= 3 * one
+          clock = !inCell && mark === '.' && one >= 5 && one <= 22 && /^[0-5]0$/.test(text.slice(j + 1, k))
           j = k
         }
       }
-      out.push({ t: 'num', v: Number(text.slice(i, j).replace(',', '.')), a: base + i, b: base + j, unsure })
+      out.push({ t: 'num', v: Number(text.slice(i, j).replace(',', '.')), a: base + i, b: base + j, unsure, clock })
       i = j
     } else {
       LETTERS.lastIndex = i
@@ -344,6 +347,8 @@ function isMove(toks, k) {
   return !((w === 'walk' || w === 'walking') && (RUNNING.has(near(-1)) || RUNNING.has(near(1)) || /^breaks?$/.test(wordAt(toks, k + 1))))
 }
 
+/** "run/walk" and "bike/run" are said in one breath. */
+const isPairOfSports = (toks, k) => [k - 1, k + 1].every((i) => MOVES.has(wordAt(toks, i)) || RUNNING.has(wordAt(toks, i)))
 const PIECE_SEPS = set('+ & , ; .')
 const PIECE_WORDS = set('and then plus')
 const ADDS = set('+ & and then plus')
@@ -362,7 +367,9 @@ function runsOnly(toks) {
     const c = sepAt(toks, k)
     if (c === '(') depth++
     if (c === ')') depth = Math.max(0, depth - 1)
-    if (k < toks.length && (depth || !(PIECE_SEPS.has(c) || PIECE_WORDS.has(wordAt(toks, k))))) continue
+    // "bike / after work 10 km" are two things. "bike 20 km / 12 mi" is one.
+    const slash = c === '/' && toks[k + 1]?.t === 'word' && !isPairOfSports(toks, k)
+    if (k < toks.length && (depth || !(slash || PIECE_SEPS.has(c) || PIECE_WORDS.has(wordAt(toks, k))))) continue
     // "5 km easy, then a ride": the comma before "then" ends no piece of its own.
     if (k === from && pieces.length) {
       const last = pieces.at(-1)
@@ -614,7 +621,10 @@ function readScope(given, kind, named) {
         const known = sep(j) !== '%' && sep(i - 1) !== '<' && (sep(i - 1) !== '>' || toks[i - 2]?.t === 'num') && !AFTER_BARE.has(w) && !BEFORE_BARE.has(word(i - 1)) && !(sep(i - 1) === ':' && COUNTED_BY.has(word(i - 2))) && sep(i - 1) !== '@' && sep(i - 1) !== '#' && !YEAR(v) && !(word(i - 1) === 'of' && toks[i - 2]?.t === 'num')
         // No run is written as a bare 100 or more: that is a heart rate, a cadence or metres.
         big ||= known && v >= 100
+        // "easy with Tom 18.30" is half past six. "easy 18.3" is a distance.
+        const clock = tok.clock && i > 0 && toks[i - 1].t === 'word' && !RUN_WORDS.has(word(i - 1)) && !JOINS.has(word(i - 1))
         if (total === 'week') weekly = true
+        else if (clock && known && !total) time = true
         else if (total && known && v < 100 && !M.length) T.push({ dist: v, unit: null, a: tok.a, b: toks[j - 1].b, line: tok.line })
         else if (again) interval = true
         else if (NO_TOTAL.has(word(i - 1)) && !B.length) noTotal = true
