@@ -30,8 +30,13 @@ const wholeHistory = async (store, user) => {
     if (match) kept.set(run.id, match.id)
   }
   const keptId = (id) => kept.get(id) ?? id
+  // A run in the list names the copies that went into it, so the website knows them when it meets them again.
+  const listed = (run) => {
+    const copyIds = stored.filter((copy) => kept.get(copy.id) === run.id).map((copy) => copy.id)
+    return copyIds.length ? { ...run, copyIds } : run
+  }
   return {
-    stored, runs, keptId, checkIns: checkIns.map((item) => ({ ...item, runId: keptId(item.runId) })), profile: { ...emptyProfile(), ...user.profile },
+    stored, runs, keptId, listed, checkIns: checkIns.map((item) => ({ ...item, runId: keptId(item.runId) })), profile: { ...emptyProfile(), ...user.profile },
   }
 }
 
@@ -112,7 +117,7 @@ const compare = async (app, browser, id, label) => {
   const history = scorePredictions({ predictions: await app.store.listPredictions(id), races: runs.filter((run) => run.isRace) })
   same((await browser.get('/race')).json.history, history, 'the races so far')
   same((await browser.get('/records')).json, honestRecords({ runs }), 'the records, and how sure we are of them')
-  same((await browser.get('/runs?limit=40')).json.runs, newest.slice(0, 40), 'the list of runs')
+  same((await browser.get('/runs?limit=40')).json.runs, newest.slice(0, 40).map(whole.listed), 'the list of runs')
   const list = (await browser.get('/checkins')).json
   // Every check-in is listed. One made on the second copy of a run names the copy that is shown, for the last five
   // months. An older one keeps the id it was made with, which opens the same run.

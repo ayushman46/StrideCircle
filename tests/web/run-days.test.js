@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
-import { afterEach, describe, it } from 'node:test'
+import { after, afterEach, before, describe, it } from 'node:test'
+import { answered, openSite } from './draw-page.js'
 
 // A run is shown on the day it had on the runner's own clock, wherever the person reading the page is now.
 // Each "viewer" below is the website opened on a device in that time zone.
@@ -73,27 +73,82 @@ describe('the day of a run on the pages', () => {
   })
 })
 
-describe('the pages', () => {
-  const folder = (name) =>
-    readdirSync(new URL(`../../src/${name}/`, import.meta.url))
-      .filter((file) => file.endsWith('.jsx'))
-      .map((file) => [`${name}/${file}`, readFileSync(new URL(`../../src/${name}/${file}`, import.meta.url), 'utf8')])
-  const files = [...folder('pages'), ...folder('components')]
+// The website itself, drawn for somebody in Samoa, 11 hours behind UTC, who looks at a runner on Kiritimati, 14 hours
+// ahead. The runs began soon after midnight there: for the reader it was the evening two days earlier, and in UTC
+// the day between. The answers are the engine's own, as the API sends them.
+describe('the pages, read 25 hours away from the runner', () => {
+  const NOW = '2026-06-21T20:00:00.000Z'
+  const night = (id, day, fields = {}) => ({
+    id, userId: 'u', provider: 'coros', providerRunId: id, startAt: `2026-06-${day}T10:30:00.000Z`, utcOffsetMin: 840, name: 'Run',
+    sport: 'run', distanceM: 5000, elapsedSec: 1600, timerSec: 1600, pausedSec: 0, pauseCount: 0, elevationGainM: 20, avgHr: 150,
+    maxHr: 170, startLat: null, startLon: null, splits: [], detail: 'samples', weather: null, sleepMin: null, isRace: false,
+    raceDistanceM: null, officialTimeSec: null,
+    efforts: [{ distanceM: 1000, nonstopSec: 300, watchSec: 300, watchPausedSec: 0 }, { distanceM: 5000, nonstopSec: 1600, watchSec: 1590, watchPausedSec: 20 }],
+    ...fields,
+  })
+  const runs = [
+    night('race', 20, {
+      isRace: true, raceDistanceM: 5000, officialTimeSec: 1500, distanceM: 5010, elapsedSec: 1500, timerSec: 1500,
+      efforts: [{ distanceM: 1000, nonstopSec: 280, watchSec: 280, watchPausedSec: 0 }, { distanceM: 5000, nonstopSec: 1500, watchSec: 1500, watchPausedSec: 0 }],
+    }),
+    night('long', 17, { distanceM: 9000, elapsedSec: 3200, timerSec: 3200 }),
+    night('first', 14, { startAt: '2026-06-14T13:30:00.000Z' }),
+  ]
+  const THEIRS = ['21 Jun', '18 Jun', '15 Jun'] // the runner's days
+  const WRONG = /\b(?:13|14|16|17|19|20) June?\b/ // the reader's days, and the days in UTC
+  const checkIns = [{ id: 'c1', userId: 'u', runId: null, at: '2026-06-21T12:00:00.000Z', pain: 1, area: 'calf', side: 'left', effort: 5, note: null }]
 
-  it('never show the start of a run with the function for the viewer\'s own days', () => {
-    assert.ok(files.length > 40)
-    for (const [file, source] of files) {
-      for (const [call] of source.matchAll(/formatDay\([^)]*\)/g)) {
-        assert.doesNotMatch(call, /startAt|\b(?:item|run|best|record)\.date\b/, `${file}: ${call}`)
-      }
-      assert.doesNotMatch(source, /toLocale(?:Date|Time)?String|new Intl\.DateTimeFormat/, `${file} formats a date by itself`)
+  let site
+  let pages
+  before(async () => {
+    site = await openSite('Pacific/Pago_Pago')
+    const [engine, { keys }] = await Promise.all([import('../../shared/engine/index.js'), import('../../src/lib/keys.js')])
+    const told = { runs, checkIns, profile: {}, nowIso: NOW }
+    const pain = engine.painPattern(told)
+    const predictions = [{ distanceM: 5000, madeAt: '2026-06-18T00:00:00.000Z', lowSec: 1450, highSec: 1550 }]
+    const me = { user: { id: 'u', displayName: 'Ann', isDemo: false, profile: {} }, connections: [], consents: { storage: true, ai: false, adult: true }, needsConsent: [], notices: [], onboarded: true }
+    const today = {
+      safe: engine.safeDistance(told), weekly: engine.weeklyAction(told), pain,
+      lastRun: { run: runs[0], explanation: engine.explainRun({ run: runs[0], runs, checkIns }), checkedIn: false }, sync: { lastSyncAt: NOW },
+    }
+    const client = answered([
+      [keys.me, me],
+      [keys.today(null), today],
+      [keys.records, { records: engine.honestRecords({ runs }).records }],
+      [keys.race(5000), { race: engine.raceRange({ ...told, distanceM: 5000 }), history: engine.scorePredictions({ predictions, races: [runs[0]] }) }],
+      [keys.checkIns, { checkIns, pain }],
+      [keys.runs, { pages: [{ runs, next: null }], pageParams: [null] }],
+    ])
+    assert.deepEqual([pain.runsBefore.length, today.safe.longestRunId], [3, 'long'])
+    pages = Object.fromEntries(await Promise.all(
+      ['Today', 'Runs', 'Records', 'Race', 'CheckIn'].map(async (name) => [name, await site.draw(`pages/${name}.jsx`, client)]),
+    ))
+  })
+  after(() => site.close())
+
+  it('show every run on the day the runner had', () => {
+    assert.match(pages.Records, /21 Jun 2026/)
+    assert.match(pages.Race, /5K, 21 June 2026/)
+    for (const day of THEIRS) for (const name of ['Runs', 'Today', 'CheckIn']) assert.ok(pages[name].includes(day), `${day} on ${name}`)
+    assert.match(pages.Runs, /June 2026/)
+    assert.match(pages.Today, /Sun 21 Jun/)
+  })
+
+  it('never show a run on the reader\'s day, or on the day in UTC', () => {
+    for (const [name, html] of Object.entries(pages)) {
+      assert.ok(html.length > 500, name)
+      assert.doesNotMatch(html.replace(/<[^>]+>/g, ' '), WRONG, name)
     }
   })
 
-  it('show the records, the race history and the runs before a pain with the run\'s own offset', () => {
-    const source = Object.fromEntries(files)
-    assert.match(source['pages/Records.jsx'], /formatRunDate\(best,/)
-    assert.match(source['pages/Race.jsx'], /formatRunDate\(\{ startAt: item\.date, utcOffsetMin: item\.utcOffsetMin \}\)/)
-    assert.match(source['components/PainAnswer.jsx'], /formatRunDayShort\(run\)/)
+  it('would be caught: the same runs through the function for the reader\'s own days come out wrong', async () => {
+    const { formatDay } = await site.load('lib/format.js')
+    assert.match(formatDay(runs[0].startAt), WRONG)
+    assert.match(formatDay(runs[1].startAt, { weekday: 'short', day: 'numeric', month: 'short' }), WRONG)
+  })
+
+  it('show the check-in, a moment and not a run, on the reader\'s own day', () => {
+    // Noon in UTC on the 21st is one at night in Samoa, the same day.
+    assert.match(pages.CheckIn, /Sun 21 Jun/)
   })
 })

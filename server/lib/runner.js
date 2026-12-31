@@ -1,5 +1,5 @@
 import { mergeRuns } from '../../shared/engine/index.js'
-import { newestFirst, pageOf, runsAfter } from '../../shared/runs-page.js'
+import { cursorOf, newestFirst } from '../../shared/runs-page.js'
 import { DAY_MS, isoMinusDays } from './time.js'
 import { CHEST, emptyProfile } from './validate.js'
 
@@ -136,13 +136,35 @@ export const loadRun = async (store, user, id) => {
 export const isInWindow = (run, nowIso) => run.startAt >= isoMinusDays(nowIso, HISTORY_DAYS - COMPARED_DAYS)
 
 /**
+ * Each run after merging, with the ids of the copies that went into it and the copy that stands last in the list,
+ * its own row when it has none. Ordered by that last copy. `stored` is newest first.
+ */
+const withCopies = (stored) => {
+  const runs = mergeRuns(stored)
+  const kept = findKept(stored, runs)
+  const found = new Map(runs.map((run) => [run.id, { run, copyIds: [], last: run }]))
+  for (const row of stored) {
+    const entry = found.get(kept.get(row.id) ?? row.id)
+    if (!entry) continue
+    if (row.id !== entry.run.id) entry.copyIds.push(row.id)
+    if (newestFirst(entry.last, row) < 0) entry.last = row
+  }
+  return [...found.values()].sort((a, b) => newestFirst(a.last, b.last))
+}
+
+/**
  * One page of the Runs list, `{ runs, next }`: the newest `limit` runs after merging the copies of two brands, or
  * with `after`, the mark the page before ended at, the `limit` that stand behind it. `next` is the cursor for the
  * page after this one, null when the list has ended.
  *
  * The stores are asked what they were always asked, newest first from a time on, so they need no rule of their own
  * and cannot differ. A copy of a run on the page before can have started up to six minutes either side of the mark,
- * so reading starts that much above it, and what stands at or before the mark is left out after merging.
+ * so reading starts that much above it.
+ *
+ * A run with copies is placed by the copy that stands last, and the mark is such a copy. So a run is sent on the
+ * page where its last copy stands, whichever copy is the one kept, and when a second watch's copy arrives between
+ * two pages the run is sent again if that copy stands behind the mark, never dropped. It carries `copyIds`, the ids
+ * of its other copies, and by those the website knows a run it already shows (`listOf` in src/lib/runs.js).
  */
 export const loadLatestRuns = async (store, user, limit, after = null) => {
   const beforeIso = after ? iso(Date.parse(after.startAt) + COPY_MS + 1) : undefined
@@ -153,9 +175,16 @@ export const loadLatestRuns = async (store, user, limit, after = null) => {
     const copies = edge
       ? await store.listRuns(user.id, { sinceIso: iso(Date.parse(edge.startAt) - COPY_MS), beforeIso: iso(Date.parse(edge.startAt) + 1) })
       : []
-    const runs = runsAfter(mergeRuns(unique([...newest, ...copies]).sort(newestFirst)).sort(newestFirst), after)
+    const found = withCopies(unique([...newest, ...copies]).sort(newestFirst))
+    const behind = after ? found.filter(({ last }) => newestFirst(after, last) < 0) : found
+    if (edge && behind.filter(({ last }) => last.startAt >= edge.startAt).length < limit) continue
+    const page = behind.slice(0, limit)
     // With `edge`, the store had as many runs as were asked for, and may have more.
-    if (!edge || runs.filter((run) => run.startAt >= edge.startAt).length >= limit) return pageOf(runs, limit, Boolean(edge))
+    const more = page.length > 0 && (edge !== null || behind.length > limit)
+    return {
+      runs: page.map(({ run, copyIds }) => (copyIds.length ? { ...run, copyIds } : run)).sort(newestFirst),
+      next: more ? cursorOf(page.at(-1).last) : null,
+    }
   }
 }
 

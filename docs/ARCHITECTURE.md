@@ -246,19 +246,29 @@ No page reads a runner's whole history except the records and the download. `ser
 
 ### Pages of the Runs list
 
-`GET /api/runs` answers `{ runs, next }`. `next` is a cursor, `<start in milliseconds>_<run id>`: the mark of the last run sent. Sent back
-as `?cursor=`, it gives the runs that stand behind that mark now, in the order of the list: latest start first, lower id first where two
-runs began in the same millisecond. So a run that arrives between two pages moves nothing, two runs with one start are neither repeated
-nor lost, and a mark still works after its run was deleted. `next` is null at the end of the list. Rarely it is a cursor although nothing
-follows (a page that used up exactly what was read): the next page is then empty, with `next` null.
+`GET /api/runs` answers `{ runs, next }`. `next` is a cursor, `<start in milliseconds>_<run id>`: a mark in the order of the list,
+latest start first, lower id first where two runs began in the same millisecond. Sent back as `?cursor=`, it gives the runs that stand
+behind that mark now. So a run that arrives between two pages moves nothing, two runs with one start are neither repeated nor lost, and
+a mark still works after its run was deleted. `next` is null at the end of the list. Rarely it is a cursor although nothing follows (a
+page that used up exactly what was read): the next page is then empty, with `next` null.
+
+A run that two watches recorded is placed by the copy that stands last in the list, whichever copy is the one kept, and the mark is
+such a copy. A run made of several carries `copyIds`, the ids of the others. This is what keeps the list right when a second watch's
+copy arrives between two pages: if that copy stands behind the mark the run is sent again, now with the copy in it, and a run nobody
+has seen is never left out because its better copy began before the mark. The website joins the pages by those ids (`listOf` in
+`src/lib/runs.js`): a later row replaces the row of the same run or of one of its copies, and the list is put in order again, so a
+run that belongs above the end of an earlier page goes there. A copy that arrives wholly in front of the mark changes nothing until
+the list is read again.
 
 The stores have no rule of their own for this, so memory, sample and Supabase cannot differ: `loadLatestRuns` asks them what it always
-asked, newest first from a time on (`beforeIso`, `limit`), on the index `(user_id, start_at desc)`. A copy of a run on the page before can
-have started up to six minutes either side of the mark, so a later page reads from six minutes above it, merges, and leaves out what
-stands at or before the mark. The first page costs what it did before: two reads, one for a short history.
+asked, newest first from a time on (`beforeIso`, `limit`), on the index `(user_id, start_at desc)`. A copy can have started up to six
+minutes either side of the mark, so a later page reads from six minutes above it and merges before it cuts. The first page costs what
+it did before: two reads, one for a short history. Four or more recordings of about one length that follow each other within minutes
+can still be told apart differently on two pages.
 `shared/runs-page.js` holds the order and the cursor for the server and the dev mock alike. The website reads 50 at a time
 (`useRuns`, an infinite query) and counts "N or more" runs in the past 30 days only while older pages are unread and every run read so
-far is inside the 30 days (`pastMonth` in `src/lib/runs.js`).
+far is inside the 30 days (`pastMonth`). When a next page does not arrive the page says so under the list and tries that page again
+(`listTrouble`); "may be out of date" is only for a list that could not be read again.
 
 `tests/server/window.test.js` asks every page for 15 invented runners on 4 days each and compares the answers with what the whole history
 gives. One thing differs on purpose: which recordings count as a walk, a ride or a watch left on is judged by the runner's usual pace

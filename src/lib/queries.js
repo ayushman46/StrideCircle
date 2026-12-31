@@ -30,14 +30,15 @@ export const useToday = (plannedKm) =>
  * The list of runs, a page at a time: each answer says where the next page starts, and `next` is null at the end.
  * The pages stay for half an hour after the list was left, so Back from a run finds it as long as it was.
  */
-export const useRuns = () =>
-  useInfiniteQuery({
-    queryKey: keys.runs,
-    queryFn: ({ pageParam, signal }) => request(`/runs${query({ limit: RUNS_PAGE, cursor: pageParam })}`, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (last) => last.next,
-    gcTime: 30 * 60_000,
-  })
+export const runsQuery = {
+  queryKey: keys.runs,
+  queryFn: ({ pageParam, signal }) => request(`/runs${query({ limit: RUNS_PAGE, cursor: pageParam })}`, { signal }),
+  initialPageParam: null,
+  getNextPageParam: (last) => last.next,
+  gcTime: 30 * 60_000,
+}
+
+export const useRuns = () => useInfiniteQuery(runsQuery)
 
 export const useRun = (id) =>
   useQuery({ queryKey: keys.run(id), queryFn: get(`/runs/${encodeURIComponent(id)}`) })

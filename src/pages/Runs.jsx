@@ -8,7 +8,7 @@ import { raceName } from '../lib/constants.js'
 import { formatClock, formatDuration, formatKm, formatRunDayShort, formatRunMonth } from '../lib/format.js'
 import { useNow, useTitle } from '../lib/hooks.js'
 import { useRuns } from '../lib/queries.js'
-import { listOf, pastMonth } from '../lib/runs.js'
+import { listOf, listTrouble, pastMonth } from '../lib/runs.js'
 import { sourcesOf } from '../lib/sources.js'
 import '../styles/pages/runs.css'
 
@@ -114,9 +114,12 @@ const Runs = () => {
   // With older runs still to read, a count that takes in every run read so far is not yet the whole count.
   const { count: recent, orMore } = pastMonth(list, runs.hasNextPage, now)
 
+  // A next page that did not come is said where it was asked for, not as a list that may be out of date.
+  const trouble = listTrouble(runs)
+
   return (
     <div className="page runs-page list">
-      <Stale query={runs} />
+      <Stale query={{ data: runs.data, isError: trouble === 'refresh', isFetching: runs.isFetching, refetch: runs.refetch }} />
       <Waiting />
       <div className="page-intro">
         <p className="eyebrow">{QUESTION}</p>
@@ -143,9 +146,15 @@ const Runs = () => {
       ))}
       {/* The next page is added under the list. However long the history, the button is there until its first run. */}
       {runs.hasNextPage && (
-        <div className="more">
+        <div className="more" role="status">
+          {trouble === 'more' && (
+            <div className="notice warn">
+              <p>We could not load more runs. The ones above are still right.</p>
+            </div>
+          )}
+          {/* One button for both, so the focus stays on it when the runs arrive after all. */}
           <Button className="link-button" busy={runs.isFetching} onClick={() => runs.fetchNextPage()}>
-            Show more runs
+            {trouble === 'more' ? 'Try again' : 'Show more runs'}
           </Button>
         </div>
       )}

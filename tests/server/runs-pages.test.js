@@ -7,6 +7,7 @@ import { createSampleStore } from '../../server/store/sample.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
 import { mergeRuns } from '../../shared/engine/index.js'
 import { cursorOf, newestFirst, readCursor } from '../../shared/runs-page.js'
+import { listOf } from '../../src/lib/runs.js'
 import { createTestApp, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
@@ -49,6 +50,8 @@ const walk = async (store, user, limit, between = async () => {}) => {
   throw new Error('the list never ended')
 }
 const names = (runs) => runs.map((run) => run.providerRunId)
+/** The pages as the website joins them into its list. */
+const shown = (pages) => listOf(pages.map((runs) => ({ runs })))
 
 for (const [name, create] of Object.entries(stores)) {
   describe(`a long history, a page at a time: ${name}`, () => {
@@ -132,7 +135,8 @@ describe('pages of a history that two watches recorded', () => {
       assert.ok(stored.length - whole.length > 100, 'many runs have two copies')
       for (const limit of [1, 7, 50]) {
         const pages = await walk(store, user, limit)
-        assert.deepEqual(pages.flat().map((run) => run.id), whole.map((run) => run.id), `pages of ${limit}`)
+        assert.deepEqual(shown(pages).map((run) => run.id), whole.map((run) => run.id), `pages of ${limit}`)
+        assert.equal(pages.flat().length, whole.length, 'and no run is sent twice')
       }
     })
 
@@ -153,8 +157,64 @@ describe('pages of a history that two watches recorded', () => {
       const whole = mergeRuns((await store.listRuns(user.id)).sort(newestFirst)).sort(newestFirst)
       assert.deepEqual(names(whole).slice(0, 4), ['second0', 'repeat0', 'second1', 'repeat1'])
       for (const limit of [1, 2, 3, 7]) {
-        assert.deepEqual(names((await walk(store, user, limit)).flat()), names(whole), `pages of ${limit}`)
+        const pages = await walk(store, user, limit)
+        assert.deepEqual(names(shown(pages)), names(whole), `pages of ${limit}`)
+        assert.equal(pages.flat().length, whole.length, 'and no run is sent twice')
       }
+    })
+
+    // A phone app's recordings, summaries only. The watch's copies of the same runs have more detail and are the
+    // ones kept once they are there, and the watch uploads late: between the reading of two pages.
+    const phone = (name, hoursAgo, seconds = 0, fields = {}) => makeRun({
+      provider: 'polar', providerRunId: name, startAt: new Date(Date.parse(NOW) - hoursAgo * HOUR + seconds * 1000).toISOString(),
+      detail: 'summary', efforts: [], splits: [], ...fields,
+    })
+    const watch = (name, hoursAgo, seconds, fields = {}) => phone(name, hoursAgo, seconds, { provider: 'coros', detail: 'samples', ...fields })
+    const late = async (before, arriving, limit = 2) => {
+      const store = stores[name]()
+      const user = await store.createUser({ displayName: 'Ann', isDemo: false })
+      await store.upsertRuns(user.id, before)
+      // All of them after the first page, or a few after every page.
+      const pages = await walk(store, user, limit, async (read) => store.upsertRuns(user.id, typeof arriving === 'function' ? arriving(read) : read === 1 ? arriving : []))
+      const whole = mergeRuns((await store.listRuns(user.id)).sort(newestFirst)).sort(newestFirst)
+      return { pages, list: shown(pages), whole }
+    }
+
+    it(`show a run once when the watch's copy of the run a page ended on arrives, started earlier: ${name}`, async () => {
+      const days = [1, 2, 3, 4].map((day) => phone(`day${day}`, 24 * day))
+      const { pages, list, whole } = await late(days, [watch('day2-watch', 48, -60)])
+      assert.deepEqual(pages.map(names), [['day1', 'day2'], ['day2-watch', 'day3'], ['day4']])
+      assert.deepEqual(names(list), ['day1', 'day2-watch', 'day3', 'day4'])
+      assert.deepEqual(list.map((run) => run.id), whole.map((run) => run.id))
+    })
+
+    it(`do not lose a run nobody has seen when the watch's copy of it starts later than where the page ended: ${name}`, async () => {
+      const before = [phone('day1', 24), phone('warmup', 48, 0, { distanceM: 1000 }), phone('main', 48, -90), phone('day3', 72)]
+      const { pages, list, whole } = await late(before, [watch('main-watch', 48, 60, { distanceM: 8010 })])
+      assert.deepEqual(names(pages[0]), ['day1', 'warmup'])
+      assert.deepEqual(names(list), ['day1', 'main-watch', 'warmup', 'day3'])
+      assert.deepEqual(list.map((run) => run.id), whole.map((run) => run.id))
+    })
+
+    it(`show every run once whatever arrives between pages, for 60 invented histories: ${name}`, async () => {
+      let next = 11
+      const random = () => (next = (next * 48271) % 2147483647) / 2147483647
+      let moved = 0
+      for (let round = 0; round < 60; round += 1) {
+        const days = Array.from({ length: 12 }, (_, day) => day + 1)
+        const before = days.map((day) => phone(`day${day}`, 24 * day, 0, { distanceM: 5000 + day * 400 }))
+        // The watch's copy of some days, up to two and a half minutes before or after the phone's.
+        const arriving = days.filter(() => random() < 0.7).sort(() => random() - 0.5).map((day) =>
+          watch(`day${day}-watch`, 24 * day, Math.round((random() - 0.5) * 300), { distanceM: 5010 + day * 400 }))
+        const limit = 1 + Math.floor(random() * 4)
+        const { pages, list, whole } = await late(before, () => arriving.splice(0, 1 + Math.floor(random() * 3)), limit)
+        // No two rows are the same run, and every run there is has its row.
+        assert.equal(mergeRuns(list).length, list.length, `round ${round}: a run twice`)
+        assert.equal(list.length, whole.length, `round ${round}: ${names(list)} for ${names(whole)}`)
+        assert.equal(mergeRuns([...whole, ...list]).length, whole.length, `round ${round}: a row for no run`)
+        moved += pages.flat().length - list.length
+      }
+      assert.ok(moved > 10, `the copies did cross the pages: ${moved}`)
     })
   }
 })
