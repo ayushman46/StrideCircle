@@ -1,6 +1,9 @@
 // The database driver on a fresh Postgres database, for a test that would otherwise get the memory store.
-// POSTGRES_TEST_API is set by run.js (npm run test:postgres) and is the address of the stand-in it started.
+// POSTGRES_TEST_API and POSTGRES_TEST_URL are set by run.js (npm run test:postgres): the stand-in it started, which
+// also makes and drops the databases, and Postgres itself. POSTGRES_TEST_WAY says which of the two carries the
+// questions: `direct`, as the site talks to Neon, or `api`, as it talks to Supabase.
 import { createClient } from '@supabase/supabase-js'
+import { createPool, createPostgresClient, readDatabaseUrl } from '../../../server/store/postgres.js'
 import { createSupabaseStore } from '../../../server/store/supabase.js'
 
 export const API = process.env.POSTGRES_TEST_API ?? ''
@@ -13,6 +16,28 @@ const ask = async (path) => {
   const response = await fetch(`${API}/admin/${path}`, { method: 'POST' })
   if (!response.ok) throw new Error(`The database stand-in refused ${path}: ${await response.text()}`)
   return response.json()
+}
+
+const LOCAL = /^postgres(ql)?:\/\/[^/]*@?(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//
+/** The client the site uses on Neon, on a database of its own. Same options and answers as the one below. */
+const directClient = ({ now, database } = {}) => {
+  let pool = null
+  const open = async () => {
+    const address = process.env.POSTGRES_TEST_URL ?? ''
+    if (!LOCAL.test(address)) throw new Error('POSTGRES_TEST_URL must be on this machine.')
+    const name = database ?? (await ask(`create?template=${now ? 'clock' : 'plain'}`)).name
+    // Few and short-lived: a run opens hundreds of these, and Postgres takes 100 connections.
+    return createPool({ ...readDatabaseUrl(address), database: name }, { max: 3, idleTimeoutMillis: 100 })
+  }
+  return createPostgresClient({
+    ask: async (text, values) => {
+      pool ??= open()
+      return (await pool).use(async (client) => {
+        if (now) await client.query("select set_config('test.now', $1, false)", [new Date(now()).toISOString()])
+        return (await client.query(text, values)).rows
+      })
+    },
+  })
 }
 
 /**
@@ -34,4 +59,14 @@ export const postgresClient = ({ now, role = 'service_role' } = {}) => {
   })
 }
 
-export const postgresStore = (options) => createSupabaseStore({ getClient: () => postgresClient(options) })
+const isDirect = process.env.POSTGRES_TEST_WAY === 'direct'
+export const postgresStore = (options) => createSupabaseStore({ getClient: () => (isDirect ? directClient(options) : postgresClient(options)) })
+
+/** One database that several stores share, as a site does that is started again. */
+export const postgresDatabase = async ({ now }) => {
+  const { name } = await ask('create?template=clock')
+  return {
+    newStore: () => createSupabaseStore({ getClient: () => directClient({ now, database: name }) }),
+    drop: () => ask(`drop?name=${name}`),
+  }
+}

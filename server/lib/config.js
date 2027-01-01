@@ -1,3 +1,5 @@
+import { readDatabaseUrl } from '../store/postgres.js'
+
 export const isProduction = (env) => env.NODE_ENV === 'production' || env.VERCEL_ENV === 'production'
 
 /**
@@ -31,6 +33,9 @@ export const isOn = (value) => readSwitch(value) === true
 export const switchProblems = (env) =>
   SWITCHES.filter((name) => readSwitch(env[name]) === null).map((name) => `${name} must be true or false.`)
 
+/** The choices of STORE that keep real runners, each with its name. */
+export const DATABASES = { neon: 'Neon', supabase: 'Supabase' }
+
 const parseAddress = (value) => {
   try {
     return new URL(value)
@@ -45,6 +50,9 @@ const parseAddress = (value) => {
 export const storeProblem = (env) => {
   const choice = env.STORE || (isProduction(env) ? '' : 'memory')
   if (choice === 'sample') return null
+  if (choice === 'neon') {
+    return readDatabaseUrl(env.DATABASE_URL) ? null : 'STORE=neon needs DATABASE_URL, the connection string from Neon. It starts with postgresql://'
+  }
   if (choice === 'supabase') {
     if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
       return 'STORE=supabase needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.'
@@ -52,9 +60,9 @@ export const storeProblem = (env) => {
     return /^https?:$/.test(parseAddress(env.SUPABASE_URL)?.protocol) ? null : 'SUPABASE_URL is not a valid address.'
   }
   if (isProduction(env)) {
-    return 'Set STORE=supabase in production, or STORE=sample to show only the sample runner. The memory store loses everything when the server restarts.'
+    return 'Set STORE=neon in production, or STORE=sample to show only the sample runner. The memory store loses everything when the server restarts.'
   }
-  return choice === 'memory' ? null : 'STORE must be memory or supabase, or sample to show only the sample runner.'
+  return choice === 'memory' ? null : 'STORE must be memory, neon or supabase, or sample to show only the sample runner.'
 }
 
 const MIN_CODE = 8

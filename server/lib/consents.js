@@ -1,5 +1,5 @@
 // The wording version a runner agreed to, as a date. Give it a later one whenever the consent text on the site changes.
-export const CONSENT_VERSION = '2026-12-31'
+export const CONSENT_VERSION = '2027-01-01'
 
 const RENEWED = ['storage'] // being over 18 does not change with the wording
 

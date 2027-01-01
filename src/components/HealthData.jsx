@@ -11,7 +11,7 @@ const HealthData = () => (
       <h3 className="eyebrow">Who else handles it</h3>
       <ul className="plain-list">
         <li>
-          <strong>Supabase</strong> keeps the database.
+          <strong>Neon</strong> keeps the database.
         </li>
         <li>
           <strong>Vercel</strong> runs the website.

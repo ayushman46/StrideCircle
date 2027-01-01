@@ -827,6 +827,13 @@ describe('export and delete', () => {
     }
   })
 
+  it('names the company that keeps the database', async () => {
+    for (const [STORE, company] of [['neon', 'Neon'], ['supabase', 'Supabase']]) {
+      const browser = await signedIn(createTestApp({ env: { STORE } }))
+      assert.equal((await browser.get('/export')).json.receivers[0].company, company)
+    }
+  })
+
   it('says who received data, which runs came without detail and when syncs ran', async () => {
     const run = makeRun({ detail: 'summary', splits: [] })
     const app = createTestApp({ env: { STORE: 'supabase', VERCEL: '1' } })

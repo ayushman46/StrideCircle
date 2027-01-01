@@ -2,44 +2,20 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { createClient } from '@supabase/supabase-js'
 import { extname, join, normalize } from 'node:path'
 import { createApp } from '../../../server/app.js'
 import { createProviders, listProviders } from '../../../server/providers/index.js'
 import { createMemoryStore } from '../../../server/store/memory.js'
 import { createSite } from '../../../server/serve.js'
 import { createSampleStore } from '../../../server/store/sample.js'
-import { createSupabaseStore } from '../../../server/store/supabase.js'
+import { onPostgres, postgresDatabase } from '../../support/postgres/client.js'
 
 /**
- * E2E_STORE=supabase runs the same tests on the database driver. E2E_SUPABASE_URL is a local stand-in for the
- * Supabase API with a real Postgres behind it, never a live project: it must make a database on
- * POST /admin/create and serve it under /db/<name>, and let `x-test-now` set what the database calls now.
+ * E2E_STORE=postgres runs the same tests on a real Postgres on this machine, one database for each site.
+ * tests/support/postgres/run.js starts it and sets the addresses.
  */
-const ON_DATABASE = process.env.E2E_STORE === 'supabase'
-const DATABASE_URL = process.env.E2E_SUPABASE_URL ?? 'http://127.0.0.1:8797'
-const DATABASE_KEY = `e30.${Buffer.from('{"role":"service_role"}').toString('base64url')}.unsigned`
-
-async function startDatabase(now) {
-  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(DATABASE_URL)) throw new Error('E2E_SUPABASE_URL must be a local stand-in.')
-  const ask = async (path) => {
-    const response = await fetch(`${DATABASE_URL}/admin/${path}`, { method: 'POST' })
-    if (!response.ok) throw new Error(`The database stand-in refused ${path}: ${await response.text()}`)
-    return response.json()
-  }
-  const { name } = await ask('create?template=clock')
-  const withClock = (url, init = {}) => {
-    const headers = new Headers(init.headers)
-    headers.set('x-test-now', now().toISOString())
-    return fetch(url, { ...init, headers })
-  }
-  const getClient = () => createClient(`${DATABASE_URL}/db/${name}`, DATABASE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch: withClock },
-    realtime: { transport: class NoWebSocket {} },
-  })
-  return { newStore: () => createSupabaseStore({ getClient }), drop: () => ask(`drop?name=${name}`) }
-}
+const ON_DATABASE = process.env.E2E_STORE === 'postgres'
+if (ON_DATABASE && !onPostgres) throw new Error('Start these with npm run test:postgres -- browser.')
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
@@ -128,7 +104,7 @@ export async function startSite({ brands, dist, startMs, env: { SERVED_BY, ...en
   })
   /** A server instance of its own, with nothing in memory. */
   const logger = { info: () => {}, error: (entry) => logs.push(entry) }
-  const database = ON_DATABASE && settings.STORE === 'memory' ? await startDatabase(now) : null
+  const database = ON_DATABASE && settings.STORE === 'memory' ? await postgresDatabase({ now }) : null
   const newOptions = () => ({
     store: settings.STORE === 'sample' ? createSampleStore({ now }) : database ? database.newStore() : createMemoryStore({ now }),
     now, getProvider, listProviders, fetchImpl: brands.fetchImpl, logger,
