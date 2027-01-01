@@ -1,13 +1,36 @@
 // A plan kept in this browser, only when the runner asks for it. It never leaves the device. How the runner feels is
-// not kept. A browser that allows no storage gives null or false, and the page works as before.
+// not kept. Of run files only the runs that the check needs are kept, as a day of the plan and a distance (see `few` in
+// planfill.js). A browser that allows no storage gives null or false, and the page works as before.
 import { MAX_CHARS } from '../../shared/engine/plan-read.js'
 
 const KEY = 'stride-plan'
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const oneOf = (value, ...allowed) => (allowed.includes(value) ? value : null)
 
-const weekAnswer = ({ how, typed }) => ({ how: oneOf(how, 'done', 'other', 'none'), typed: typeof typed === 'string' ? typed : '' })
-const lineEdit = ({ dist, ...edit }) => (typeof dist === 'string' ? { ...edit, dist } : edit)
+const isDay = (day, least, most) => Number.isInteger(day) && day >= least && day <= most
+/** `[day, metres]` of runs, the earliest first. */
+const areRuns = (runs, least, most) => Array.isArray(runs) && runs.length > 0 && runs.length <= most - least + 1 &&
+  runs.every((run, i) => Array.isArray(run) && run.length === 2 && isDay(run[0], least, most) && run[1] > 0 && Number.isInteger(run[1]) && (!i || run[0] > runs[i - 1][0]))
+const isoDay = (value) => (typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) ? value : null)
+/** An answer with runs whose day is not known is no answer: nobody could say when they were. */
+const weekAnswer = ({ how, typed, file, first, runs, unit, day }) => {
+  const known = areRuns(runs, 0, 6) && isDay(first, 0, runs[0][0]) && isoDay(day) !== null
+  if ((runs || file) && !known) return { how: null, typed: '' }
+  return {
+    how: oneOf(how, 'done', 'other', 'none'),
+    typed: typeof typed === 'string' ? typed : '',
+    unit: oneOf(unit, 'km', 'mi'),
+    day: isoDay(day),
+    ...(known && { ...(file === true && { file }), first, runs }),
+  }
+}
+function startAnswer({ start, startBy, startRuns, startUnit, startDay }) {
+  const known = areRuns(startRuns, -30, -1) && isoDay(startDay) !== null
+  if (typeof start !== 'string' || ((startRuns || startBy === 'file') && !known)) return NOTHING_GIVEN_START
+  return { start, startBy: oneOf(startBy, 'own', 'file') ?? (start ? 'own' : null), startRuns: known ? startRuns : null, startUnit: oneOf(startUnit, 'km', 'mi'), startDay: isoDay(startDay) }
+}
+const NOTHING_GIVEN_START = { start: '', startBy: null, startRuns: null, startUnit: null, startDay: null }
+const lineEdit = ({ dist, unit, early, ...edit }) => (typeof dist === 'string' ? { ...edit, dist, unit: oneOf(unit, 'km', 'mi'), early: early === true } : edit)
 
 /** What was kept, or null. Anything that is not as we wrote it counts as nothing. */
 export function readKept() {
@@ -22,11 +45,19 @@ export function readKept() {
       beside: oneOf(kept.beside, 'longest', 'total'),
       m: oneOf(kept.m, 'miles', 'minutes', 'metres'),
       longest: typeof kept.longest === 'string' ? kept.longest : '',
+      longestUnit: oneOf(kept.longestUnit, 'km', 'mi'),
+      longestEarly: kept.longestEarly === true,
       noRecent: kept.noRecent === true,
       edits: maps(kept.edits, lineEdit),
-      start: typeof kept.start === 'string' ? kept.start : '',
+      ...startAnswer(kept),
+      // '' when the runner emptied the day: then it is not taken from the plan again.
+      started: kept.started === '' ? '' : isoDay(kept.started),
+      // The day the plan gave, and what it said then (`heldDay` in planfill.js).
+      held: isMap(kept.held) && typeof kept.held.says === 'string' && isoDay(kept.held.day) ? { says: kept.held.says, day: kept.held.day } : null,
       from: Number.isInteger(kept.from) ? kept.from : null,
       past: maps(kept.past, weekAnswer),
+      // The name of the calendar reminder (planremind.js), once one was made.
+      ...(/^[0-9a-f]{32}$/.test(kept.reminder) && { reminder: kept.reminder }),
     }
   } catch {
     return null

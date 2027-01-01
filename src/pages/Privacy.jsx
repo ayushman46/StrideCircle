@@ -172,8 +172,15 @@ const Privacy = () => {
           valid one. There are no tracking cookies.
         </p>
         <p>
-          On Plan check you can ask your browser to keep a plan, with how its weeks went. It stays in that browser and is
-          never sent to us. Anyone who uses the browser can see it. It goes when you press Delete there, or clear the
+          On Plan check you can ask your browser to keep a plan, with how its weeks went, the day it started and the first
+          day of each of those weeks. If you filled the weeks in from run files, it also keeps the few runs that the
+          answer needs, at most one for a day: how far each was, in metres, and how many days after the start of its
+          week, or before the start of the plan. For each week it keeps the day of your first run too. That gives the
+          dates of those runs. The files, their names, and the times and places in them are not kept.
+          If you download a calendar reminder there, it also keeps a random name for it, so that a newer one can take its
+          place. The file is made in your browser. It holds the days to come back, a link to Plan check and that name, and
+          no distances. Once you add it to a calendar, whoever runs that calendar has it, and it stays there until you delete it there.
+          What your browser keeps stays in that browser and is never sent to us. Anyone who uses the browser can see it. It goes when you press Delete there, or clear the
           site’s data in the browser. “Delete everything” in Settings does not reach it, because we do not have it.
         </p>
       </Part>

@@ -1,7 +1,7 @@
 import FitParser from 'fit-file-parser'
 import {
   ImportError, MAX_FILE_BYTES, MAX_POINTS, SHORTEST_RUN_M, cleanPoints, finite, inTimeOrder, lastDistance, positive, rideStart,
-  roundPosition, toBuffer, usableTrack,
+  roundPosition, toBytes, usableTrack,
 } from './limits.js'
 
 // Names as decoded by fit-file-parser from the FIT profile. 'backcountry' is how Polar
@@ -23,6 +23,8 @@ const CRC_TABLE = [
   0x8801, 0x4400,
 ]
 
+const viewOf = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+
 function crc16(bytes) {
   let crc = 0
   for (const byte of bytes) {
@@ -36,15 +38,15 @@ function crc16(bytes) {
  * Hides the names of developer fields from the parser. Any watch app may add fields under any name, and the
  * parser would let one called "distance" replace the watch's own distance. Without a name it is skipped.
  */
-function hideDeveloperFields(buffer, definitions, end) {
+function hideDeveloperFields(bytes, definitions, end) {
   // A file that was damaged on the way must stay damaged, or its new checksum would hide that.
-  if (!definitions.length || end + 2 > buffer.length || crc16(buffer.subarray(0, end)) !== buffer.readUInt16LE(end)) return buffer
-  const copy = Buffer.from(buffer)
+  if (!definitions.length || end + 2 > bytes.length || crc16(bytes.subarray(0, end)) !== viewOf(bytes).getUint16(end, true)) return bytes
+  const copy = new Uint8Array(bytes)
+  const view = viewOf(copy)
   for (const at of definitions) {
-    if (copy[at + 2] === 1) copy.writeUInt16BE(UNKNOWN_MESSAGE, at + 3)
-    else copy.writeUInt16LE(UNKNOWN_MESSAGE, at + 3)
+    view.setUint16(at + 3, UNKNOWN_MESSAGE, copy[at + 2] !== 1)
   }
-  copy.writeUInt16LE(crc16(copy.subarray(0, end)), end)
+  view.setUint16(end, crc16(copy.subarray(0, end)), true)
   return copy
 }
 
@@ -52,30 +54,32 @@ function hideDeveloperFields(buffer, definitions, end) {
  * Walks the FIT framing before decoding, so a small file cannot expand into millions of objects.
  * Returns the bytes to decode.
  */
-function checkMessages(buffer) {
-  if (buffer.length < 14 || buffer.length > MAX_FILE_BYTES) throw new ImportError('Not a usable FIT file')
-  const header = buffer[0]
-  const end = header + buffer.readUInt32LE(4)
-  if (end > buffer.length) throw new ImportError('FIT file is cut short')
+function checkMessages(bytes) {
+  if (bytes.length > MAX_FILE_BYTES) throw new ImportError('Not a usable FIT file', 'too-large')
+  if (bytes.length < 14) throw new ImportError('Not a usable FIT file')
+  const view = viewOf(bytes)
+  const header = bytes[0]
+  const end = header + view.getUint32(4, true)
+  if (end > bytes.length) throw new ImportError('FIT file is cut short')
   const sizes = new Map()
   const descriptions = []
   let at = header
   let count = 0
   while (at < end) {
-    const head = buffer[at]
+    const head = bytes[at]
     const compressed = (head & 0x80) !== 0
     if (!compressed && (head & 0x40)) {
-      const fields = buffer[at + 5]
+      const fields = bytes[at + 5]
       let size = 0
       let next = at + 6
-      for (let i = 0; i < fields; i += 1, next += 3) size += buffer[next + 1] ?? 0
+      for (let i = 0; i < fields; i += 1, next += 3) size += bytes[next + 1] ?? 0
       if (head & 0x20) {
-        const developerFields = buffer[next]
+        const developerFields = bytes[next]
         next += 1
-        for (let i = 0; i < developerFields; i += 1, next += 3) size += buffer[next + 1] ?? 0
+        for (let i = 0; i < developerFields; i += 1, next += 3) size += bytes[next + 1] ?? 0
       }
       sizes.set(head & 0x0f, size)
-      const number = buffer[at + 2] === 1 ? buffer.readUInt16BE(at + 3) : buffer.readUInt16LE(at + 3)
+      const number = view.getUint16(at + 3, bytes[at + 2] !== 1)
       if (number === FIELD_DESCRIPTION) descriptions.push(at)
       at = next
     } else {
@@ -84,16 +88,16 @@ function checkMessages(buffer) {
       at += 1 + size
     }
     count += 1
-    if (count > MAX_POINTS * 2) throw new ImportError('FIT file has too many messages')
+    if (count > MAX_POINTS * 2) throw new ImportError('FIT file has too many messages', 'too-many')
   }
-  return hideDeveloperFields(buffer, descriptions, end)
+  return hideDeveloperFields(bytes, descriptions, end)
 }
 
-function decode(buffer) {
+function decode(bytes) {
   let decoded = null
   let problem = null
   // force: false makes the parser check both checksums, so damaged files are refused.
-  new FitParser({ force: false, mode: 'list' }).parse(buffer, (error, data) => {
+  new FitParser({ force: false, mode: 'list' }).parse(bytes, (error, data) => {
     problem = error
     decoded = data
   })
@@ -117,6 +121,7 @@ function utcOffset(activity) {
 const MIN_CLOCK_ERROR_MS = 30_000
 const CLOCK_TOLERANCE_MS = 10_000
 const MIN_SIDE = 4
+const MAX_LEGS = 20
 const MAX_STILL_M = 20 // GPS wanders this far around someone standing
 
 /**
@@ -170,21 +175,40 @@ function timerPauses(events, startMs, endMs) {
   return { pauses, stoppedAt }
 }
 
-export function parseFit(input) {
-  const buffer = toBuffer(input)
-  let data
+function readFit(input) {
+  const bytes = toBytes(input)
   try {
     // A file can end in the middle of a message. Reading past its end is one more way of being damaged.
-    data = decode(checkMessages(buffer))
+    return decode(checkMessages(bytes))
   } catch (error) {
     throw error instanceof ImportError ? error : new ImportError('FIT file is damaged')
   }
+}
 
-  const sessions = (data.sessions ?? []).filter(Boolean)
-  // One activity becomes one run. Of several running legs, as in a duathlon, that is the longest.
-  const legs = sessions.filter((item) => fitSport(item.sport, item.sub_sport))
-    .sort((a, b) => (finite(b.total_distance) ?? 0) - (finite(a.total_distance) ?? 0))
-  let session = legs[0] ?? sessions[0] ?? null
+const sessionsOf = (data) => (data.sessions ?? []).filter(Boolean)
+/** The running parts of the file, the longest first. */
+const runningLegs = (data) => sessionsOf(data).filter((item) => fitSport(item.sport, item.sub_sport))
+  .sort((a, b) => (finite(b.total_distance) ?? 0) - (finite(a.total_distance) ?? 0))
+
+/** One activity becomes one run. Of several running legs, as in a duathlon, that is the longest. */
+export function parseFit(input) {
+  const data = readFit(input)
+  return readLeg(data, runningLegs(data)[0])
+}
+
+/** Every running leg as a run of its own, for the website, which adds up what was run. Never empty. */
+export function parseFitLegs(input) {
+  const data = readFit(input)
+  // A course or a workout is a plan, not something that was done.
+  const type = data.file_ids?.[0]?.type
+  if (type && type !== 'activity') throw new ImportError('FIT file is not an activity', 'no-activity')
+  const legs = runningLegs(data).slice(0, MAX_LEGS)
+  return legs.length > 1 ? legs.map((leg) => readLeg(data, leg)) : [readLeg(data, legs[0])]
+}
+
+function readLeg(data, leg) {
+  const sessions = sessionsOf(data)
+  let session = leg ?? sessions[0] ?? null
   const sportSource = [session, data.sports?.[0], ...(data.laps ?? [])].find((item) => item?.sport && item.sport !== 'generic') ?? {}
   const sport = fitSport(sportSource.sport, sportSource.sub_sport)
 
@@ -213,7 +237,7 @@ export function parseFit(input) {
   const startMs = sessionStart !== null && (firstMs === null || (firstMs >= sessionStart && firstMs - sessionStart <= 60_000))
     ? sessionStart
     : firstMs
-  if (startMs === null) throw new ImportError('FIT file has no start time')
+  if (startMs === null) throw new ImportError('FIT file has no start time', 'no-time')
 
   // Later legs of a multisport file can carry on counting from the leg before. The lowest reading counts and
   // not the first, because the last record of that leg can share a second with the start of this one.

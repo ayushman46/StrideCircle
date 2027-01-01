@@ -18,6 +18,9 @@ const OWN_REMARKS = {
     /Layout was forced before the page was fully loaded.*debugger eval code/,
     // Every site here is on 127.0.0.1, so signing in at the pretend brand looks like being passed on through it.
     /“127\.0\.0\.1” has been classified as a bounce tracker/,
+    // Of its own streams, when Plan check unpacks a .gz file: bugzilla.mozilla.org/show_bug.cgi?id=2093538, fixed in
+    // Firefox 163. Take this out when Playwright brings that one.
+    /The execution of microtasks on this page was reordered to avoid unsafe execution.*\/plan-check"/,
   ],
   // Said of any page that is kept apart from other windows but does not ask for shared memory.
   // And, as in Firefox, of a page fetched ahead of its use on a slow machine.

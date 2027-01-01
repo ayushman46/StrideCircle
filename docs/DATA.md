@@ -56,8 +56,17 @@ Not collected at all: email address, password, phone number, date of birth, paym
 Page scripts cannot read any of them. There are no tracking cookies.
 
 One thing can be kept in browser storage, and only when the runner presses "Keep this plan in this browser" on Plan check:
-`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in, and how the past
-weeks went. It is never sent. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
+`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in with its unit, the day the plan
+started as the runner or the plan gave it (and the date as the plan writes it), and how the past weeks went: each answer with its unit and
+the first day of its week, so that it is not used for another week later. When run files filled in a week or the 30 days before the plan, these are kept beside the answer: a mark that it came from files, the
+day (0 to 6, from the start of the week) of the first run of the week, and a short list of runs, each one a day number and a distance in metres.
+In that list are only the runs that no later run of the same week, or of the days before the plan, equals, so at most one for a day and
+often one or two. The guide and the 14-day break need them. The day numbers count from the start of the week, or back from the start of
+the plan, so together with those days they give dates. There is no time of day. The files themselves, their names, and the times and places in them are never kept: they are read in the page
+and are gone when it closes. Once a calendar reminder was downloaded, a random name for it (32 letters and digits) is kept too, so that the next
+file can replace it. Nothing of this is sent. The reminder itself is a file the browser makes: days and a time, "Weekly plan check", a link to
+`/plan-check` and that name. It has no distance and nothing about health. What a calendar does with it is between the runner and that
+calendar, and deleting the plan does not take it out of there. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
 data; "Delete everything" does not reach it, because the server does not know of it.
 
 ## Who receives it

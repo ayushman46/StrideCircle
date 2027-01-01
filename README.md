@@ -35,6 +35,7 @@ Around those three answers:
 
 - **Plan check:** paste a training plan from any app, book or coach. It shows which runs jump too far and the smallest change that
   would fit. Already started, or missed some weeks? Say what you really ran, and the rest of your own plan is checked against that.
+  A calendar file can remind you to come back each week.
   It needs no account, and the plan never leaves your browser. [Open Plan check](https://stridecircle.vercel.app/plan-check)
 - **Honest records:** your fastest time without stopping, beside the time your watch shows when it hides pauses.
 - **Check-ins:** a quick note on pain and effort after a run. Pain makes every answer more careful, and pain that is

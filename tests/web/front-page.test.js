@@ -38,9 +38,10 @@ const words = (html) =>
   html.replace(/<!--.*?-->/g, '').replace(/<\/?(span|mark|strong|b|tspan)\b[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/[\s\u00a0]+/g, ' ')
 const DATE = /\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/
 
-describe('the two pages the build leaves', () => {
-  it('are app.html and front.html, and no index.html that a host would serve at "/" by itself', () => {
+describe('the pages the build leaves', () => {
+  it('are app.html, front.html and plan-check.html, and no index.html that a host would serve at "/" by itself', () => {
     assert.ok(sample.app && sample.front)
+    assert.deepEqual(sample.names.filter((name) => name.endsWith('.html')).sort(), ['app.html', 'front.html', 'plan-check.html'])
     assert.equal(sample.names.includes('index.html'), false)
   })
 
@@ -120,7 +121,7 @@ describe('the front page in the HTML, on a site with only the sample runner', ()
     assert.doesNotMatch(scripts.join(), /Today|Runs|Settings|Connect|Privacy/)
   })
 
-  it('has the same title, description, preview and icons as every other page', () => {
+  it('has the same title, description, preview and icons as app.html', () => {
     const tags = (html) => head(html).split('\n').map((line) => line.trim()).filter((line) => /^<(title|meta) /.test(line) || /rel="(icon|apple-touch-icon|manifest)"/.test(line))
     assert.deepEqual(tags(sample.front), tags(sample.app))
     assert.ok(tags(sample.front).length > 15)
