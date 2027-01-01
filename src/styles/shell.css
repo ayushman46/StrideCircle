@@ -314,6 +314,22 @@ main {
   }
 }
 
+/* Lower still, a small phone zoomed to four times: nothing may lie over the page, so the bar stands under the header. */
+@media (max-height: 300px) and (max-width: 34.99rem) {
+  .tabs {
+    position: static;
+    background: none;
+  }
+
+  .has-tabs .foot {
+    padding-bottom: var(--space-6);
+  }
+
+  html:has(.has-tabs) {
+    scroll-padding-bottom: 0;
+  }
+}
+
 /*
   Sideways there is room in the header itself, between the name and the settings button. The bar goes there, and
   leaves with the header when the page scrolls, so the whole window is for the answer. It is laid over the header
