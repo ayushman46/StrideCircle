@@ -7,8 +7,8 @@ import { build } from 'vite'
 import { makeFit, makeTcx } from '../providers/helpers.js'
 import { expect, test } from './support/fixtures.js'
 
-// src/lib/runfiles.js in a real browser, on a page of the built site and under its security policy. No page uses it
-// yet, so it is built here on its own, for the same browsers. Every run is invented.
+// src/lib/runfiles.js in a real browser, on a page of the built site and under its security policy. Built
+// here on its own, for the same browsers, so that it is tested apart from Plan check. Every run is invented.
 test.use({ siteEnv: { STORE: 'sample' } })
 
 let out
@@ -39,9 +39,12 @@ test('run files: chosen in the browser, read there, and nothing is sent', async 
     const name = new URL(route.request().url()).pathname.split('/').pop()
     await route.fulfill({ contentType: 'text/javascript', body: await readFile(join(out, name), 'utf8') })
   })
+  // The page asks who is signed in by itself. That has to be over before we listen for what the files cause.
+  const who = page.waitForResponse((answer) => new URL(answer.url()).pathname === '/api/me')
   const response = await page.goto('/plan-check')
   expect(response.headers()['content-security-policy']).toContain("script-src 'self'")
   await expect(page.getByRole('main')).toBeVisible()
+  await who
   page.on('request', (request) => asked.push(`${request.method()} ${new URL(request.url()).pathname}`))
 
   await page.evaluate(async () => {
