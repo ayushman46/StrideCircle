@@ -1073,6 +1073,10 @@ const LEVEL = /(?<!\p{L})(?:beginners?|novices?|starters?|first[- ]timers?|impro
 const WEEK_HEAD = /^(?:week|wk|viikko|woche|semaine|semana|settimana|vecka|uge)(?: ?(?:no|nr|number|#))?$/i
 const DAY_HEAD = /^(?:day|weekday|tag|wochentag|jour|día|dia|giorno|dag|day of (?:the )?week)$/i
 const DATE_HEAD = /^(?:date|datum|fecha|data|when|start(?: date| time)?|(?:workout|activity|planned) ?(?:date|day))$/i
+// What a date in the column of the weeks is, by its heading: the last day of its week, or the first. Under "Date" or "Week" nobody says.
+const ENDS_HEAD = /(?<!\p{L})(?:end|ends|ending|end(?= ?date))(?!\p{L})|^w\/e(?!\p{L})/iu
+const STARTS_HEAD = /(?<!\p{L})(?:of|commencing|beginning|begins?|starting|starts?|from)(?!\p{L})|^w\/?[cb](?!\p{L})/iu
+const datesUnder = (heading) => (ENDS_HEAD.test(heading) ? 'end' : STARTS_HEAD.test(heading) ? undefined : 'bare')
 const TEXT_HEAD = /^(?:workout|session|run|activity|description|title|details?|plan|training|what|summary|name)$/i
 const TIME_HEAD = /^(?:.*\b(?:duration|time|pace|speed|hr|heart rate|bpm|calories|elev|elevation|ascent|zone|rpe|power|cadence|steps|tss|shoes?|weekly|cumulative)\b.*)$/i
 // A column that is one run of the week, with no day: "Long run", "Easy", "Run 1".
@@ -1203,7 +1207,7 @@ function headerOf(cells, under = null) {
   const hasRun = days.some((day, i) => day && /\d/.test(under?.[i]?.text ?? ''))
   if (count(days) >= 3 || (count(days) >= 1 && weekCol >= 0 && !texts.some((text) => DAY_HEAD.test(text)) && (count(days) > 1 || hasRun || !texts.some((text) => DIST_HEAD.test(text))))) {
     if (weekCol < 0) weekCol = texts.findIndex((text) => DATE_HEAD.test(text))
-    return { kind: 'days', named: Number(WEEK_CELL.exec(texts[weekCol] ?? '')?.[1] ?? 0), cols: days, weekCol: weekCol >= 0 ? weekCol : days[0] ? -1 : 0, timed: texts.map((text) => /[([ ](?:min|mins|minutes)[)\]]?$/i.test(text)), unit: headUnit(texts.map((text, i) => (days[i] ? COLUMN_UNIT : UNIT_HEAD).exec(text)?.[1]).find(Boolean)), loose: looseOf(texts, (i) => days[i] || i === weekCol || (!i && weekCol < 0)) }
+    return { kind: 'days', named: Number(WEEK_CELL.exec(texts[weekCol] ?? '')?.[1] ?? 0), dates: datesUnder(texts[Math.max(0, weekCol)]), cols: days, weekCol: weekCol >= 0 ? weekCol : days[0] ? -1 : 0, timed: texts.map((text) => /[([ ](?:min|mins|minutes)[)\]]?$/i.test(text)), unit: headUnit(texts.map((text, i) => (days[i] ? COLUMN_UNIT : UNIT_HEAD).exec(text)?.[1]).find(Boolean)), loose: looseOf(texts, (i) => days[i] || i === weekCol || (!i && weekCol < 0)) }
   }
   if (count(weeks) >= 2) return { kind: 'weeks', cols: weeks.map((week) => (week ? Number(week) : null)), loose: looseOf(texts, (i) => weeks[i] || !i) }
   const place = { week: texts.findIndex((text) => WEEK_HEAD.test(text)), day: texts.findIndex((text) => DAY_HEAD.test(text)), date: texts.findIndex((text) => DATE_HEAD.test(text)) }
@@ -1217,7 +1221,7 @@ function headerOf(cells, under = null) {
   const byRun = place.day < 0 && firstCol >= 0 && !weeks[firstCol] && count(runs) >= 1 && (count(runs) > 1 || firstCol !== place.date)
   if (byRun) {
     const unit = texts.map((text, i) => (runs[i] ? UNIT_WORD.exec(text)?.[1] : (UNIT_HEAD.exec(text)?.[1] ?? null))).find(Boolean)
-    return { kind: 'days', cols: runs.map((run) => (run ? { days: [null], note: null } : null)), weekCol: firstCol, unit: headUnit(unit), loose: looseOf(texts, (i) => runs[i] || isPlaced(i)) }
+    return { kind: 'days', dates: datesUnder(texts[firstCol]), cols: runs.map((run) => (run ? { days: [null], note: null } : null)), weekCol: firstCol, unit: headUnit(unit), loose: looseOf(texts, (i) => runs[i] || isPlaced(i)) }
   }
   const planned = texts.some((text) => DONE.test(text)) || texts.some((text) => PLANNED.test(text) && COLUMN_UNIT.test(text)) ? texts.map((text) => PLANNED.test(text) && !TIME_HEAD.test(text)) : texts.map(() => false)
   const isDist = (text, i) => DIST_HEAD.test(text) || (planned[i] && /^(?:planned|plan|target|scheduled)$/i.test(bareHead(text)))
@@ -1487,7 +1491,9 @@ function weekCuts(line) {
  * `needsWeeks`: many runs and nothing that says when they are. `countdown`: the plan counts its weeks down ("12 weeks
  * to go"), and the number is what its first week is called; here that week is week 1. `restarts`: the plan starts
  * again at week 1, as after "Month 2", and here the weeks count on. `starts`: `{ week, y, m, d }`, the day a week of a
- * plan with dates begins on, `y` being null when no year is written. Null when the plan does not say, or says it in two ways.
+ * plan with dates begins on, `y` being null when no year is written. `is: 'end'` is there when
+ * it is the last day of that week ("Week ending"), and `is: 'bare'` when nothing says which of the two it is. Null when the plan does not
+ * say, or says it in two ways.
  */
 export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder = null, beside: askedBeside = null, m = null } = {}) {
   const source = String(text ?? '')
@@ -1504,8 +1510,8 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   const ctx = { week: 1, weekSeen: false, given: null, givenDate: null, lastDow: null, marked: false, fresh: false, anchor: null, unplaced: false, full: false, totals: false }
   // The first week that is named with its first day.
   let starts = null
-  const begins = (week, date) => {
-    if (date) starts ??= { week, date }
+  const begins = (week, date, is) => {
+    if (date) starts ??= { week, date, is }
   }
   // Every place where the text itself names a week, in order.
   const marks = []
@@ -1630,7 +1636,8 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     }
     if (table.kind === 'days') {
       const first = table.weekCol >= 0 ? (cells[table.weekCol]?.text ?? '') : ''
-      const start = weekDates(first)?.date ?? dateCell(first)
+      const span = weekDates(first)?.date
+      const start = span ?? dateCell(first)
       // The race week of weeks that count down is week 0.
       let race = false
       // "1-4 | 5 km | 8 km": the same runs in several weeks, which we do not place.
@@ -1654,7 +1661,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
         name(table.week)
       } else if (start || !table.labelled) {
         // No number for the week. A row with a number in it is the next one; "Easy, Steady, Long" belongs to the week it stands by.
-        if (start) begins((table.week = weekFrom(start, table.week + 1)), start)
+        if (start) begins((table.week = weekFrom(start, table.week + 1)), start, span ? undefined : table.dates)
         else if (!table.week || cells.some((cell, i) => i !== table.weekCol && /\d/.test(cell.text))) table.week++
         name(table.week)
       }
@@ -1817,7 +1824,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     // "MONDAY" to "SUNDAY", and then each cell in a paragraph of its own under "WEEK 1": "6km" and below it "6km Easy Run".
     const weeks = days === heads.length && days >= 5 ? paragraphs(rest, days) : null
     if (weeks) {
-      startTable({ kind: 'days', named: 0, cols: [null, ...heads.map((cell) => dayCell(cell.text))], weekCol: 0, unit: null, loose: [] }, '\n')
+      startTable({ kind: 'days', named: 0, dates: datesUnder(heads[0].text), cols: [null, ...heads.map((cell) => dayCell(cell.text))], weekCol: 0, unit: null, loose: [] }, '\n')
       for (const row of weeks) readRow(row[0].line, row)
       finish()
       return end - index
@@ -1980,7 +1987,8 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
         rest = range ? '' : after.replace(WEEK_END, '')
         // "Week 1 (4-10 Jan): ..."
         const aside = range ? null : /^ ?\(([^()]{0,60})\)/.exec(after)?.[1]
-        if (aside) begins(week, (weekDates(aside) ?? dateAt(aside))?.date)
+        const dates = aside && weekDates(aside)
+        if (aside) begins(week, (dates ?? dateAt(aside))?.date, dates ? undefined : 'bare')
       } else if (!date && (m = weekDates(rest) ?? (WEEK_OF.test(rest) ? weekOf(rest) : null))) {
         // "4-10 Jan: ...", "Week of 4 Jan: ..."
         week ??= weekFrom(m.date, marks.length ? marks.at(-1) + 1 : 1)
@@ -2009,7 +2017,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     const named = date ? tokens(rest).filter((tok) => tok.t === 'word' && DAY_WORDS[tok.w] !== undefined).length + (group ? 1 : 0) : 0
     if (date && (named > 1 || (isStart && (group || tokens(rest).filter((tok) => tok.t === 'num').length > 1)))) {
       week ??= weekFrom(date, marks.length ? marks.at(-1) + 1 : 1)
-      begins(week, date)
+      begins(week, date, 'bare')
       date = null
     }
     if (week !== null) {
@@ -2333,7 +2341,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   let needsDateOrder = false
   let lost = false
   // Weeks that count down were given other numbers, and 04/01 can be two days.
-  let from = starts && !down && head !== 'left' && starts.date.a === undefined ? { week: starts.week, ...starts.date } : null
+  let from = starts && !down && head !== 'left' && starts.date.a === undefined ? { week: starts.week, ...starts.date, ...(starts.is && { is: starts.is }) } : null
   if (dated) {
     from = null
     const open = runs.some((row) => row.date.a !== undefined)
@@ -2417,7 +2425,8 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     needsBeside: isBeside && !beside,
     beside,
     dateOrder,
-    starts: from,
+    // "Week ending | Distance": the date names the week and not the day of its run.
+    starts: dated && lines.some((line) => !/\d/.test(line) && line.split(/[\t|,;]/).some((cell) => ENDS_HEAD.test(cell.trim()))) ? null : from,
     countdown: down || head === 'left' ? Math.max(...marks) : null,
     restarts,
     cut: source.length > MAX_CHARS || all.length > MAX_LINES || ctx.full,

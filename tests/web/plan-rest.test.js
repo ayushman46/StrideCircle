@@ -178,7 +178,7 @@ describe('a plan kept in the browser', () => {
     try { work() } finally { if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage }
   }
   it('comes back as it was, goes when told, and broken data counts as nothing', () => using(local, () => {
-    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', noRecent: false, edits: { a: { off: true } }, start: '10', startBy: 'file', startRuns: [[-20, 10_000], [-3, 4000]], startUnit: 'km', startDay: '2026-12-07', held: { says: '[1]', day: '2026-12-07' }, started: '2026-12-07', from: 3, past: { 1: { ...done, typed: '', unit: 'km', day: '2026-12-07' }, 2: { ...ran('8'), file: true, day: '2026-12-14', first: 1, runs: [[2, 8000], [4, 3000]], unit: 'km' } } }
+    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', longestUnit: 'km', longestEarly: false, noRecent: false, edits: { a: { off: true } }, start: '10', startBy: 'file', startRuns: [[-20, 10_000], [-3, 4000]], startUnit: 'km', startDay: '2026-12-07', held: { says: '[1]', day: '2026-12-07' }, started: '2026-12-07', from: 3, past: { 1: { ...done, typed: '', unit: 'km', day: '2026-12-07' }, 2: { ...ran('8'), file: true, day: '2026-12-14', first: 1, runs: [[2, 8000], [4, 3000]], unit: 'km' } } }
     assert.equal(readKept(), null)
     assert.equal(keep(plan), true)
     assert.deepEqual(readKept(), plan)

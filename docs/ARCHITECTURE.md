@@ -360,6 +360,12 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   One rule keeps an answer from outliving what it was about (`standing`, `planNow`): each answer, typed or from files, carries its unit and
   the first day of its week. In another unit it is converted. When its week begins on another day now, by a new start day or a new date in the
   plan, it is gone, the files still in the page are read into the new weeks, and the page says so. Answers from files wait for a valid start day.
+  The longest run at the top and a distance put right in a line follow the same rule for units (`typedIn`, `editsIn`). Typed beside a unit, it is
+  that distance: a change of unit converts it, rounded down. Typed while the plan gives numbers with no unit and nobody has said which, the
+  page shows no unit beside it, and the first choice only says what it meant: 10 stays 10. When that choice is changed, the shorter of the two
+  readings stands. A unit written in the box ("9 mi") always counts. The page keeps what was typed and works the rest out from that, so going
+  back and forth loses nothing. The start day comes from a column of dates only when it is certain (`starts.is`): "Week ending" is the last
+  day of its week, when it is a Saturday or a Sunday; a Saturday or a Sunday under "Date" or "Week" could be either, and the page asks.
   The day a plan without a year gives is held (`heldDay`) while the plan is under way, so the clock does not change it.
   `tests/web/plan-fill.test.js` compares 1,500 invented runners with a simple count by date, and 400 more who change the plan, the day, the
   unit, the week and the clock in between. The runner's own answers win over the files (`withFiles`), and what

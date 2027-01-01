@@ -56,7 +56,7 @@ Not collected at all: email address, password, phone number, date of birth, paym
 Page scripts cannot read any of them. There are no tracking cookies.
 
 One thing can be kept in browser storage, and only when the runner presses "Keep this plan in this browser" on Plan check:
-`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in, the day the plan
+`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in with its unit, the day the plan
 started as the runner or the plan gave it (and the date as the plan writes it), and how the past weeks went: each answer with its unit and
 the first day of its week, so that it is not used for another week later. When run files filled in a week or the 30 days before the plan, these are kept beside the answer: a mark that it came from files, the
 day (0 to 6, from the start of the week) of the first run of the week, and a short list of runs, each one a day number and a distance in metres.

@@ -224,9 +224,9 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '', 
 function editsAfter({ rows }, changes) {
   const fitOf = new Map(changes.map((run) => [run.id, run.fit]))
   return Object.fromEntries(rows.filter((row) => row.edited).map((row) => {
-    const { dist: typed, ...edit } = row.edit
+    const { dist: typed, unit, early, ...edit } = row.edit
     if (row.badEdit) return [row.id, row.edit]
-    return [row.id, row.at || typed === undefined ? edit : { ...edit, dist: String(fitOf.get(row.id) ?? typed) }]
+    return [row.id, row.at || typed === undefined ? edit : { ...edit, ...(unit && { unit, early }), dist: String(fitOf.get(row.id) ?? typed) }]
   }))
 }
 

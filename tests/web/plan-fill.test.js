@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readPlan } from '../../shared/engine/plan-read.js'
 import { buildCheck } from '../../src/lib/plancheck.js'
-import { addRead, changedBy, dayNotice, dayNumber, dayOfRun, fillFromRuns, few, heldDay, inUnitOf, NOTHING_GIVEN, planNow, planStart, readWords, skippedLines, startProblem, skippedCount, startChangedBy, startWords, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
+import { addRead, changedBy, dayNotice, dayNumber, editsIn, editsSaid, editsWith, dayOfRun, fillFromRuns, few, heldDay, inUnitOf, NOTHING_GIVEN, planNow, planStart, readWords, skippedLines, startProblem, skippedCount, startChangedBy, startWords, typedIn, unitSaid, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
 import { forget, keep, readKept } from '../../src/lib/plankeep.js'
 import { random } from '../providers/fuzz-lib.js'
 import { answersBefore, buildRest, inUnit, weeksBehind } from '../../src/lib/planrest.js'
@@ -180,6 +180,82 @@ describe('run files: what was read', () => {
   it('files left out are listed once for each reason', () => {
     const skipped = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, why: 'This is not a run.' }))
     assert.deepEqual(skippedLines([...skipped, { name: 'x.zip', why: 'Zip.' }]), [{ why: 'This is not a run.', names: 'a, b, c and 2 more' }, { why: 'Zip.', names: 'x.zip' }])
+  })
+})
+
+describe('the day a plan starts, from a column of dates', () => {
+  const table = (heading, dates) => [`${heading}\tTue\tThu\tSat`, ...dates.map((date, i) => `${date}\t5 km\t6 km\t${10 + i} km`)].join('\n')
+  const sundays = ['8 Nov 2026', '15 Nov 2026', '22 Nov 2026', '29 Nov 2026', '6 Dec 2026']
+  const start = (text, today = '2026-11-29') => planStart(checkOf(text), today)
+
+  it('the last day of the week is not its first', () => {
+    for (const heading of ['Week ending', 'Ending', 'Week end', 'W/E', 'WEEK ENDING', 'Week Ending Date', 'End date']) {
+      assert.equal(start(table(heading, sundays)), '2026-11-02', heading)
+      assert.equal(start(table(heading, sundays).replaceAll('\t', ' | ')), '2026-11-02', heading)
+      assert.equal(start(table(heading, ['7 Nov 2026', '14 Nov 2026'])), '2026-11-01', `${heading}, Saturdays`)
+      assert.equal(start(table(heading, ['2 Nov 2026', '9 Nov 2026'])), '', `${heading}, Mondays: one of the two is wrong`)
+      assert.equal(start(table(heading, ['8 Nov', '15 Nov', '22 Nov', '29 Nov'])), '2026-11-02', `${heading}, no year`)
+    }
+    assert.equal(start('Week ending\tLong run\tTotal\n8 Nov 2026\t10 km\t20 km\n15 Nov 2026\t11 km\t22 km'), '2026-11-02')
+    assert.equal(start('Week ending\tDistance\n8 Nov 2026\t10 km\n15 Nov 2026\t11 km'), '', 'asked for')
+  })
+
+  it('a Saturday or a Sunday that could be either is asked for', () => {
+    for (const heading of ['Date', 'Week', 'Dates', '']) {
+      assert.equal(start(table(heading, sundays)), '', heading)
+      assert.equal(start(table(heading, ['7 Nov 2026', '14 Nov 2026'])), '', heading)
+      assert.equal(start(table(heading, ['2 Nov 2026', '9 Nov 2026'])), '2026-11-02', heading)
+    }
+    for (const heading of ['Week of', 'Week starting', 'W/C', 'Week commencing']) assert.equal(start(table(heading, sundays)), '2026-11-08', heading)
+    assert.equal(start('Week 1, 8 Nov 2026: Tue 5 km, Sat 10 km\nWeek 2, 15 Nov 2026: Tue 5 km, Sat 11 km'), '')
+    assert.equal(start('Week 1 (8 Nov 2026): Tue 5 km, Sat 10 km\nWeek 2 (15 Nov 2026): Tue 5 km, Sat 11 km'), '')
+  })
+
+  it('a break of 15 days is not missed in such a plan', () => {
+    for (const heading of ['Week ending', 'Ending', 'Week end', 'W/E']) {
+      const check = checkOf(table(heading, sundays))
+      const day = planStart(check, '2026-11-29')
+      const past = { 1: { how: 'none', typed: '' }, 2: { how: 'done', typed: '' }, 3: { how: 'none', typed: '' } }
+      const now = planNow({ check, files: null, from: 4, given: { ...NOTHING_GIVEN, past, start: '10', startBy: 'own' }, started: null, held: { says: '', day }, today: '2026-11-29' })
+      const rest = buildRest(check, { from: 4, feeling: 'fine', ...now.answers, weekday: now.weekday, today: now.today })
+      assert.deepEqual([rest.state, rest.headline, rest.next], ['back', 'Start again with a short, easy run.', []], heading)
+    }
+  })
+})
+
+describe('a typed distance and its unit', () => {
+  it('typed beside a unit it is that distance in any other, never rounded up', () => {
+    const typedKm = { dist: '10', unit: 'km' }
+    assert.deepEqual([typedIn(typedKm, 'mi'), typedIn(typedKm, 'km'), typedIn(typedKm, null)], ['6.21', '10', '10'])
+    assert.equal(typedIn({ dist: '10', unit: 'mi' }, 'km'), '16.09')
+    assert.equal(typedIn({ dist: '12,5', unit: 'km' }, 'mi'), '7.76')
+    for (const dist of ['9 mi', '8 km', '', 'abc', '0', '900']) assert.equal(typedIn({ dist, unit: 'km' }, 'mi'), dist)
+  })
+
+  it('typed before any unit was known the first choice says what it meant, and after that the shorter reading stands', () => {
+    const open = { dist: '10', unit: null, early: false }
+    assert.equal(unitSaid(open, null), open)
+    assert.equal(typedIn(unitSaid(open, 'mi'), 'mi'), '10')
+    assert.equal(typedIn(unitSaid(open, 'mi'), 'km'), '10')
+    assert.equal(typedIn(unitSaid(open, 'km'), 'mi'), '6.21')
+    const said = unitSaid(open, 'km')
+    assert.equal(unitSaid(said, 'mi'), said, 'it is said once')
+  })
+
+  it('the same for a line put right by hand, and another change in that line converts nothing twice', () => {
+    const typed = { a: { dist: '12', unit: 'km', early: false }, b: { off: true }, c: { dist: '8', unit: null } }
+    const said = editsSaid(typed, 'km')
+    assert.equal(editsSaid(said, 'km'), said)
+    assert.equal(editsIn(said, 'km'), said)
+    const shown = editsIn(said, 'mi')
+    assert.deepEqual([shown.a.dist, shown.b, shown.c.dist], ['7.45', { off: true }, '4.97'])
+    const raced = editsWith(said, shown, 'a', { ...shown.a, race: true }, 'mi')
+    assert.deepEqual(raced.a, { dist: '12', unit: 'km', early: false, race: true })
+    assert.deepEqual(editsWith(said, shown, 'a', { ...shown.a, dist: '9' }, 'mi').a, { dist: '9', unit: 'mi', early: false })
+    assert.deepEqual(editsWith(said, shown, 'b', { off: false }, 'mi').b, { off: false })
+    const text = 'Week 1: Sun 10\nWeek 2: Sun 11\nWeek 3: Sun 12'
+    const id = buildCheck({ text, unit: 'km', longest: '9' }).rows[1].id
+    assert.equal(buildCheck({ text, unit: 'mi', longest: '9', edits: editsIn({ [id]: { dist: '12', unit: 'km' } }, 'mi') }).rows[1].dist, 7.45)
   })
 })
 

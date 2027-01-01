@@ -36,7 +36,8 @@ const STALE_DAYS = 28
 
 /**
  * The day the plan itself says its first week began, or ''. With no year written it is the last time that day came by. When such a
- * plan would have ended over four weeks ago, that is a guess and no answer.
+ * plan would have ended over four weeks ago, that is a guess and no answer. So is a date that may be the last day of its week: a
+ * Saturday or a Sunday with nothing beside it that says which.
  */
 export function planStart(check, today) {
   const { starts } = check.read
@@ -45,8 +46,10 @@ export function planStart(check, today) {
   const year = Number(today.slice(0, 4))
   const day = inYear(starts.y ?? (inYear(year) > dayNumber(today) ? year - 1 : year))
   if (day === null) return ''
+  const isWeekend = (day + 3) % 7 > 4
+  if (starts.is === 'end' ? !isWeekend : starts.is === 'bare' && isWeekend) return ''
   const { first, last } = spanOf(check)
-  const begin = day + (first - starts.week) * 7
+  const begin = day - (starts.is === 'end' ? 6 : 0) + (first - starts.week) * 7
   return starts.y === null && dayNumber(today) - (begin + (last - first + 1) * 7) > STALE_DAYS ? '' : isoOf(begin)
 }
 
@@ -56,7 +59,7 @@ export function planStart(check, today) {
  */
 export function heldDay(check, today, held, from) {
   const { starts } = check.read
-  const says = starts ? JSON.stringify([starts.week, starts.y, starts.m, starts.d, spanOf(check).first]) : ''
+  const says = starts ? JSON.stringify([starts.week, starts.y, starts.m, starts.d, starts.is, spanOf(check).first]) : ''
   if (from !== null && held?.day && held.says === says) return held
   const day = planStart(check, today)
   return held?.says === says && held.day === day ? held : { says, day }
@@ -180,6 +183,40 @@ export function fillFromRuns({ runs, check, from, started, today }) {
 const inOther = (typed, was, unit) => {
   const dist = was && was !== unit ? parseDist(typed, OWN_LIMITS, was) : null
   return dist === null ? typed : String(inUnit(dist * (was === 'mi' ? KM_PER_MILE * 1000 : 1000), unit))
+}
+
+/**
+ * A distance the runner typed, `{ dist, unit, early }`, as it reads in `unit`, the unit of the plan, null while that is not known.
+ * Typed beside a unit, it is that distance, and it is converted when the unit changes. Typed `early`, before any unit was known, it is
+ * the first choice that says what it meant; when that choice is changed, the shorter of the two readings stands. One with a unit
+ * written in it ("9 mi") is left alone: `parseDist` reads it in any plan.
+ */
+export function typedIn({ dist, unit: was, early = false }, unit, limits = OWN_LIMITS) {
+  const number = was && unit && was !== unit && /^[\d.,\s]+$/.test(dist) ? parseDist(dist, limits, was) : null
+  if (number === null) return dist
+  const converted = inUnit(number * (was === 'mi' ? KM_PER_MILE * 1000 : 1000), unit)
+  return early && converted > number ? dist : String(converted)
+}
+
+/** What was typed before a unit was known, now that it is: the same object when there is nothing to say. */
+export const unitSaid = (entry, unit) => (unit && entry.dist && !entry.unit ? { ...entry, unit, early: true } : entry)
+
+const EDIT_LIMITS = { min: 0.1, max: 500 }
+const eachEdit = (edits, change) => {
+  const next = Object.entries(edits).map(([id, edit]) => [id, edit.dist ? change(edit) : edit])
+  return next.some(([id, edit]) => edit !== edits[id]) ? Object.fromEntries(next) : edits
+}
+/** The same two for the distances put right by hand in the lines of the plan. */
+export const editsSaid = (edits, unit) => eachEdit(edits, (edit) => unitSaid(edit, unit))
+export const editsIn = (edits, unit) =>
+  eachEdit(edits, (edit) => (!unit || !edit.unit || edit.unit === unit ? edit : { ...edit, dist: typedIn(edit, unit, EDIT_LIMITS), unit, early: false }))
+
+/** The corrections as typed, with one line changed in what `editsIn` made of them: a distance nobody touched stays as it was typed. */
+export function editsWith(typed, shown, id, edit, unit) {
+  const before = typed[id]
+  const sameDist = before?.dist !== undefined && edit.dist === shown[id]?.dist
+  const next = sameDist ? { ...edit, dist: before.dist, unit: before.unit, early: before.early } : edit.dist === undefined ? edit : { ...edit, unit, early: false }
+  return { ...typed, [id]: next }
 }
 
 /** One week: what the runner said or the page kept, and what the files say now. */

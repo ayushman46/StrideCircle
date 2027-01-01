@@ -30,7 +30,7 @@ function startAnswer({ start, startBy, startRuns, startUnit, startDay }) {
   return { start, startBy: oneOf(startBy, 'own', 'file') ?? (start ? 'own' : null), startRuns: known ? startRuns : null, startUnit: oneOf(startUnit, 'km', 'mi'), startDay: isoDay(startDay) }
 }
 const NOTHING_GIVEN_START = { start: '', startBy: null, startRuns: null, startUnit: null, startDay: null }
-const lineEdit = ({ dist, ...edit }) => (typeof dist === 'string' ? { ...edit, dist } : edit)
+const lineEdit = ({ dist, unit, early, ...edit }) => (typeof dist === 'string' ? { ...edit, dist, unit: oneOf(unit, 'km', 'mi'), early: early === true } : edit)
 
 /** What was kept, or null. Anything that is not as we wrote it counts as nothing. */
 export function readKept() {
@@ -45,6 +45,8 @@ export function readKept() {
       beside: oneOf(kept.beside, 'longest', 'total'),
       m: oneOf(kept.m, 'miles', 'minutes', 'metres'),
       longest: typeof kept.longest === 'string' ? kept.longest : '',
+      longestUnit: oneOf(kept.longestUnit, 'km', 'mi'),
+      longestEarly: kept.longestEarly === true,
       noRecent: kept.noRecent === true,
       edits: maps(kept.edits, lineEdit),
       ...startAnswer(kept),

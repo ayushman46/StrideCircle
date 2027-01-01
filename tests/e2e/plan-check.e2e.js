@@ -80,7 +80,10 @@ test('plan check: a plan in miles is answered in miles, and bare numbers ask for
   await page.getByLabel('Miles').check()
   await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
   await expect(result.getByText('Week 2: 8.8 mi in place of 10.0 mi.')).toBeVisible()
+  // The 8 was typed in miles.
   await page.getByLabel('Kilometres').check()
+  await expect(longest(page)).toHaveValue('12.87')
+  await longest(page).fill('8')
   await expect(result.getByText('Week 2: 8.8 km in place of 10.0 km.')).toBeVisible()
 })
 
