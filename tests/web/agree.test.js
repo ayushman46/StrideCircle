@@ -33,6 +33,7 @@ const HISTORIES = {
 }
 
 const told = (days, pain, area = 'knee', extra = {}) => ({ id: `c${days}-${pain}`, userId: 'user-1', runId: null, at: ago(days, -1_800_000), pain, area, side: 'left', effort: null, note: null, clearedAt: null, ...extra })
+const gone = (days) => ({ ...told(days, 0, null), side: null })
 const REPORTS = {
   nothing: [],
   'a little pain today': [told(0, 1)],
@@ -41,8 +42,11 @@ const REPORTS = {
   'sore yesterday': [told(1, 2, 'calf')],
   'sore 9 days ago': [told(9, 2, 'calf')],
   'sore 16 days ago': [told(16, 2, 'calf')],
+  'sore 9 days ago, gone since': [told(9, 2, 'calf'), gone(1)],
+  'sore 16 days ago, gone since': [told(16, 2, 'calf'), gone(5)],
   'made me stop today': [told(0, 3, 'shin')],
   'made me stop 16 days ago': [told(16, 3, 'shin')],
+  'made me stop 16 days ago, gone since': [told(16, 3, 'shin'), gone(2)],
   'pain on three days': [told(12, 1), told(7, 1), told(2, 1)],
   'no pain on the day of a stop': [told(0, 3, 'shin'), { ...told(0, 0, null), id: 'none', at: ago(0, -600_000), side: null }],
   'chest pain': [told(0, 0, 'chest', { side: null })],
@@ -170,12 +174,14 @@ describe('the finished pages agree with themselves', () => {
   })
 
   it('Today: an answer not to run shows no distance, no drawing and no box for a plan', () => {
-    for (const { name, safe, today } of states) {
+    for (const { name, safe, today, todayPage } of states) {
       if (!safe.rest) continue
       assert.equal(today.hasLane, false, `${name}: a drawing under "${today.headline}"`)
       assert.equal(today.tinted, null, `${name}: a tinted figure in "${today.headline}"`)
       assert.deepEqual(kms(today.headline), [], name)
       assert.equal(today.hasPlanBox, false, name)
+      // And there is a way to say how it is, except on the day itself, when an answer would not count yet.
+      if (safe.status !== 'stop') assert.equal(todayPage.includes('Tell us how it is now'), !/tomorrow/.test(safe.detail), name)
       assert.equal(drawerNames(today).includes('Guide for today'), false, `${name}: "Guide for today" under "${today.headline}"`)
     }
   })
@@ -195,7 +201,7 @@ describe('the finished pages agree with themselves', () => {
       const days = [...plan.matchAll(/<span class="plan-km">(.*?)<\/span>/g)].map(([, text]) => km(words(text)))
       assert.ok(days.every((day) => day <= MARATHON_KM), `${name}: the plan has ${Math.max(...days)} km`)
     }
-    assert.ok(past >= 8, `${past} states`)
+    assert.ok(past >= 7, `${past} states`)
   })
 
   it('Today with a distance typed: the ring, the box under the field and their words say the same of it', () => {

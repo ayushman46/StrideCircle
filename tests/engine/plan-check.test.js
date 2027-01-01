@@ -125,6 +125,7 @@ describe('plan check and Today give one answer', () => {
     const start = Date.parse('2026-03-02T00:00:00.000Z')
     const iso = (day) => new Date(start + day * DAY).toISOString()
     let compared = 0
+    let held = 0
     for (let n = 0; n < 300; n++) {
       const longest = Math.round((3 + random() * 38) * 100) / 100
       const runs = []
@@ -151,6 +152,12 @@ describe('plan check and Today give one answer', () => {
         }
         compared++
         const where = `plan ${n}, day ${mine.day}, ${mine.dist} km after ${mine.before} km`
+        // One thing differs on purpose. Today holds its limit for a week after a new longest run; a plan is only compared.
+        if (safe.held) {
+          held++
+          assert.ok(safe.limitKm < mine.guide && safe.limitKm >= Math.floor(mine.before * 10 + 1e-6) / 10, where)
+          continue
+        }
         assert.equal(mine.guide, safe.limitKm, where)
         assert.equal(mine.before, safe.longestKm, where)
         assert.equal(mine.pct, safe.planned.jumpPct, where)
@@ -158,6 +165,6 @@ describe('plan check and Today give one answer', () => {
         if (mine.state !== 'beyond') assert.equal(mine.state === 'within', safe.planned.level === 'within', where)
       }
     }
-    assert.ok(compared > 5000, `${compared} days compared`)
+    assert.ok(compared > 3000 && held > 300, `${compared} days compared, ${held} held`)
   })
 })

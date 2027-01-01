@@ -200,6 +200,14 @@ const Today = ({ plan: startPlan = '' }) => {
           highlight={safe.limitKm && !safe.rest && !stopped && (isShort || !safe.beyond) ? formatKm((safe.shortKm ?? safe.limitKm) * 1000) : false}
           scene={safe.rest && !stopped ? <RestScene /> : null}
         >
+          {/* Not to run until the runner says how it is: so here is where to say it, whatever the age of their last run. */}
+          {safe.rest && !stopped && !pain?.care?.tooSoon && (
+            <div className="actions">
+              <Link className="button" to="/check-in">
+                Tell us how it is now
+              </Link>
+            </div>
+          )}
           {/* When the answer is to rest, a drawing with a distance on it would say the opposite. */}
           {safe.limitKm > 0 && !safe.rest && !stopped && (
             <>
