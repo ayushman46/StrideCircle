@@ -286,3 +286,65 @@ describe('the newer layouts are not slow', () => {
     }
   })
 })
+
+describe('a plan copied out of a chat or a mail', () => {
+  const show = (text) => readPlan(text).rows.map((row) => `w${row.week} ${row.when ?? DAYS[row.dow] ?? ''} ${row.dist === null ? '-' : row.dist + (row.unit ?? '')}`.replace('  ', ' '))
+  const PLAN = ['w1 Tue 5km', 'w1 Sun 12km']
+  const CASES = {
+    'a phone number for a name': ['[09:12, 04/01/2027] +91 98765 43210: Tue 5 km\n[09:13, 04/01/2027] +91 98765 43210: Sun 12 km', PLAN],
+    'invisible marks around the stamp': ['\u200e[04/01/27, 9:12:33\u202fPM] Coach: Tue 5 km\nSun 12 km', PLAN],
+    'a plain stamp': ['04/01/2027, 09:12 - Coach: Tue 5 km\n04/01/2027, 09:13 - Coach: Sun 12 km', PLAN],
+    'morning and afternoon, and no name': ['1/4/27, 9:12 AM - Tue 5 km, Sun 12 km', PLAN],
+    'no year': ['[04/01, 09:12] Coach: Tue 5k\n[04/01, 09:13] Coach: Sun 12k', PLAN],
+    'only a time': ['[09:12] Coach: Tue 5 km\n[09:13] Coach: Sun 12 km', PLAN],
+    'a name with a distance, a name like a day': ['[09:12, 04/01/2027] Raj 21K: Tue 5 km\n[09:12, 04/01/2027] Sun Li: Sun 12 km', PLAN],
+    'the name before the stamp': ['Team 5 km, [04.01.2027 09:12]\nTue 5 km\nSun 12 km', PLAN],
+    'the name on the line above': ['Olga\n09:12\nTue 5 km\nOlga\n09:14\nSun 12 km', PLAN],
+    'the name and the time on one line': ['Coach Tim 9:12 AM\nTue 5 km\nCoach Tim 9:15 AM\nSun 12 km', PLAN],
+    'deleted, media and notices': ['04/01/2027, 09:10 - Coach Kim created group "Half 21 km"\n04/01/2027, 09:12 - Dee: You deleted this message\n04/01/2027, 09:12 - Dee: <Media omitted>\n04/01/2027, 09:13 - Dee: Forwarded\nTue 5 km\nSun 12 km <This message was edited>', PLAN],
+    'lost line breaks': ['[09:12, 04/01/2027] Coach: Tue 5 km [09:13, 04/01/2027] Coach: Sun 12 km', PLAN],
+    'what others ask and tell': ['[09:12, 04/01/2027] Coach: Can you do this?\nTue 5 km\nSun 12 km\n[09:15, 04/01/2027] Jo: Can I do 10 km instead?\n[09:16, 04/01/2027] Al: Did 7 km today\n[09:17, 04/01/2027] Al: 10', [...PLAN, 'w1 -', 'w1 -', 'w1 -']],
+    'a mail and its marks': ['Thanks!\n\nOn Mon, 4 Jan 2027 at 09:12, Dana Field\n<dana@example.com> wrote:\n> Tue 5 km\n> Sun 12 km', ['w1 -', ...PLAN]],
+    'a German mail': ['Am Mo., 4. Jan. 2027 um 09:12 Uhr schrieb Uta <u@example.com>:\n> Di 5 km\n> So 12 km', PLAN],
+    'the head of a mail': ['From: Erik <erik@example.com>\nSent: 4 January 2027 09:12\nTo: Jo\nSubject: Plan 10 km race\n\nTue 5 km\nSun 12 km', PLAN],
+    'the same plan quoted once more': ['Tue 5 km\nSun 12 km\n\nOn Mon, 4 Jan 2027 at 09:12, Jo wrote:\n> Tue 5 km\n> Sun 12 km', PLAN],
+  }
+  for (const [name, [text, rows]] of Object.entries(CASES)) test(name, () => {
+    assert.deepEqual(show(text), rows)
+    for (const row of readPlan(text).rows) assert.doesNotMatch(row.text, /98765|09:1|2027|@|Coach|Olga/)
+  })
+
+  test('the place of a run is still that in the pasted text', () => {
+    const text = '\u200e[04/01/27, 9:12:33\u202fPM] Coach: Tue 5 km\n> Sun 12 km'
+    assert.deepEqual(readPlan(text).rows.map((row) => text.slice(...row.at)), ['5 km', '12 km'])
+  })
+
+  test('a calendar is no chat', () => {
+    assert.deepEqual(show('04/01/2027, 18:00 - Hyde Park: 8 km\n13/01/2027, 18:00 - Hyde Park: 9 km'), ['w1 4 January 8km', 'w2 13 January 9km'])
+  })
+
+  test('the same plan in every form of chat', () => {
+    const random = seeded(27)
+    const pick = (list) => list[Math.floor(random() * list.length)]
+    const STAMPS = [(d, n) => `[09:12, 0${d}/01/2027] ${n}: `, (d, n) => `\u200e[0${d}/01/27, 9:12:33\u202fPM] ${n}: `, (d, n) => `0${d}/01/2027, 09:12 - ${n}: `, (d, n) => `1/${d}/27, 9:12\u202fAM - ${n}: `, (d, n) => `[2027-01-0${d}, 9:12:33 a.m.] ${n}: `, (d, n) => `${n}, [0${d}.01.2027 09:12]\n`]
+    const NAMES = ['Coach Priya', '+91 98765 43210', 'Ravi 21K', 'Sun Li', 'Tim (Run Club)', 'May', 'Mo', '~ Anna', 'Team 5 km', 'Long Run Crew']
+    const TALK = ['Good morning team', '<Media omitted>', 'This message was deleted', 'Did 7 km today', 'Can I do 9 km instead?', 'Call me at 18:30']
+    const BODY = [(w, runs) => [`Week ${w}: ${runs.join(', ')}`], (w, runs) => [`*Week ${w}*\n${runs.join('\n')}`], (w, runs) => [`Forwarded\nWeek ${w}\n${runs.join('\n')}`], (_, runs) => runs]
+    for (let i = 0; i < 600; i++) {
+      const [stamp, coach, other, body] = [pick(STAMPS), pick(NAMES), pick(NAMES), pick(BODY)]
+      const text = [1, 2].flatMap((w) => [...body(w, [`Tue ${5 + w} km`, `Sun ${12 + w} km`]).map((one) => stamp(w, coach) + one), stamp(w, other) + pick(TALK)]).join('\n')
+      assert.deepEqual(readPlan(text).rows.filter((row) => row.dist !== null).map((row) => [row.week, row.dow, row.dist]), [[1, 1, 6], [1, 6, 13], [2, 1, 7], [2, 6, 14]], text)
+    }
+  })
+
+  test('a day on each side of a dash, and an hour behind a date', () => {
+    assert.deepEqual(show('Mon 5 km - 8 km Wed'), ['w1 Mon 5km', 'w1 Wed 8km'])
+    assert.deepEqual(show('Mon 5 km - 8 km Wed - 10 km Fri\nSun 9 km'), ['w1 Mon 5km', 'w1 Wed 8km', 'w1 Fri 10km', 'w1 Sun 9km'])
+    assert.deepEqual(show('Mon 5 km - 8 km Wed, Fri 6 km'), ['w1 -'])
+    assert.deepEqual(show('Mon 5 km - 8 km'), ['w1 Mon 8km'])
+    assert.deepEqual(show('Sat 9 Jan, 9.00'), ['w1 9 January -'])
+    assert.deepEqual(show('Sat 9 Jan, 9.00\nSun 10 Jan, 12 km'), ['w1 9 January -', 'w1 10 January 12km'])
+    assert.deepEqual(show('Sat 9 Jan, 9.00 km\nSun 10 Jan, 12 km'), ['w1 9 January 9km', 'w1 10 January 12km'])
+    assert.deepEqual(show('Sat 9 Jan 9.00\nSun 10 Jan 12.50'), ['w1 9 January 9', 'w1 10 January 12.5'])
+  })
+})

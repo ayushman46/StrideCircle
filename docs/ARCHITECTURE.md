@@ -308,6 +308,11 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`needsWeeks`). One distance beside each week, with no word
   that says what it is, may be the long run or the whole week: the page asks (`needsBeside`). `at` of a row is where its distance stands
   in the text as it was pasted, so a changed distance leaves every other character alone.
+  A plan copied out of a chat or a mail is read without what the app put around it: the stamps with their dates, times,
+  names and phone numbers, notices such as "You deleted this message", the head of a mail and its ">" marks
+  (`fromChat`). A stamp says when a message was sent, so it is never the day or the distance of a run. What others tell
+  or ask there ("Did 5 km today", "Can I do 10 km instead?") is shown as not checked. "04/01/2027, 18:00 - Hyde Park:
+  8 km" may be a calendar, so such a stamp is dropped only where the rest of the text shows that it is a chat.
   A distance that belongs to someone or something else is never a run. Two groups, names or levels side by side (on a line, in the
   columns of a table, or as two plans under "Half group" and "Marathon group") are all listed as not checked, because nobody says which one is
   the runner's. So is what follows a condition ("If missed, 10 km on Sunday"), a second thought ("make it 11 miles"), a likeness ("same loop
