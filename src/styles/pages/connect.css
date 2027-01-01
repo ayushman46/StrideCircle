@@ -74,3 +74,114 @@
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ a list, not boxes in a box */
+
+.connect-page .brands {
+  gap: 0;
+}
+
+.connect-page .brand {
+  padding: var(--space-5) 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-top: 1px solid var(--line);
+}
+
+.connect-page .brand:first-child {
+  padding-top: var(--space-1);
+  border-top: 0;
+}
+
+.connect-page .brand:last-child {
+  padding-bottom: 0;
+}
+
+.connect-page .brand .chip {
+  flex: none;
+}
+
+/* Not open yet: the same row, quieter, with a ring where the open ones have a filled letter. */
+.connect-page .later {
+  gap: 0;
+}
+
+.connect-page .later li {
+  position: relative;
+  padding: var(--space-3) 0 var(--space-3) var(--space-6);
+  border-top: 1px solid var(--line);
+}
+
+.connect-page .later li::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--space-3) + 0.3125rem);
+  left: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1.5px solid var(--control);
+  border-radius: 50%;
+}
+
+.connect-page .later li:first-child {
+  border-top: 0;
+}
+
+/* The two boxes to tick read as one agreement: more room between them than inside them. */
+.connect-page .card > .check + .check {
+  margin-top: var(--space-1);
+}
+
+/* ------------------------------------------------------------------ linking closed: the ways on */
+
+/* The way that works stands on the page as the answer; the second is a quieter row under a hairline. */
+.connect-page .way-on {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-content: start;
+  padding: var(--space-5) var(--space-1) 0;
+  border-top: 1px solid var(--line);
+}
+
+.connect-page .way-on.main {
+  padding: var(--card-pad);
+  border-top: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+.connect-page .way-on.main .actions {
+  margin-top: var(--space-2);
+}
+
+@media (min-width: 65rem) {
+  .connect-page .page-intro h1 {
+    text-wrap: balance;
+  }
+
+  .connect-page .way-on.main {
+    --card-pad: var(--space-7);
+  }
+
+  /* The way that works stands beside the heading; the second sits under the heading, on the bare page. */
+  .connect-page.two-up .way-on.main {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .connect-page.two-up .way-on:not(.main) {
+    grid-column: 1;
+    margin-inline: var(--space-1);
+    padding-inline: 0;
+  }
+
+  /* Wide enough for the name, what it sends and the button on one row. */
+  .connect-page:not(.two-up) .brand {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--space-5);
+  }
+}
+

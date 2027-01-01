@@ -24,8 +24,10 @@ const Terms = () => {
           <li>
             The limit is your longest run in the past 30 days plus 10%. When your longest run went up in the last 7
             days we do not raise the limit again until that run is 7 days old. That is our own caution and not a
-            finding of the study. One large study linked bigger jumps with more injuries. It did not prove that the
-            jump was the cause, and staying under the limit does not guarantee that you will not get hurt.
+            finding of the study. One large study linked runs more than 10% longer than that with more overuse
+            injuries. The link did not grow steadily with the size of the jump, and most of those injuries came with no
+            such jump. It did not prove that the jump was the cause, and staying under the limit does not guarantee that
+            you will not get hurt.
           </li>
           <li>
             After you report that something is sore, made you stop, or keeps coming back, we give no distance until you

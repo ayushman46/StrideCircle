@@ -6,20 +6,14 @@ import { checkPlan } from '../../shared/engine/plan-check.js'
 import { DAY_NAMES, distanceIn, KM_PER_MILE, readPlan } from '../../shared/engine/plan-read.js'
 import { BEYOND, CANNOT_JUDGE } from '../../shared/engine/safe.js'
 import { OWN_LIMITS } from './own.js'
-import { parseKm } from './format.js'
+import { parseDist } from './format.js'
+
+export { parseDist }
 
 export const UNIT_NAMES = { km: 'kilometres', mi: 'miles' }
 
 /** '18.0 km', '11.5 mi': rounded down like every distance a sum is shown with. */
 export const showDist = (dist, unit) => formatKmExact(dist * 1000).replace('km', unit)
-
-/** A distance as people type it, in the unit of the plan: '14', '14,5', '9 mi'. '8 km' in a plan in miles is 4.97. Null when it cannot be read. */
-export const parseDist = (typed, limits = OWN_LIMITS, unit = null) => {
-  const [, figure, said] = /^(.*?) ?(km|k|mi|miles?)?$/i.exec(String(typed).trim()) ?? []
-  const dist = parseKm(figure ?? '', limits)
-  const own = said ? (/^k/i.test(said) ? 'km' : 'mi') : unit
-  return dist === null || !unit || own === unit ? dist : distanceIn({ dist, unit: own }, unit)
-}
 
 /** A runner's own longest run, which we hold in kilometres, in the unit of the plan. Never rounded up. */
 export const fromKm = (km, unit) => (unit === 'mi' ? Math.floor((km / KM_PER_MILE) * 100) / 100 : km)

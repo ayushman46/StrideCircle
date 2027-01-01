@@ -1,5 +1,6 @@
 // One formatter for the whole product: the engine's strings and the screens must never disagree.
 import { runClock } from '../../shared/engine/format.js'
+import { distanceIn } from '../../shared/engine/units.js'
 
 export { formatClock, formatDuration, formatKm, formatKmExact, formatPace } from '../../shared/engine/format.js'
 
@@ -56,4 +57,24 @@ export function parseKm(text, { min = 0.1, max = 300 } = {}) {
   if (!match) return null
   const value = Math.round(Number(match[1].replace(',', '.')) * 100) / 100
   return value >= min && value <= max ? value : null
+}
+
+// The same limits as the server puts on a longest run.
+export const OWN_LIMITS = { min: 0.5, max: 250 }
+
+/** A distance as people type it, in the unit of the plan: '14', '14,5', '9 mi'. '8 km' in a plan in miles is 4.97. Null when it cannot be read. */
+export const parseDist = (typed, limits = OWN_LIMITS, unit = null) => {
+  const [, figure, said] = /^(.*?) ?(km|k|mi|miles?)?$/i.exec(String(typed).trim()) ?? []
+  const dist = parseKm(figure ?? '', limits)
+  const own = said ? (/^k/i.test(said) ? 'km' : 'mi') : unit
+  return dist === null || !unit || own === unit ? dist : distanceIn({ dist, unit: own }, unit)
+}
+
+const inMiles = (typed) => /\d\s*(mi|miles?)\s*$/i.test(typed)
+
+/** A distance typed into a box for kilometres, which may say miles: `{ km, said }`, where `said` is the figure and unit to show. */
+export function readTyped(typed, { min = 0.1, max = 300 } = {}) {
+  const km = parseDist(typed, { min: 0, max: Infinity }, 'km')
+  if (km === null || km < min || km > max) return { km: null, said: null }
+  return { km, said: inMiles(typed) ? `${parseDist(typed, { min: 0, max: Infinity }, 'mi')} mi` : `${km} km` }
 }

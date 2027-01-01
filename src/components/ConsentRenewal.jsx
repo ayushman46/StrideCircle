@@ -1,3 +1,4 @@
+import { apiUrl } from '../lib/api.js'
 import { Link } from 'react-router-dom'
 import { useAgree } from '../lib/queries.js'
 import { useTitle } from '../lib/hooks.js'
@@ -42,7 +43,7 @@ const ConsentRenewal = ({ onLater }) => {
           <h2 className="title">If you do not agree</h2>
           <p>You can take your data with you, and delete everything we hold about you.</p>
           <div className="actions">
-            <a className="button tonal" href="/api/export" download="stride-circle-data.json">
+            <a className="button tonal" href={apiUrl('/export')} download="stride-circle-data.json">
               Download my data
             </a>
           </div>

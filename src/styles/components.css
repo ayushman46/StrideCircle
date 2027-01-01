@@ -119,6 +119,41 @@ li > .numbers > .numbers-body {
   overflow-wrap: anywhere;
   cursor: pointer;
   list-style: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color var(--dur-press) var(--ease-soft),
+    background-color var(--dur-press) var(--ease-soft);
+}
+
+/* The row at the foot of an answer card answers a pointer with a tint, edge to edge. */
+@media (hover: hover) {
+  .numbers > summary:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.numbers > summary:active,
+.drawer > summary:active {
+  color: var(--accent-press);
+}
+
+summary:active .chev {
+  background: var(--accent-soft-press);
+}
+
+/* What was folded away arrives; it does not jump in. */
+@media (prefers-reduced-motion: no-preference) {
+  details[open] > .numbers-body,
+  details[open] > .drawer-body {
+    animation: unfold var(--dur-move) var(--ease-settle) both;
+  }
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--space-1) * -1));
+  }
 }
 
 .numbers > summary {
@@ -216,6 +251,8 @@ details[open] > summary .chev {
 .figures dd {
   margin-left: auto;
   font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
   text-align: right;
 }
 
@@ -259,8 +296,13 @@ details[open] > summary .chev {
   text-align: center;
   text-decoration: none;
   cursor: pointer;
+  letter-spacing: var(--tracking-tight);
+  box-shadow: var(--shadow-button);
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
   transition:
     background-color var(--dur-press) var(--ease-soft),
+    box-shadow var(--dur-press) var(--ease-soft),
     transform var(--dur-press) var(--ease-soft);
 }
 
@@ -268,11 +310,15 @@ details[open] > summary .chev {
   .button:hover {
     background: var(--accent-press);
     color: var(--on-accent);
+    box-shadow: var(--shadow-button-hover);
   }
 }
 
+/* Going down: a little smaller, and flat on the page. */
 .button:active {
-  transform: scale(0.98);
+  background: var(--accent-press);
+  box-shadow: none;
+  transform: scale(0.975);
 }
 
 .button.tonal:active {
@@ -287,12 +333,14 @@ details[open] > summary .chev {
 .button.tonal {
   background: var(--accent-soft);
   color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-edge);
 }
 
 @media (hover: hover) {
   .button.tonal:hover {
     background: var(--accent-soft-press);
     color: var(--accent-ink);
+    box-shadow: inset 0 0 0 1px var(--accent-edge);
   }
 }
 
@@ -300,6 +348,11 @@ details[open] > summary .chev {
 .button.danger {
   background: var(--caution);
   color: var(--surface);
+  box-shadow: none;
+}
+
+.button.danger:active {
+  background: var(--caution);
 }
 
 @media (hover: hover) {
@@ -314,6 +367,15 @@ details[open] > summary .chev {
 .button.on-panel {
   background: var(--on-panel);
   color: var(--panel-ink);
+  box-shadow: none;
+}
+
+.button.on-panel:active {
+  background: var(--on-panel-soft);
+}
+
+.button.ghost-on-panel:active {
+  background: var(--panel-quiet);
 }
 
 @media (hover: hover) {
@@ -336,11 +398,16 @@ details[open] > summary .chev {
   }
 }
 
+/* Switched off, or busy: flat, grey and still. After every kind above, so none of them shows through. */
 .button:disabled,
-.button[aria-disabled='true'] {
+.button[aria-disabled='true'],
+.button:disabled:hover,
+.button[aria-disabled='true']:hover,
+.button:disabled:active,
+.button[aria-disabled='true']:active {
   background: var(--sunken);
   color: var(--muted);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--line);
   cursor: not-allowed;
   transform: none;
 }
@@ -438,6 +505,8 @@ details[open] > summary .chev {
   color: var(--accent);
   font-weight: var(--weight-strong);
   text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--dur-press) var(--ease-soft);
 }
 
 @media (hover: hover) {
@@ -447,6 +516,14 @@ details[open] > summary .chev {
     text-decoration-thickness: 1.5px;
     text-underline-offset: 0.2em;
   }
+}
+
+.link-button:active {
+  color: var(--accent-press);
+}
+
+.link-button:focus-visible {
+  outline-offset: 2px;
 }
 
 .link-button:disabled,
@@ -640,11 +717,33 @@ fieldset > .hint {
   color: var(--ink);
   font: var(--weight-strong) var(--text-xl) / 1.2 var(--font-ui);
   font-variant-numeric: tabular-nums;
-  transition: box-shadow var(--dur-press) var(--ease-soft);
+  letter-spacing: var(--tracking-tight);
+  transition:
+    background-color var(--dur-press) var(--ease-soft),
+    box-shadow var(--dur-press) var(--ease-soft);
 }
 
+@media (hover: hover) {
+  .field-box input:hover,
+  .input:hover {
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
+}
+
+/* Being written in: the well lifts to paper and takes the accent for its edge. The ring stays around it. */
 .field-box input:focus-visible {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2.5px var(--accent);
+}
+
+.field-box input:focus-visible + .unit {
+  color: var(--accent-ink);
+}
+
+.field-box input::placeholder,
+.input::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 .field-box input[aria-invalid='true'] {
@@ -657,8 +756,10 @@ fieldset > .hint {
   right: min(var(--space-4), 5vw);
   transform: translateY(-50%);
   color: var(--muted);
-  font-weight: var(--weight-medium);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
   pointer-events: none;
+  transition: color var(--dur-press) var(--ease-soft);
 }
 
 /* A field on its own: a code, a note. */
@@ -673,13 +774,23 @@ fieldset > .hint {
   color: var(--ink);
   font-size: var(--text-lg);
   line-height: var(--lh-lg);
-  transition: box-shadow var(--dur-press) var(--ease-soft);
+  transition:
+    background-color var(--dur-press) var(--ease-soft),
+    box-shadow var(--dur-press) var(--ease-soft);
 }
 
 .input:focus-visible {
   outline: none;
   border-radius: var(--radius-md);
+  background-color: var(--surface);
   box-shadow: inset 0 0 0 2.5px var(--accent);
+}
+
+.input:disabled,
+.field-box input:disabled {
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .input[aria-invalid='true'] {
@@ -897,19 +1008,41 @@ input[type='date'].input {
   text-align: center;
   text-wrap: balance;
   overflow-wrap: anywhere; /* a long word breaks rather than run out of its box, when the text is very large */
+  -webkit-tap-highlight-color: transparent;
   transition:
     background-color var(--dur-press) var(--ease-soft),
-    box-shadow var(--dur-press) var(--ease-soft);
+    box-shadow var(--dur-press) var(--ease-soft),
+    color var(--dur-press) var(--ease-soft);
+}
+
+.choice input {
+  -webkit-tap-highlight-color: transparent;
 }
 
 @media (hover: hover) {
   .choice input:hover + span {
+    background: var(--sunken-hover);
     box-shadow: inset 0 0 0 1.5px var(--ink);
+  }
+
+  .choice input:checked:hover + span {
+    background: var(--accent-soft-press);
+    box-shadow: inset 0 0 0 2.5px var(--accent);
   }
 }
 
+/* Nothing moves here: a word that shrinks is lifted over the input, and the finger comes up on the wrong one. */
 .choice input:active + span {
   background: var(--accent-soft-press);
+}
+
+.choice input:disabled {
+  cursor: not-allowed;
+}
+
+.choice input:disabled + span {
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
 }
 
 .choice input:checked + span {
@@ -954,8 +1087,14 @@ input[type='date'].input {
 
 @media (hover: hover) {
   .choices.segments .choice input:hover + span {
+    background: none;
     box-shadow: none;
     color: var(--ink);
+  }
+
+  .choices.segments .choice input:checked:hover + span {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 }
 
@@ -1423,6 +1562,20 @@ fieldset:has(> .choices.segments) {
   background: var(--sunken);
 }
 
+/* While it waits it breathes, slowly, so a long wait does not look like a page that has stopped. */
+@media (prefers-reduced-motion: no-preference) {
+  .hold span,
+  .hold-lane {
+    animation: hold-breathe var(--dur-breathe) var(--ease-soft) var(--delay-breathe) infinite alternate;
+  }
+}
+
+@keyframes hold-breathe {
+  to {
+    opacity: 0.55;
+  }
+}
+
 /* Shown only if the wait is long enough to notice, so a quick page never flashes a placeholder. */
 .hold-late {
   animation: hold-appear var(--dur-move) var(--ease-soft) 400ms both;
@@ -1652,14 +1805,31 @@ fieldset:has(> .choices.segments) {
     border: 0;
   }
 
-  /* What is chosen. */
+  /* What is chosen, and it stays so under a pointer and a finger. */
   .choice input:checked + span,
+  .choice input:checked:hover + span,
+  .choice input:checked:active + span,
   .choices.segments .choice input:checked + span,
+  .choices.segments .choice input:checked:hover + span,
   .check input:checked {
     forced-color-adjust: none;
     border-color: Highlight;
     background: Highlight;
+    box-shadow: none;
     color: HighlightText;
+  }
+
+  /* Its own colours are kept, so its ring is named here: the words' colour, clear of the highlight. */
+  .choice input:checked:focus-visible + span {
+    outline-color: CanvasText;
+  }
+
+  /* Switched off. */
+  .input:disabled,
+  .field-box input:disabled,
+  .choice input:disabled:not(:checked) + span {
+    border-color: GrayText;
+    color: GrayText;
   }
 
   .check input:checked::after {

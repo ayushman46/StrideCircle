@@ -2,7 +2,7 @@ import { json, redirect } from '../lib/http.js'
 import { CONSENT_VERSION } from '../lib/consents.js'
 import { providerClientStore, randomToken, safeEqual, seal, sealTokens, unseal } from '../lib/crypto.js'
 import { cameFrom, clientIp } from '../lib/guards.js'
-import { clearInviteCookie, clearOauthCookie, oauthCookie, OAUTH_COOKIE, sessionCookie } from '../lib/session.js'
+import { clearInviteCookie, clearOauthCookie, oauthCookie, oauthCookieName, sessionCookie } from '../lib/session.js'
 import { revokeGrant, syncUser } from '../lib/sync.js'
 import { isoMinusDays, withTimeout } from '../lib/time.js'
 import { isWaiting, noteWait } from '../lib/waits.js'
@@ -19,7 +19,7 @@ const providers = async ({ ctx }) =>
   })
 
 const redirectUri = (ctx, req, provider) => {
-  const origin = ctx.config.baseUrl?.origin ?? `http://${req.headers.host}`
+  const origin = ctx.config.apiUrl?.origin ?? `http://${req.headers.host}`
   return `${origin}/api/connect/${provider}/callback`
 }
 
@@ -82,7 +82,7 @@ const start = async ({ ctx, req, params, query, cookies, user }) => {
 
 /** Opens the pending link and checks it belongs to this callback. Each one works once. */
 const takePending = async ({ ctx, params, query, cookies, user }) => {
-  const pending = unseal(cookies[OAUTH_COOKIE], ctx.config.encryptionKey, STATE_PURPOSE)
+  const pending = unseal(cookies[oauthCookieName(ctx.cookies.secure)], ctx.config.encryptionKey, STATE_PURPOSE)
   const state = query.get('state')
   const valid =
     pending &&

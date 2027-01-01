@@ -376,6 +376,10 @@ const NAMES = 3
 /** The files that were left out, in whole or in part, one line for each reason. */
 export function skippedLines(skipped) {
   const byWhy = new Map()
-  for (const { name, why } of skipped) byWhy.set(why, [...(byWhy.get(why) ?? []), name])
+  for (const { name, why } of skipped) {
+    const names = byWhy.get(why)
+    if (names) names.push(name) // one zip can hold 65,000 names
+    else byWhy.set(why, [name])
+  }
   return [...byWhy].map(([why, names]) => ({ why, names: `${names.slice(0, NAMES).join(', ')}${names.length > NAMES ? ` and ${names.length - NAMES} more` : ''}` }))
 }

@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { createServer, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { hostName } from './shared/host.js'
@@ -93,6 +94,20 @@ function withHead(empty, { path, name, heading, description, picture, pictureAlt
   return html.replace('</head>', `  <link rel="canonical" href="${address}" />\n    <meta property="og:url" content="${address}" />\n  </head>`)
 }
 
+/**
+ * The worked example of Plan check on the front page, worked out here by the real code. The page gets the finished words
+ * and not the code that reads plans, which are larger than the page itself. Without a build the file works it out itself.
+ */
+const planExample = () => ({
+  name: 'plan-example',
+  apply: 'build',
+  async transform(_, id) {
+    if (!id.endsWith('/src/lib/planexample.js')) return null
+    const { PLAN_EXAMPLE } = await import(pathToFileURL(id).href)
+    return { code: `export const PLAN_EXAMPLE = ${JSON.stringify(PLAN_EXAMPLE)}`, map: null }
+  },
+})
+
 /** A list of the public pages for search engines, and the line in robots.txt that names it. Both need the full address of the site. */
 const siteMap = (origin) => ({
   name: 'site-map',
@@ -157,7 +172,7 @@ export const OLDEST_BROWSERS = ['chrome111', 'edge111', 'firefox121', 'safari16.
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), preloadFonts(), fullPreviewAddress(origin), drawnFront(process.env.STORE === 'sample', origin), siteMap(origin)],
+  plugins: [react(), planExample(), preloadFonts(), fullPreviewAddress(origin), drawnFront(process.env.STORE === 'sample', origin), siteMap(origin)],
   build: { target: OLDEST_BROWSERS },
   // For the canonical link, which each page writes for itself: nearly every address is served the same file.
   // And the company that runs the site, for the privacy page and the consent text.

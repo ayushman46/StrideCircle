@@ -16,7 +16,7 @@
       "missing": [
         {
           "type": "cookie",
-          "key": "sc_session"
+          "key": "__Host-sc_session"
         }
       ],
       "destination": "/front.html"

@@ -34,15 +34,16 @@ const bits = (items) => items.filter(Boolean).map((item) => <span key={item}>{it
  * One run. On a phone the day and the distance, with the rest as one line under the day, commas between. On a desk
  * the same words stand in columns. The commas are drawn by the stylesheet, so each fact is still a piece of its own.
  */
-const Row = ({ run }) => {
+const Row = ({ run, longest }) => {
   const notes = bits([
+    longest && 'longest in this list',
     run.isRace && `${raceName(run.raceDistanceM ?? run.distanceM)} race`,
     run.pausedSec >= 10 && `stopped for ${formatDuration(run.pausedSec)}`,
   ])
   const names = bits([run.name, sourcesOf(run).brand && `data by ${sourcesOf(run).brand}`])
   return (
     <li>
-      <Link className="run-row plain" to={`/runs/${run.id}`}>
+      <Link className={longest ? 'run-row plain longest' : 'run-row plain'} to={`/runs/${run.id}`}>
         <span className="when">
           <b>{formatRunDayShort(run)}</b>
           <span className="about">
@@ -125,6 +126,8 @@ const Runs = () => {
 
   // A next page that did not come is said where it was asked for, not as a list that may be out of date.
   const trouble = listTrouble(runs)
+  // The longest of the runs on the page is named, so it is found without reading every distance.
+  const far = list.length > 1 ? list.reduce((a, b) => (b.distanceM > a.distanceM ? b : a)) : null
   const showMore = () => {
     before.current = list.length
     runs.fetchNextPage()
@@ -147,12 +150,21 @@ const Runs = () => {
         </h1>
         <p className="lead">Open a run to see why it went the way it did.</p>
       </div>
-      {byMonth(list).map((month) => (
+      {byMonth(list).map((month, index, months) => (
         <section className="card" key={month.runs[0].id}>
-          <h2 className="title">{month.name}</h2>
+          <div className="month-head">
+            <h2 className="title">{month.name}</h2>
+            {/* A total only for a month that is all here: the last one may go on in the runs still to load. */}
+            {(index < months.length - 1 || !runs.hasNextPage) && (
+              <p className="month-total">
+                {month.runs.length === 1 ? '1 run' : `${month.runs.length} runs`},{' '}
+                {formatKm(month.runs.reduce((sum, run) => sum + run.distanceM, 0))}
+              </p>
+            )}
+          </div>
           <ul className="rows">
             {month.runs.map((run) => (
-              <Row key={run.id} run={run} />
+              <Row key={run.id} run={run} longest={run === far} />
             ))}
           </ul>
         </section>

@@ -3,11 +3,13 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { SESSION_COOKIE, signSession } from '../../server/lib/session.js'
+import { sessionCookieName, signSession } from '../../server/lib/session.js'
 import { createStore } from '../../server/store/index.js'
 import { createSampleStore } from '../../server/store/sample.js'
 import { makeRun } from './helpers/data.js'
 import { BASE, createBrowser, createTestApp, NOW, send } from './helpers/app.js'
+
+const SESSION_COOKIE = sessionCookieName(true)
 
 const SECRET = 's'.repeat(48)
 const HOUR_MS = 3_600_000
@@ -173,7 +175,7 @@ describe('STORE=sample', () => {
       assert.equal(saved.status, 201)
       // The answer to the save itself is right, whichever instance took it.
       assert.equal(saved.json.pain.status, 'stop')
-      assert.match(saved.headers['set-cookie'], /^sc_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=86400; Secure$/)
+      assert.match(saved.headers['set-cookie'], /^__Host-sc_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=86400; Secure$/)
       for (let round = 0; round < 3; round += 1) {
         for (const path of PATHS) {
           const answer = await next().get(path)

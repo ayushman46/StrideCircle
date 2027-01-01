@@ -110,7 +110,7 @@
   padding-block: calc(var(--space-1) / 2);
 }
 
-/* Our accuracy, Privacy: in the header only where there is room. They are always in the footer. */
+/* Plan check, Privacy: in the header only where there is room. They are always in the footer. */
 .quiet-link {
   display: none;
 }
@@ -125,6 +125,9 @@
   background: var(--surface);
   box-shadow: var(--shadow-1);
   color: var(--ink);
+  transition:
+    background-color var(--dur-press) var(--ease-soft),
+    color var(--dur-press) var(--ease-soft);
 }
 
 @media (hover: hover) {
@@ -135,6 +138,29 @@
 
 .icon-button:active {
   background: var(--sunken);
+}
+
+/*
+  In the header the button is quiet until the pointer or a finger finds it: no disc, no shadow, and its picture ends
+  on the same right edge as the cards below.
+*/
+.top .icon-button {
+  margin-inline-end: calc((var(--target) - 1.5rem) / -2 + var(--space-1));
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  .top .icon-button:hover {
+    background: var(--sunken);
+    color: var(--ink);
+  }
+}
+
+.top .icon-button:active {
+  background: var(--sunken);
+  color: var(--ink);
 }
 
 .icon {
@@ -177,6 +203,8 @@ main {
   gap: var(--space-2);
   max-width: var(--page);
   margin-inline: auto;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
 }
 
 .public .foot-inner {
@@ -228,6 +256,7 @@ main {
   padding: var(--space-1);
   border-radius: var(--radius-xl);
   background: var(--surface);
+  border: 1px solid var(--line);
   box-shadow: var(--shadow-3);
   pointer-events: auto;
 }
@@ -269,6 +298,11 @@ main {
 .tab[aria-current='page'] {
   background: var(--accent-soft);
   color: var(--accent-ink);
+}
+
+/* Where you are: the picture is drawn a little heavier too, so the place does not rest on colour alone. */
+.tab[aria-current='page'] .icon {
+  stroke-width: 2.25;
 }
 
 .tab:focus-visible {
@@ -404,8 +438,11 @@ main {
 /* Above every page of the sample: whose runs these are. In line with the page under it. */
 .sample-note {
   max-width: var(--page);
-  margin: 0 auto var(--space-2);
-  padding: var(--space-2) var(--space-1) 0;
+  margin: 0 auto var(--space-4);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+  color: var(--muted);
 }
 
 /* A title and a few words on the bare page, before the cards start. */
@@ -471,7 +508,7 @@ main {
   .has-tabs {
     --rail-top: 6.25rem;
     --rail-links: 16.5rem;
-    --rail-foot: 10.5rem;
+    --rail-foot: 12rem;
     --rail-height: calc(var(--rail-top) + var(--rail-links) + var(--rail-foot));
     display: grid;
     grid-template-columns: var(--rail-width) minmax(0, 1fr);
@@ -533,11 +570,13 @@ main {
     max-width: none;
     padding: 0;
     border-radius: 0;
+    border: 0;
     background: none;
     box-shadow: none;
   }
 
   .tab {
+    position: relative;
     display: flex;
     align-items: center;
     justify-items: start;
@@ -566,16 +605,32 @@ main {
     }
   }
 
+  /* Where you are, on the rail: a short pine line on the inner edge of the chosen row. */
+  .tab[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    inset: var(--space-3) auto var(--space-3) 0;
+    width: 3px;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+  }
+
   .tab:focus-visible {
     outline-offset: 2px;
     border-radius: var(--radius-md);
+  }
+
+  /* The line between the links and the small print is the rail's own; no second one across it. */
+  .has-tabs .foot-inner {
+    padding-top: calc(var(--space-4) - 1px);
   }
 
   .has-tabs > .foot {
     top: auto;
     bottom: min(0px, 100vh - var(--rail-height));
     align-self: end;
-    padding: var(--space-4) calc(var(--space-4) + var(--space-3)) var(--space-6);
+    /* The air above the small print is inside the line that .foot-inner draws, so the height named above still holds. */
+    padding: 0 calc(var(--space-4) + var(--space-3)) var(--space-6);
     font-size: var(--text-xs);
     line-height: var(--lh-xs);
   }
@@ -672,6 +727,16 @@ main {
 /* Shadows and tints are gone there, so the bar and the chosen tab get an edge and the system's own highlight. */
 @media (forced-colors: active) {
   .icon-button {
+    border: 1px solid CanvasText;
+  }
+
+  /* With its edge drawn, the button stands inside the gutter like everything else. */
+  .top .icon-button {
+    margin-inline-end: 0;
+  }
+
+  /* The tint of the sample note is gone here: a line keeps its words together. */
+  .sample-note {
     border: 1px solid CanvasText;
   }
 

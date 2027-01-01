@@ -1,6 +1,6 @@
 # Stride Circle architecture and contracts
 
-A runner links a watch account once and gets three plain answers: how far is safe today,
+A runner links a watch account once and gets three plain answers: how far to run today,
 why a run went the way it did, and what time they can honestly race.
 
 **Rule one: code works out every number and writes every sentence. No AI is used, and no runner data is sent to an AI service.**
@@ -10,9 +10,11 @@ why a run went the way it did, and what time they can honestly race.
 | Path | Job |
 | --- | --- |
 | `shared/engine/` | Pure functions. No I/O, no `Date.now()` (callers pass `nowIso`), no dependencies. |
-| `server/` | API: `app.js` (router), `routes/`, `store/`, `providers/`, `lib/`. |
+| `shared/import/` | Readers for run files. They need no Node, so the browser can use them too. |
+| `server/` | API: `app.js` (router), `routes/`, `store/`, `providers/`, `import/`, `lib/`. |
 | `api/index.js` | The only Vercel function. Hands every request to `server/app.js`. |
 | `src/` | React 19 + React Router + TanStack Query. Plain CSS. The build leaves three pages: see [The front page in the HTML](#the-front-page-in-the-html). |
+| `scripts/` | Database setup (`setup-database.js`) and the check before a release (`check-deploy.js`). |
 | `sql/` | Postgres schema. All tables start with `sc_`, so nothing in the old app is touched. |
 | `tests/` | `node --test`. No network, no real database, no real user data. |
 | `legacy/` | The previous Strava/groups app, archived unchanged. Never imported, linted or deployed. |
@@ -97,7 +99,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - **One distance.** `distanceM`, the kilometres and the fastest stretches are counted on the same metres: what the watch
     wrote, less GPS errors. A GPS error is a step faster than 8 m/s, more than 20 m of movement inside one pause, or a first
     reading too far out for its time. So a jump makes no record faster and no longest run longer: a 25 km run with a 2 km
-    jump is 25 km, for the safe distance, the week's advice, the plan, the explanation, the records and the race range alike.
+    jump is 25 km, for the distance limit, the week's advice, the plan, the explanation, the records and the race range alike.
     Before, the jump was taken out of the fastest stretches only.
   - **A gap in the signal is not a jump.** In a tunnel or under trees a watch repeats one distance and then writes the missing
     metres in one step. That step counts when the stretch it makes up for is no faster than running: up to 10 s without
@@ -133,12 +135,18 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     A race counts like any run. Past a marathon there is no limit to hold. `detail` says "Your longest run went up in the
     last 7 days, so we keep the limit at 12.1 km for now: that is our own caution, not a finding of the study."; the study
     behind the 10% did not look at this. `planned.level` is 'over' for a plan past a held limit, and the week does not ask for a
-    longer run while it is held. Plan check does not hold: it compares each run with the 30 days before it, so a plan
+    longer run while it is held. Plan check holds only in the week after one with no run: otherwise it compares each run with the 30 days before it, so a plan
     whose long runs grow faster than this can be within its guide and past Today's limit in the same week.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
   - `planned`: `{ km, jumpPct, level }`, level 'within' (<=10%), 'over' (10-30%), 'far_over' (>30-100%), 'double' (>100%).
-  - Claims allowed: "A bigger jump was linked with more injuries in one large study." Caveat says it is a guide, not a guarantee, and ends "It knows your runs, not your health."; in an answer not to run this is with the working, see "After pain". A recording held back as too fast to place is named with how to settle it, as on Race and Records: "If it was a race, open it and choose “This was a race”."
+  - What the study found (https://pmc.ncbi.nlm.nih.gov/articles/PMC12421110, 5,205 runners, overuse injuries): against a run no more
+    than 10% past the longest of 30 days, the injury rate was 64% higher after a jump of 10 to 30%, 52% after 30 to 100% and 128% past
+    100%. So it is a link for any jump past 10%, not a steady climb, and no text may say that risk grows with every step. A run
+    1 to 10% longer had 19% more, which could be chance, so staying within 10% is not shown to be without risk. 1,117 of the 1,311
+    overuse injuries came with no jump past 10%. The size of our levels below (10, 30, 100%) is the study's; what to do at each is ours.
+  - The sentence in the answers is "A bigger jump was linked with more injuries in one large study." It means a jump past 10% and overuse
+    injuries, and may not be made stronger. Caveat says it is a guide, not a guarantee, and ends "It knows your runs, not your health."; in an answer not to run this is with the working, see "After pain". A recording held back as too fast to place is named with how to settle it, as on Race and Records: "If it was a race, open it and choose “This was a race”."
   - Pain sets the answer by its stage, see "After pain" under `painPattern`. Stage `rest` sets `rest: true`: the headline says
     not to run and the UI hides the distance. `wait: true` is pain at stage `short` with no run in 30 days: there is nothing to
     start on until it has gone, so nothing asks for a first run.
@@ -170,8 +178,8 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
       rate was 15+ beats above usual. The room ends at what any race on file is worth over that distance, with 1.5% leeway per
       doubling between the two.
     - Middle: the time, less half the room and half of what heat and hills cost that day (at most 6%), plus half of what a break
-      costs (0.2% a day from day 10, at most 12%). A target of 30 km or more from a shorter effort adds 2% to 12%, by how short the
-      longest run is.
+      costs (0.2% a day from day 10, at most 12%). A target of 30 km or more from an effort under 30 km adds 2% to 12%, by how short
+      the longest run is, or what "A marathon from a shorter effort" below adds, whichever is more.
     - Spread: 3.5%, +1.5% per doubling between effort and target, +2% on a treadmill. Fast end: the room comes off first, then
       conditions and spread. Slow end: spread, +1% per 30 days of age, +up to 5% for a short longest run (10 km and up), scaled
       by (1 - 3 x room), plus the whole break cost. A race's age widens its fast end too; a training run's does not.
@@ -183,6 +191,26 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     shorter time or a faster pace; a slower effort of the same length in the same conditions changes nothing. One exception: an
     older race can open the fast end as far as that race alone would. `tests/engine/second-sum.test.js` holds these.
   - A recording of the last 90 days that was too fast to place (above) is no basis, and `detail` names it.
+  - A marathon from a shorter effort (under 30 km), from a target of 30 km on and in full at 42.2 km:
+    - From the paper (Vickers and Vertosick 2016, BMC Sports Sci Med Rehabil 8:26, 2,303 recreational runners): the formula did well
+      up to a half marathon, so shorter races keep 1.06. For a marathon from the longest shorter race, with 1.07, it was 10:09
+      too fast for the middle one of 156 runners and 10 minutes or more too fast for about half; 8 in 10 finished between 2:53
+      quicker and 30:24 slower than it said (Table 4). With the weekly distance added, errors were smaller. Its marathon runners
+      typically ran 64 km a week, and three in four ran 48 km or more.
+    - So the time is worked out with 1.07 and 5% is added at 64 km a week (10:09 of about 207 minutes; that middle is our estimate,
+      as the paper does not give it). The spread grows by 1.5% at the fast end and 3% at the slow end: from a half marathon 6.5%
+      and 8%. Laid over Table 4, a half marathon of three weeks ago and about 64 km a week gives a range that
+      holds about 83% of its runners, with the middle at 50%. `tests/engine/race.test.js` checks it. Other weekly distances were not
+      checked against real results.
+    - Our own judgement: 0.135% more for each kilometre a week under 64 and as much less for each over it, kept between 2% and 12%. The
+      slope follows the paper's one-race model as another site quotes it; its own file of formulas was not read. Also ours: the weekly
+      distance is the average of the last 90 days, or since the first run in them, and 48 km is assumed with under 4 weeks; the change from
+      30 to 42.2 km; the wider range from efforts shorter than a half; and that an effort of 30 km or more needs none of this.
+    - Confidence is never high. From a half it is medium at best, and low under 48 km a week, with an unknown weekly distance, or from
+      an effort more than 1.25 doublings away, such as a 10 km race. The caveat says that time was added.
+    - The study asked people who read a news site and its runners were faster than most. Real races will show if the range holds.
+    - Ranges already saved stay as they were, with the confidence they had. Each race is scored against what was said before it, so
+      results from before and after this change can differ. Nothing is worked out again.
   - The range is meant to hold about 8 in 10 races. `status`: 'ok'|'needs_input'. Room of 6% or more reads "we have not seen you
     run hard" with low confidence. Longest run under half the target distance (10 km and up) lowers confidence and adds a caveat.
 - `scorePredictions({ predictions, races })` -> `{ items: [{ raceRunId, distanceM, date, utcOffsetMin, lowSec, highSec, actualSec, inside, missSec, missPct, reconstructed }], hits, total }`
@@ -278,7 +306,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - `see_physio`: same area with pain >= 1 on 3+ separate days within 21 days, or 2+ days rising to >= 2, judged at every report, over the 21 days up to it so that a pattern does not come apart as its first day gets older; or pain 3 on any day. Both until a check-in without pain.
   - `runsBefore` (empty when that place was last reported more than 35 days ago): runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
 - `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: medical_stop, see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
-- `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the safe limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active, see "After pain"; `{ status: 'stop', days: [], headline, detail }` after a yes to chest pain.
+- `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the sensible limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active, see "After pain"; `{ status: 'stop', days: [], headline, detail }` after a yes to chest pain.
   - A hard effort (`test_effort`, a `quality` day) is offered only to a runner who already runs hard: two hard runs in the last
     42 days. A hard run is a race, a run the runner rated 8 or more, or one at 93% of their usual pace or quicker over at
     least three quarters of their usual distance. One quick kilometre is not a hard run. Never with any pain or a cleared
@@ -395,6 +423,20 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   event it has. The words avoid "run" and distances, also so that Plan check leaves the event out when it reads a calendar back in.
   The format is tested against RFC 5545. Importing it into Apple Calendar, Google Calendar and Outlook was not tried; a calendar may replace
   the alarm with its own default or tie the time to its own time zone.
+- An answer belongs to its week. When the runner chooses an earlier week, the answers that are ahead by that are put aside (`moveWeek`) and
+  come back with their weeks: only in this page, on the same day and while the lines up to there are the same. "I have finished week 3" drops them, so
+  week 3 is asked about anew. The longest run of the past 30 days and the one from before the plan are two questions, and neither fills in the other.
+- `PlanRest` says each new answer in its own live region. An answer that is already there when that part comes back onto the page (after a
+  question about the plan, or once a stop is over), or that only lost a line, is said by the page's `Announce`, which is on the page with a stop and without.
+  While the answer is below the window a button at its foot says so; nothing scrolls by itself.
+- "Well again, after being ill": the week of coming back gets no distance, no long run and no hard session in the list, the copied text or a changed
+  plan, and nothing later is measured against its runs. How to begin stands with the headline, above every distance, also after two weeks off.
+- After a week with no run the week that follows goes up one step at most (`checkPlan`), as Today holds its limit. Its hard sessions, by the words
+  of the plan, are left for later. A session with no distance is in the list as not checked.
+- A week with no run in a plan that names no days is 8 to 20 days. Then the day of the last run is asked for (`openGap`, `lastRun`), and "two weeks"
+  is said only when that day proves it. Not sure means no distance. Under two weeks the answer names the day up to which it holds.
+- A signed-in runner whom Today tells not to run gets that answer here too, and no distance (`OwnToday`).
+- The plan can be kept from the first check on. Without that it stays in memory while the site is open (`keepOpen`), and is gone with a reload.
 - "Use these changes in my plan" puts the changed distances in the box, so "As planned" next week means the changed run.
 - "“m” in a plan" may be miles, minutes or metres: the page asks (`needsM`). With lines that could not be read, no headline says that
   the whole plan is inside the guide.
@@ -481,7 +523,7 @@ No page reads a runner's whole history except the records and the download. `ser
 
 | Page | Reads | Why that is enough |
 | --- | --- | --- |
-| Today, Plan, Race, pain on Check in, saving ranges after a sync | Runs and check-ins of the last 150 days (`loadRunner`) | Safe distance looks back 30 days, the race range 90, and the last run is compared with the 120 days before it and may itself be four weeks old |
+| Today, Plan, Race, pain on Check in, saving ranges after a sync | Runs and check-ins of the last 150 days (`loadRunner`) | The distance limit looks back 30 days, the race range 90, and the last run is compared with the 120 days before it and may itself be four weeks old |
 | the same, for somebody back from a break | Also the 30 runs before those, when fewer than 30 of the loaded ones are older than 3 weeks | A break is judged by the last 12 starts and 10 distances before it. This is also the cheap check that older runs exist |
 | the same, with no check-in without pain in those months that is older than 22 days and not from their first 24 hours | Also every check-in before them | Sore pain, and pain that stopped a run, last until a check-in without pain, however long ago it was. Such a runner has few check-ins |
 | the same, with pain that goes on | Also check-ins further back while a spell of pain reaches the oldest one read, and the runs of the 38 days before it began | `painPattern` names the runs from the week before the pain first appeared, however long ago |
@@ -650,12 +692,16 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 | `INVITE_CODES` | Codes split by commas, 8 characters or more. When set, a new account needs one. Taking a code out also ends invites made with it. Empty: anybody can join |
 | `HOSTED_BY` | The company that runs the site, such as `Google Cloud`. The privacy page, the consent text and the download name it (`shared/host.js`). Read while the pages are built and again by the server. On Vercel it may stay empty. Anywhere else a site with real runners does not start without it, and a sample site says "Our hosting company" |
 | `GARMIN_WEBHOOK_SECRET` | One secret, or two split by a comma while changing it |
+| `API_BASE_URL` | Only when the API has an address of its own (`server/neon.js`): that https address. Brands send runners back to it. Empty: `APP_BASE_URL` |
+| `VITE_API_ORIGIN` | The same address, read while the pages are built: where they ask the API. Empty: the address of the pages |
 | `CRON_SECRET` | Without it the nightly job is refused, and the server says so in the log when it starts |
 
 ## HTTP API
 
-JSON. Errors: `{ error: { code, message } }`, message safe to show. Writes need a same-origin `Origin` header. Session cookie `sc_session`:
-HttpOnly, SameSite=Lax, Secure in production. It lasts 30 days from the last visit and at most 180 days from signing in.
+JSON. Errors: `{ error: { code, message } }`, message safe to show. Writes need a same-origin `Origin` header. Session cookie `__Host-sc_session`:
+HttpOnly, SameSite=Lax, Secure. That name keeps other sites under the same domain from planting one. Outside production it is `sc_session`, without
+Secure, and production never reads that name. The cookie of an attempt to link, `__Host-sc_oauth`, follows the same rule.
+The session lasts 30 days from the last visit and at most 180 days from signing in.
 
 | Route | Returns |
 | --- | --- |
@@ -771,7 +817,10 @@ sample runner: a visitor reads it straight from the HTML, before any script has 
   `plan-check.html` is the empty page with a title, description, picture and address of its own (`PLAN_CHECK` in `src/lib/site.js`),
   because a chat or a search engine reads the HTML without running a script. The body is still drawn in the browser.
   There is no `index.html`, because Vercel would serve it at `/` without looking at the rewrites.
-- **The host** gives `front.html` only at `/`, and only to a request without a `sc_session` cookie: `vercel.json` (`missing`), and
+- **The worked plan** on the front page is an invented plan, read and checked by the real code (`src/lib/planexample.js`). The build works
+  it out and puts only the finished words in the page (`planExample` in `vite.config.js`), because the reader of plans is larger than the
+  page.
+- **The host** gives `front.html` only at `/`, and only to a request without a `__Host-sc_session` cookie: `vercel.json` (`missing`), and
   `server/serve.js`, which also falls back to `app.html` when the page was built for another `STORE` than it runs with. Nobody without
   that cookie is signed in, so nobody who is signed in, or was told to stop running, is shown the made-up runner's distance.
   Both hosts give `plan-check.html` at `/plan-check`, to everybody. Every other address, and everybody with the cookie at `/`, gets
@@ -787,7 +836,7 @@ sample runner: a visitor reads it straight from the HTML, before any script has 
 - **For search engines**, a build that knows the address of the site (`builtOrigin`) also leaves `sitemap.xml` with the public pages, and
   a line in `robots.txt` that names it. Without an address there is neither, and no canonical link.
 - After a deployment, check it once from outside: `curl -s https://<site>/ | grep -c '<h1'` says 1, and the same with
-  `-H 'Cookie: sc_session=x'` says 0.
+  `-H 'Cookie: __Host-sc_session=x'` says 0.
 
 A runner's page still asks for its script only after `/api/me` has answered. Asking for both at once was tried and measured:
 Today came about 80 ms later and Runs no sooner, so it was left out.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { readTyped } from '../../src/lib/format.js'
 import { ownAnswer, ownProblem } from '../../src/lib/own.js'
 import { planWords } from '../../src/lib/words.js'
 
@@ -75,7 +76,18 @@ describe("a visitor's own limit on the front page", () => {
   it('says nothing until the distance can be read, and complains only about what cannot be a distance', () => {
     for (const typed of ['', ' ', ',', 'ten', '0', '0.2', '300', '99999999', '-4']) assert.equal(ownAnswer({ typed, now }), null, typed)
     for (const typed of ['', ' ', '8', '8.', '.', '0', '0,', '12,']) assert.equal(ownProblem(typed), false, typed)
-    for (const typed of ['ten', '0.2', '300', '99999999', '-4', '8 miles', '00']) assert.equal(ownProblem(typed), true, typed)
+    for (const typed of ['ten', '0.2', '300', '99999999', '-4', '8 m', '200 miles', '00']) assert.equal(ownProblem(typed), true, typed)
+  })
+
+  it('takes miles, as Plan check does, and says the limit in kilometres', () => {
+    for (const typed of ['6.2 miles', '6.2mi', '6,2 mile', ' 6.2 MI ']) {
+      const answer = ownAnswer({ typed, now })
+      assert.deepEqual([answer.longestKm, answer.limitKm], [9.98, 10.9], typed)
+      assert.equal(ownProblem(typed), false, typed)
+    }
+    assert.deepEqual(readTyped('9 mi'), { km: 14.48, said: '9 mi' })
+    assert.deepEqual(readTyped('8,5 km'), { km: 8.5, said: '8.5 km' })
+    assert.deepEqual(readTyped('200 mi'), { km: null, said: null }, 'over the limit once it is in kilometres')
   })
 
   it('never promises safety', () => {

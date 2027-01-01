@@ -130,7 +130,8 @@ function whatWasRun({ placed, longest, from, first, ran, unread, real }) {
  * With `from` and `ran` only the weeks from `from` on are checked, against what was really run before them
  * (`whatWasRun`). `first` is the plan's first week when that has no run we could read, and `unread` holds `{ week, pos }` of runs with no distance. Then `back` is true when that leaves nothing to compare with, and no run is judged. In that case the
  * fitted plan also climbs by no more than one step a week: once a run of a week is brought down, no later training run of
- * that week goes past it. Otherwise three short runs in a row could each add 10%.
+ * that week goes past it. Otherwise three short runs in a row could each add 10%. In the week after one with no run that holds from its
+ * first run on, also when each run alone is within the guide.
  *
  * `longest` is the longest run of the 30 days before the plan. It counts as done the day before the plan starts, so
  * it drops out after 30 days like any other run. The runs of the plan count as done as written.
@@ -162,6 +163,8 @@ export function checkPlan({ runs = [], longest = null, unit = 'km', from = null,
     const verdict = judge(run.dist, longestBefore(done, run.day), marathon)
     const inFit = judge(run.dist, longestBefore(fitted, run.day), marathon)
     let fit = inFit.state === 'past' && kind === 'run' ? inFit.guide : run.dist
+    // After a week with no run the limit is held for a week, as Today holds it: one step, and not one with every run.
+    if (from && run.week === from && ran[from - 1] === 0 && inFit.guide !== null && !stepOf.has(from)) stepOf.set(from, inFit.guide)
     if (from && kind === 'run') {
       fit = Math.min(fit, stepOf.get(run.week) ?? Infinity)
       if (fit < run.dist) stepOf.set(run.week, fit)

@@ -49,7 +49,7 @@ const SplitsChart = ({ splits }) => {
               </title>
             </rect>
             <rect
-              className="split-mark"
+              className={index === fastest && slow > fast ? 'split-mark fast' : index === slowest && slow > fast ? 'split-mark slow' : 'split-mark'}
               pointerEvents="none"
               x={`${(index + 0.14) * width}%`}
               y={y(split.sec) - MARK / 2}
@@ -76,7 +76,7 @@ const SplitsChart = ({ splits }) => {
           y={y(fast) - 13}
           textAnchor={anchor(fastest)}
         >
-          {formatClock(fast)}
+          {slow > fast ? `Fastest ${formatClock(fast)}` : formatClock(fast)}
         </text>
         {slow > fast && (
           <text
@@ -86,12 +86,13 @@ const SplitsChart = ({ splits }) => {
             y={y(slow) + 23}
             textAnchor={anchor(slowest)}
           >
-            {formatClock(slow)}
+            {`Slowest ${formatClock(slow)}`}
           </text>
         )}
       </svg>
       <p className="caution-note">
         Each mark is one kilometre. Higher is faster. The thin line is your average.
+        {slow > fast && ' The fastest and the slowest are named, and the slowest is hollow.'}
         {stopped && ' A small square means you stopped in that kilometre.'}
       </p>
       <Drawer label="Show every kilometre">

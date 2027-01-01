@@ -9,10 +9,12 @@ import { useMe, useSaveProfile } from '../lib/queries.js'
 import '../styles/pages/welcome.css'
 
 const STEPS = [
-  { title: 'How far have you run lately?', why: 'This sets how far is safe today. Your watch may not send older runs.' },
+  { title: 'How far have you run lately?', why: 'This sets your limit for today. Your watch may not send older runs.' },
   { title: 'Any recent race?', why: 'A finish time from the past 90 days lets us give you an honest range.' },
   { title: 'Any past injuries?', why: 'If you had one, we remind you to leave some room below the limit. It does not change any number.' },
 ]
+
+const LEFT = ['Two more after this one.', 'One more after this one.', 'This is the last one.']
 
 /** Where this question is among the three, for the eye. The words beside it say the same. */
 const Progress = ({ step }) => (
@@ -80,8 +82,9 @@ const Welcome = () => {
           {title}
         </h1>
         <p className="lead">{why}</p>
+        <p className="left small muted">{LEFT[step]}</p>
       </div>
-      <div className="card">
+      <div className="card" key={step}>
         {step === 0 && (
           <LongestForm
             initialKm={profile.declaredLongestKm}

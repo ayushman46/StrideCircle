@@ -164,3 +164,122 @@
     }
   }
 }
+
+/* ------------------------------------------------------------------ reading: the title, the draft note, links, where a link lands */
+
+.words-page .page-intro .lead {
+  max-width: var(--measure);
+}
+
+/* The draft note is the first thing on the page and is not to be read past: a clay bar down its side. */
+.words-page .draft-note {
+  max-width: none;
+  border-left: var(--space-1) solid var(--caution-solid);
+  font-weight: var(--weight-medium);
+}
+
+/* A link inside the words is seen without hovering: pine and underlined. */
+.words-page .part a {
+  color: var(--accent);
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .words-page .part a:hover {
+    color: var(--accent-press);
+    text-decoration-thickness: 2.5px;
+  }
+}
+
+.words-page .part h2 {
+  letter-spacing: var(--tracking-tight);
+  text-wrap: balance;
+}
+
+.words-page .part p,
+.words-page .part li {
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+/* The words a point opens with are its name: they are found by running an eye down the left edge. */
+.words-page .part li > strong:first-child {
+  color: var(--ink);
+  font-weight: var(--weight-strong);
+}
+
+/* The part a link in the list just led to: a pine bar beside its heading until the reader moves on. */
+.words-page .part:target > h2,
+.words-page .part > h2:focus {
+  box-shadow: calc(-1 * var(--space-3)) 0 0 calc(-1 * var(--space-2)) var(--accent);
+  outline: 0;
+}
+
+/* The list of parts is numbered, so a part can be named by its place. The headings are not touched. */
+.words-page .contents {
+  counter-reset: part;
+}
+
+.words-page .contents a {
+  gap: var(--space-3);
+  border-radius: var(--radius-xs);
+  transition: color var(--dur-press) var(--ease-soft), background-color var(--dur-press) var(--ease-soft);
+}
+
+.words-page .contents a::before {
+  counter-increment: part;
+  content: counter(part);
+  /* The list already says "1 of 13": the digit is for the eye only. The line above is for browsers without this form. */
+  content: counter(part) / '';
+  flex: none;
+  min-width: 1.25rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-body);
+}
+
+.words-page .contents a:active {
+  color: var(--accent-press);
+}
+
+@media (min-width: 65rem) {
+  .words-page .part h2 {
+    font-size: var(--text-2xl);
+    line-height: var(--lh-2xl);
+  }
+
+  .words-page .contents-side a {
+    margin-inline: calc(-1 * var(--space-2));
+    padding-inline: var(--space-2);
+  }
+
+  @media (hover: hover) {
+    .words-page .contents-side a:hover {
+      background: var(--sunken);
+      text-decoration: none;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .words-page .draft-note {
+    border-left-color: CanvasText;
+  }
+
+  .words-page .part:target > h2,
+  .words-page .part > h2:focus {
+    box-shadow: none;
+    text-decoration: underline;
+  }
+
+  /* The dash before a point is a filled shape, which this mode would drop. */
+  .words-page .part li::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

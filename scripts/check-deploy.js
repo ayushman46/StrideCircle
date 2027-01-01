@@ -5,38 +5,16 @@
  */
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { DATABASES, storeProblem, switchProblems } from '../server/lib/config.js'
-import { hostName } from '../shared/host.js'
+import { DATABASES, settingProblems } from '../server/lib/config.js'
 import { withDatabase } from '../server/store/postgres.js'
 
-const TIMEOUT_MS = 15_000
+export { settingProblems }
 
-const isBase64Of32Bytes = (value) =>
-  /^[A-Za-z0-9+/_-]+=*$/.test(value) && Buffer.from(value, 'base64').length === 32
+const TIMEOUT_MS = 15_000
 
 /** Every sc_ table the setup script creates, so a new table can never be forgotten here. */
 export const tablesIn = (sql) =>
   [...sql.matchAll(/^create table if not exists (?:public\.)?(sc_[a-z_]+)/gim)].map((match) => match[1])
-
-export const settingProblems = (env) => {
-  const problems = []
-  if (env.STORE !== 'sample' && !DATABASES[env.STORE]) problems.push('STORE must be "neon" or "supabase", or "sample" to show only the sample runner.')
-  if ((env.SESSION_SECRET ?? '').length < 32) problems.push('SESSION_SECRET is missing or shorter than 32 characters.')
-  const address = URL.canParse(env.APP_BASE_URL ?? '') ? new URL(env.APP_BASE_URL) : null
-  if (address?.protocol !== 'https:') problems.push('APP_BASE_URL must be the https address of the site.')
-  problems.push(...switchProblems(env))
-  if (DATABASES[env.STORE]) {
-    const problem = storeProblem(env)
-    if (problem) problems.push(problem)
-    const keys = (env.TOKEN_ENCRYPTION_KEY ?? '').split(',') // "<new>,<old>" while one replaces the other
-    if (keys.length > 2 || !keys.every((key) => isBase64Of32Bytes(key.trim()))) problems.push('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64.')
-    // It opens the nightly job and /api/status, and wrong guesses are not counted, so it has to be long.
-    if ((env.CRON_SECRET ?? '').length < 32) problems.push('CRON_SECRET is missing or shorter than 32 characters. Create one with: openssl rand -hex 32')
-    if (!/^[^\s@]+@[^\s@]+$/.test(env.VITE_CONTACT_EMAIL ?? '')) problems.push('VITE_CONTACT_EMAIL is missing. Real runners need someone to write to.')
-    if (!hostName(env)) problems.push('HOSTED_BY is missing. Set it to the company that runs the site, for example Google Cloud: the privacy page has to name it.')
-  }
-  return problems
-}
 
 /** Every column that came after the first release, as [table, column]. A database made before it does not have it. */
 export const addedColumnsIn = (sql) =>

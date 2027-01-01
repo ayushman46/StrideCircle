@@ -1,7 +1,13 @@
 import { hmac, safeEqual } from './crypto.js'
 
-export const SESSION_COOKIE = 'sc_session'
-export const OAUTH_COOKIE = 'sc_oauth'
+/**
+ * In production a browser takes `__Host-` only over https, from this very host and for all of it, so no other site under
+ * the same domain can plant one. The plain name is never read there: a planted one would sign a runner in as somebody
+ * else. Browsers refuse `__Host-` without Secure, so the two always go together. vercel.json names it as well.
+ */
+export const sessionCookieName = (secure) => (secure ? '__Host-sc_session' : 'sc_session')
+/** The same for an attempt to link a watch: a planted one would finish somebody else's sign-in in this browser. */
+export const oauthCookieName = (secure) => (secure ? '__Host-sc_oauth' : 'sc_oauth')
 export const INVITE_COOKIE = 'sc_invite'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -31,15 +37,19 @@ export const verifySession = (token, secret, nowMs) => {
   }
 }
 
+// Only what HTTP calls a space. trim() takes more away, such as a no-break space, and would turn a name that a sibling
+// site may plant ("\u00a0__Host-sc_session") into ours.
+const trimmed = (text) => text.replace(/^[ \t]+|[ \t]+$/g, '')
+
 export const parseCookies = (header) => {
   const cookies = {}
   if (typeof header !== 'string') return cookies
   for (const part of header.split(';')) {
     const at = part.indexOf('=')
     if (at < 1) continue
-    const name = part.slice(0, at).trim()
+    const name = trimmed(part.slice(0, at))
     if (Object.hasOwn(cookies, name)) continue
-    const raw = part.slice(at + 1).trim()
+    const raw = trimmed(part.slice(at + 1))
     try {
       cookies[name] = decodeURIComponent(raw)
     } catch {
@@ -62,7 +72,7 @@ const cookie = (name, value, { path, maxAgeSec, secure }) =>
 /** `from` is when the runner signed in. A renewed cookie carries it along unchanged. */
 export const sessionCookie = (userId, { secret, secure, nowMs, from = nowMs }) => {
   const exp = Math.min(nowMs + SESSION_MS, from + MAX_SESSION_MS)
-  return cookie(SESSION_COOKIE, signSession({ uid: userId, iat: nowMs, exp, from }, secret), {
+  return cookie(sessionCookieName(secure), signSession({ uid: userId, iat: nowMs, exp, from }, secret), {
     path: '/',
     maxAgeSec: Math.floor((exp - nowMs) / 1000),
     secure,
@@ -82,7 +92,7 @@ export const isCurrent = (session, user) =>
 export const sampleCookie = (userId, { secret, secure, nowMs, tz = 0 }) => {
   // `tz` is the visitor's minutes east of UTC, which the sample's days are built around. Left out when it is 0.
   const payload = { uid: userId, iat: nowMs, exp: nowMs + SAMPLE_SESSION_MS, sample: true, ...(tz ? { tz } : {}) }
-  return cookie(SESSION_COOKIE, signSession(payload, secret), { path: '/', maxAgeSec: SAMPLE_SESSION_MS / 1000, secure })
+  return cookie(sessionCookieName(secure), signSession(payload, secret), { path: '/', maxAgeSec: SAMPLE_SESSION_MS / 1000, secure })
 }
 
 /** How many chest check-ins, and how many removed ones, a sample's cookie carries. A visitor makes these by hand. */
@@ -108,19 +118,19 @@ export const sampleCookieWith = (session, { stop, said, gone }, { secret, secure
     ...(said.length ? { said: said.slice(-MAX_SAMPLE_SAID) } : {}),
     ...(gone.length ? { gone: gone.slice(-MAX_SAMPLE_GONE) } : {}),
   }
-  return cookie(SESSION_COOKIE, signSession(payload, secret), {
+  return cookie(sessionCookieName(secure), signSession(payload, secret), {
     path: '/', maxAgeSec: Math.max(1, Math.floor((session.exp - nowMs) / 1000)), secure,
   })
 }
 
-export const clearSessionCookie = ({ secure }) => cookie(SESSION_COOKIE, '', { path: '/', maxAgeSec: 0, secure })
+export const clearSessionCookie = ({ secure }) => cookie(sessionCookieName(secure), '', { path: '/', maxAgeSec: 0, secure })
 
 /** Sessions last 30 days from the last visit, so someone who comes back each week stays signed in. */
 export const shouldRenew = (session, nowMs) => !session.sample && nowMs - session.iat > RENEW_AFTER_MS
 
-const OAUTH_PATH = '/api/connect'
+// For the whole site, because `__Host-` allows no narrower path.
 export const oauthCookie = (sealed, { secure, maxAgeSec }) =>
-  cookie(OAUTH_COOKIE, sealed, { path: OAUTH_PATH, maxAgeSec, secure })
+  cookie(oauthCookieName(secure), sealed, { path: '/', maxAgeSec, secure })
 export const inviteCookie = (sealed, { secure, maxAgeSec }) => cookie(INVITE_COOKIE, sealed, { path: '/api', maxAgeSec, secure })
 export const clearInviteCookie = ({ secure }) => cookie(INVITE_COOKIE, '', { path: '/api', maxAgeSec: 0, secure })
-export const clearOauthCookie = ({ secure }) => cookie(OAUTH_COOKIE, '', { path: OAUTH_PATH, maxAgeSec: 0, secure })
+export const clearOauthCookie = ({ secure }) => cookie(oauthCookieName(secure), '', { path: '/', maxAgeSec: 0, secure })

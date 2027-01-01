@@ -39,7 +39,7 @@ const More = () => {
         <h1>More</h1>
       </div>
       {GROUPS.map(([name, links]) => (
-        <section className="card" key={name}>
+        <section className="more-group" key={name}>
           <h2 className="eyebrow">{name}</h2>
           <ul className="more-links">
             {links.map(([to, title, sub, Icon]) => (

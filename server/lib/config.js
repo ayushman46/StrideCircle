@@ -1,3 +1,4 @@
+import { hostName } from '../../shared/host.js'
 import { readDatabaseUrl } from '../store/postgres.js'
 
 export const isProduction = (env) => env.NODE_ENV === 'production' || env.VERCEL_ENV === 'production'
@@ -65,6 +66,33 @@ export const storeProblem = (env) => {
   return choice === 'memory' ? null : 'STORE must be memory, neon or supabase, or sample to show only the sample runner.'
 }
 
+const isBase64Of32Bytes = (value) =>
+  /^[A-Za-z0-9+/_-]+=*$/.test(value) && Buffer.from(value, 'base64').length === 32
+
+/**
+ * What a site that visitors use must not start with. Stricter than readConfig below: asked before a production build, and by
+ * every server that runs in production (serve.js, neon.js).
+ */
+export const settingProblems = (env) => {
+  const problems = []
+  if (env.STORE !== 'sample' && !DATABASES[env.STORE]) problems.push('STORE must be "neon" or "supabase", or "sample" to show only the sample runner.')
+  if ((env.SESSION_SECRET ?? '').length < 32) problems.push('SESSION_SECRET is missing or shorter than 32 characters.')
+  const address = URL.canParse(env.APP_BASE_URL ?? '') ? new URL(env.APP_BASE_URL) : null
+  if (address?.protocol !== 'https:') problems.push('APP_BASE_URL must be the https address of the site.')
+  problems.push(...switchProblems(env))
+  if (DATABASES[env.STORE]) {
+    const problem = storeProblem(env)
+    if (problem) problems.push(problem)
+    const keys = (env.TOKEN_ENCRYPTION_KEY ?? '').split(',') // "<new>,<old>" while one replaces the other
+    if (keys.length > 2 || !keys.every((key) => isBase64Of32Bytes(key.trim()))) problems.push('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64.')
+    // It opens the nightly job and /api/status, and wrong guesses are not counted, so it has to be long.
+    if ((env.CRON_SECRET ?? '').length < 32) problems.push('CRON_SECRET is missing or shorter than 32 characters. Create one with: openssl rand -hex 32')
+    if (!/^[^\s@]+@[^\s@]+$/.test(env.VITE_CONTACT_EMAIL ?? '')) problems.push('VITE_CONTACT_EMAIL is missing. Real runners need someone to write to.')
+    if (!hostName(env)) problems.push('HOSTED_BY is missing. Set it to the company that runs the site, for example Google Cloud: the privacy page has to name it.')
+  }
+  return problems
+}
+
 const MIN_CODE = 8
 /** The invite codes, or a problem. A setting that is there but holds no code must not open the site to everybody. */
 const readInviteCodes = (env) => {
@@ -99,6 +127,9 @@ export const readConfig = (env, { ownStore = false } = {}) => {
   }
   const baseUrl = env.APP_BASE_URL ? parseAddress(env.APP_BASE_URL) : null
   if (env.APP_BASE_URL && !baseUrl) problems.push('APP_BASE_URL is not a valid address.')
+  // Only when the API has an address of its own, apart from the pages (server/neon.js).
+  const apiUrl = env.API_BASE_URL ? parseAddress(env.API_BASE_URL) : baseUrl
+  if (env.API_BASE_URL && !apiUrl) problems.push('API_BASE_URL is not a valid address.')
   const invites = readInviteCodes(env)
   problems.push(invites.problem, ...switchProblems(env))
   const found = problems.filter(Boolean)
@@ -108,6 +139,7 @@ export const readConfig = (env, { ownStore = false } = {}) => {
     sessionSecret: env.SESSION_SECRET,
     encryptionKey,
     baseUrl,
+    apiUrl,
     sampleOnly,
     inviteCodes: sampleOnly ? [] : invites.inviteCodes, // nobody can start an account there anyway
     demoMode: sampleOnly || isOn(env.DEMO_MODE),

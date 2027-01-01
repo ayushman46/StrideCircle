@@ -5,7 +5,7 @@ import { HttpError, notFound, readJsonBody } from './lib/http.js'
 import { createInvites } from './lib/invites.js'
 import { createSampleOpener } from './lib/sample.js'
 import {
-  isCurrent, parseCookies, sessionCookie, SESSION_COOKIE, shouldRenew, signedInAt, verifySession,
+  isCurrent, parseCookies, sessionCookie, sessionCookieName, shouldRenew, signedInAt, verifySession,
 } from './lib/session.js'
 import { getProvider as defaultGetProvider, listProviders as defaultListProviders } from './providers/index.js'
 import { routes } from './routes/index.js'
@@ -136,7 +136,7 @@ export const createApp = ({
   const loadUser = async (req, options, startedMs) => {
     const cookies = parseCookies(req.headers.cookie)
     if (options.auth === 'none') return { cookies, user: null, session: null }
-    const session = verifySession(cookies[SESSION_COOKIE], config.sessionSecret, startedMs)
+    const session = verifySession(cookies[sessionCookieName(ctx.cookies.secure)], config.sessionSecret, startedMs)
     const found = session ? await (openSample ? openSample(session) : store.getUser(session.uid)) : null
     const user = found && isCurrent(session, found) ? found : null
     if (!user && options.auth !== 'optional') {

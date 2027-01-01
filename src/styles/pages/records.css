@@ -79,6 +79,7 @@
   line-height: var(--lh-2xl);
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-tight);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The watch's version is the one to trust less, so it is the quieter of the two. */
@@ -111,11 +112,64 @@
   margin-bottom: calc(var(--space-3) * -1);
 }
 
+/* ------------------------------------------------------------------ the table of figures */
+
+/* Not a second box under the answer: a table on the paper, a rule over it and a hairline between distances. */
+.records-page .aside > .card {
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: 2px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.records-page .rows > li > .title {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.records-page .record-times .quiet .record-time {
+  font-size: var(--text-xl);
+  line-height: var(--lh-2xl);
+  font-weight: var(--weight-medium);
+}
+
+/* With room, the distance is a column of its own on the left and the eye runs down the times. On the desk the table
+   stands beside the answer and is narrow again, so the distance goes back over its times. */
+@media (min-width: 26rem) and (max-width: 64.99rem) {
+  .records-page .rows > li {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    column-gap: var(--space-4);
+    align-items: start;
+  }
+
+  .records-page .rows > li > * {
+    grid-column: 2;
+  }
+
+  .records-page .rows > li > .title {
+    grid-column: 1;
+    grid-row: 1;
+    padding-top: var(--space-1);
+  }
+
+  .records-page .rows > li > .record-times {
+    grid-row: 1;
+    margin-top: 0;
+  }
+}
+
 /* ------------------------------------------------------------------ desk */
 
 @media (min-width: 65rem) {
   /* A little more room beside the answer than other pages give, so two times and their labels fit side by side. */
   .records-page {
-    --aside: 23rem;
+    --aside: 27rem;
   }
 }

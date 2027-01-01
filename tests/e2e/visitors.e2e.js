@@ -36,7 +36,7 @@ test('public pages open without an account', async ({ page }) => {
 test('a visitor gets their own limit on the front page, with no account and nothing sent', async ({ page }) => {
   await page.goto('/')
   const tool = page.locator('.hero-tool')
-  const longest = page.getByLabel('Your longest run in the past month')
+  const longest = page.getByLabel('Your longest run in the past 30 days')
   // Before anything is typed the boxes hold the made-up runner's numbers, and the page says so.
   await expect(longest).toHaveValue('10.4')
   await expect(page.getByLabel('What does your plan say today?')).toHaveValue('14')
@@ -63,15 +63,29 @@ test('a visitor gets their own limit on the front page, with no account and noth
   await expect(tool.getByText('Date of that run')).toHaveCount(0)
   await expect(tool).not.toContainText(/\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/)
 
-  // What cannot be a distance is said plainly, and an empty box brings the example back.
+  // What cannot be a distance is said plainly, and then there is no answer: not the made-up runner's either.
+  const noAnswer = async () => {
+    await expect(tool.getByRole('heading', { level: 2 })).toHaveText('Type your longest run to see how far today.')
+    await expect(tool).not.toContainText(/\d+\.\d\s?km|sensible limit|big jump|Inside the limit/)
+    await expect(tool.locator('figure')).toHaveCount(0)
+  }
   for (const junk of ['ten', '0.2', '99999']) {
     await longest.fill(junk)
     await expect(tool.getByText('Enter a distance from 0.5 to 250 kilometres, such as 8 or 8.5.')).toBeVisible()
+    await noAnswer()
   }
   await longest.fill('')
-  await expect(tool.getByText('A made-up runner’s numbers. Type your own.')).toBeVisible()
+  await noAnswer()
   await expect(tool.getByText('Enter a distance from 0.5 to 250 kilometres')).toHaveCount(0)
-  await expect(tool.getByRole('heading', { level: 2 })).toHaveText('Up to 11.4 km is a sensible limit today.')
+
+  // The same box still has the keyboard, and takes miles in both.
+  await expect(longest).toBeFocused()
+  await longest.pressSequentially('6.2 miles')
+  await page.getByLabel('What does your plan say today?').fill('9 mi')
+  await expect(heading(page)).toContainText('9 mi')
+  await expect(tool.getByText('6.2 mi is 9.98 km, and 9 mi is 14.48 km. The answer is in kilometres.')).toBeVisible()
+  await expect(tool.getByRole('heading', { level: 2 })).toHaveText('Up to 10.9 km is a sensible limit today.')
+  await expect(tool.getByText('14.48 km is a big jump today.')).toBeVisible()
 
   expect(sent, 'requests while typing').toEqual([])
   expect(await page.context().cookies(), 'cookies').toEqual([])

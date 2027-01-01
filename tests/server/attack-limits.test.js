@@ -111,7 +111,8 @@ describe('a run dated in the future', () => {
     const today = (await runner.get('/today')).json
     assert.equal(today.lastRun.run.providerRunId, 'run-1')
     assert.equal(today.safe.longestKm, 8)
-    assert.ok(!JSON.stringify((await runner.get('/records')).json).includes('2099'))
+    // With the dash: an id is random and may hold the digits.
+    assert.ok(!JSON.stringify((await runner.get('/records')).json).includes('2099-'))
   })
 })
 

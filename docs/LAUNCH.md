@@ -50,7 +50,7 @@ The database is [Neon](https://neon.com). The earlier Supabase project no longer
    privacy page names it. Leave Auth and the Data API off: the site does not use them.
 2. Press **Connect**, keep **Connection pooling** on, and copy the connection string. It contains the password and opens everything.
    Only you and the server may have it: never put it in a chat, an e-mail or the repository.
-3. On your computer, put it in `temp-app/.env.local` as one line, `DATABASE_URL=postgresql://...`. Git ignores that file.
+3. On your computer, put it in `.env.local` as one line, `DATABASE_URL=postgresql://...`. Git ignores that file.
 4. Run `npm run db:setup`. It makes the tables, checks them and says `The database is ready: 12 tables.` It can be run again safely, and it
    also brings an older database up to date without losing rows. **Run it again whenever a release changes `sql/001_stride_circle.sql`,
    before that release is published.** Once there are many runs, do that in a quiet hour: adding a column can lock the runs for some seconds.

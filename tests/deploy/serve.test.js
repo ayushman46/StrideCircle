@@ -10,11 +10,12 @@ import path from 'node:path'
 import { after, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
+import { createApp } from '../../server/app.js'
 import { createAddressReader, createSite, nextNight, pickEncoding, readNightly } from '../../server/serve.js'
 import { sealTokens } from '../../server/lib/crypto.js'
 import { readEncryptionKey } from '../../server/lib/config.js'
 import { CONSENT_VERSION } from '../../server/lib/consents.js'
-import { SESSION_COOKIE } from '../../server/lib/session.js'
+import { sessionCookieName } from '../../server/lib/session.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSampleStore } from '../../server/store/sample.js'
 import { createFakeProvider } from '../server/helpers/app.js'
@@ -156,17 +157,17 @@ describe('pages', () => {
   it('gives the drawn front page at "/" to a visitor without a session, and the empty page to one who has a session', async () => {
     const site = await startSample()
     for (const url of ['/', '/?deleted=1']) {
-      const stranger = await site.request(url, { headers: { cookie: 'theme=dark; sc_sessionx=1' } })
+      const stranger = await site.request(url, { headers: { cookie: 'theme=dark; __Host-sc_sessionx=1; sc_session=planted' } })
       assert.equal(stranger.text, DRAWN, url)
       assert.equal(stranger.headers['cache-control'], 'no-store')
       assert.equal(stranger.headers['content-type'], 'text/html; charset=utf-8')
     }
     assert.equal((await site.request('/')).text, DRAWN)
     const { cookie } = await openSampleRunner(site)
-    assert.match(cookie, /^sc_session=/)
+    assert.match(cookie, /^__Host-sc_session=/)
     assert.equal((await site.request('/', { headers: { cookie } })).text, EMPTY)
     // Whatever the cookie holds: the server that answers /api/me decides who it is, the page only must not guess.
-    assert.equal((await site.request('/', { headers: { cookie: 'a=b; sc_session=expired-or-forged' } })).text, EMPTY)
+    assert.equal((await site.request('/', { headers: { cookie: 'a=b; __Host-sc_session=expired-or-forged' } })).text, EMPTY)
     assert.equal((await site.request('/', { method: 'HEAD' })).headers['content-length'], String(DRAWN.length))
   })
 
@@ -206,7 +207,7 @@ describe('pages', () => {
   it('reads the same cookie as vercel.json, which makes the same choice on Vercel', async () => {
     const { rewrites } = JSON.parse(fs.readFileSync(path.join(repo, 'vercel.json'), 'utf8'))
     const front = rewrites.find((rule) => rule.destination === '/front.html')
-    assert.deepEqual(front, { source: '/', missing: [{ type: 'cookie', key: SESSION_COOKIE }], destination: '/front.html' })
+    assert.deepEqual(front, { source: '/', missing: [{ type: 'cookie', key: sessionCookieName(true) }], destination: '/front.html' })
     // Vercel takes the first rewrite that fits, so the one for every address has to come after it.
     assert.ok(rewrites.indexOf(front) < rewrites.findIndex((rule) => rule.destination === '/app.html'))
   })
@@ -334,6 +335,36 @@ describe('API', () => {
     assert.equal(chunked.status, 413)
     assert.equal(chunked.headers.connection, 'close')
     assert.equal((await site.request('/health')).status, 200)
+  })
+
+  it('goes on after a visitor who leaves half way through a body, here and in the function for Vercel', async () => {
+    const ours = await start()
+    // api/index.js hands Node's own request to the same app, with nothing in between.
+    const app = createApp({ env: { ...secrets(), DEMO_MODE: 'true' }, store: createMemoryStore(), logger: { error() {} } })
+    const plain = http.createServer(app)
+    await once(plain.listen(0, '127.0.0.1'), 'listening')
+    const loose = []
+    const note = (error) => loose.push(error.code ?? error.message)
+    process.on('uncaughtException', note)
+    try {
+      for (const port of [ours.port, plain.address().port]) {
+        for (const origin of [ORIGIN, 'https://evil.example']) {
+          const socket = net.connect(port, '127.0.0.1')
+          socket.on('error', () => {})
+          await once(socket, 'connect')
+          socket.write(`POST /api/demo HTTP/1.1\r\nHost: x\r\nOrigin: ${origin}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"utc`)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          socket.resetAndDestroy()
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        assert.equal((await request(port, '/api/me')).status, 200)
+      }
+    } finally {
+      process.off('uncaughtException', note)
+      plain.closeAllConnections()
+      plain.close()
+    }
+    assert.deepEqual(loose, [])
   })
 
   it('gives up on an answer that takes too long, and survives the late one', async () => {

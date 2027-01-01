@@ -1,25 +1,52 @@
 /* More. Everything here starts with .more-page: a page's stylesheet stays loaded after the visitor moves on. */
 
+/* Two lists on the bare page, not two boxes: the name of the group, a line, then the rows. */
+.more-page .more-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding-inline: var(--space-1);
+}
+
+.more-page .more-group + .more-group {
+  margin-top: var(--space-5);
+}
+
 .more-page .more-links {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-}
-
-.more-page .more-links > li + li {
   border-top: 1px solid var(--line);
 }
 
-/* The whole row is the link. */
+.more-page .more-links > li {
+  border-bottom: 1px solid var(--line);
+}
+
+/* The whole row is the link. Its tint on hover and press reaches a little past the words. */
 .more-page .run-row {
-  padding: var(--space-3) 0;
+  margin-inline: calc(var(--space-2) * -1);
+  padding: var(--space-3) var(--space-2);
   border-radius: var(--radius-sm);
+  transition: background-color var(--dur-press) var(--ease-soft);
 }
 
-.more-page .more-links > li:last-child .run-row {
-  padding-bottom: 0;
+@media (hover: hover) {
+  .more-page .run-row:hover {
+    background: var(--sunken);
+  }
 }
 
-/* The first row brings its own air, so the name of the group stays close to it. */
-.more-page .more-links {
-  margin-top: calc(var(--space-2) * -1);
+.more-page .run-row:active {
+  background: var(--sunken);
+}
+
+.more-page .run-row .glyph {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+@media (min-width: 65rem) {
+  .more-page .more-group + .more-group {
+    margin-top: 0;
+  }
 }

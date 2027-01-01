@@ -2,8 +2,9 @@
 
 [![checks](https://github.com/ayushman46/StrideCircle/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ayushman46/StrideCircle/actions/workflows/ci.yml)
 
-**Stride Circle gives runners a plain second opinion on their training.** Link a running watch once and get three answers:
-how far is safe today, why a run went the way it did, and what time you can honestly race.
+**Stride Circle gives runners a plain second opinion on their training.** Paste a training plan
+and see which runs jump too far, free and with no account. Once watches can be linked, it also says how far to run today, why a
+run went the way it did, and what time you can honestly race.
 
 **Try it:** [stridecircle.vercel.app](https://stridecircle.vercel.app)
 
@@ -27,7 +28,7 @@ The study shows a link, not a cause. Stride Circle uses it as a guide and says s
 
 | Question | Answer |
 | --- | --- |
-| **How far is safe today?** | The longest run of the past 30 days plus 10%, raised at most once in 7 days. Type in the distance your plan asks for and see how big a jump it is |
+| **Is today's run too far?** | A sensible limit, not a promise: the longest run of the past 30 days plus 10%, raised at most once in 7 days. Type in the distance your plan asks for and see how big a jump it is |
 | **Why did that run go that way?** | Compares a run with your own similar runs and names the likely reasons, such as hills, heat, effort, stops or short sleep. If the data does not explain it, it says that |
 | **What can I honestly race?** | A time range, not a single hopeful number. Each range is saved, so it can be compared with the real result later |
 

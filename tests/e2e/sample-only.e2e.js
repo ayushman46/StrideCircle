@@ -1,5 +1,5 @@
 import { expect, test } from './support/fixtures.js'
-import { heading, nav } from './support/steps.js'
+import { getAs, heading, nav } from './support/steps.js'
 
 // The first public version of the site: no database, no watches, only invented runners.
 test.use({ siteEnv: { STORE: 'sample' } })
@@ -13,12 +13,21 @@ async function openSample(page) {
   await expect(heading(page)).toContainText('km')
 }
 
-test('sample only: the landing page leads with the sample and says linking is not open', async ({ page }) => {
+test('sample only: the landing page leads with Plan check, offers the sample and says linking is not open', async ({ page }) => {
   const response = await page.goto('/')
   expect(response.headers()['content-security-policy']).toContain("script-src 'self'")
   await expect(heading(page)).toContainText('Is that too far today?')
-  await expect(page.getByText('Linking a watch is not open yet. The sample runner shows every answer.')).toBeVisible()
+  await expect(page.getByText('Linking a watch is not open yet.')).toBeVisible()
   await expect(page.getByRole('banner').getByRole('link', { name: 'Link your watch' })).toHaveCount(0)
+  // On a small phone the one solid button is in the first screen, before the sample runner.
+  await page.setViewportSize({ width: 320, height: 568 })
+  const main = page.getByRole('main')
+  const lead = main.getByRole('link', { name: 'Check your plan' }).first()
+  await expect(lead).toHaveClass('button')
+  await expect(lead).toBeInViewport({ ratio: 1 })
+  const sample = main.getByRole('button', { name: 'Try a sample runner' }).first()
+  await expect(sample).toHaveClass('button tonal')
+  expect((await sample.boundingBox()).y).toBeGreaterThan((await lead.boundingBox()).y)
   await page.getByLabel('What does your plan say today?').fill('6')
   await expect(heading(page)).toContainText('6 km')
 })
@@ -32,7 +41,7 @@ test('sample only: every page opens with answers, by menu and by address', async
     await nav(page, name).click()
     await expect(heading(page)).toHaveText(text)
   }
-  const { runs } = await (await page.request.get('/api/runs')).json()
+  const { runs } = await (await getAs(page, '/api/runs')).json()
   for (const [path, text] of [
     ['/today', /km/], ['/runs', /You ran/], [`/runs/${runs[0].id}`, /./], ['/race', /honestly aim for/], ['/records', /without stopping is/],
     ['/check-in', 'How does your body feel?'], ['/plan', 'A simple plan for the next 7 days'], ['/settings', 'Settings'],
@@ -44,9 +53,9 @@ test('sample only: every page opens with answers, by menu and by address', async
     expect(new URL(page.url()).pathname).toBe(path)
   }
   const [cookie] = await context.cookies()
-  // For WebKit the proxy takes the word Secure off, see support/door.js.
+  // For WebKit the proxy takes the word Secure off and changes the name, see support/door.js.
   const secure = browserName !== 'webkit'
-  expect(cookie).toMatchObject({ name: 'sc_session', httpOnly: true, secure, sameSite: 'Lax' })
+  expect(cookie).toMatchObject({ name: secure ? '__Host-sc_session' : 'door-sc_session', httpOnly: true, secure, sameSite: 'Lax' })
   expect(brands.state.calls, 'no brand or weather service is called').toEqual([])
 })
 

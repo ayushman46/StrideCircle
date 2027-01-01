@@ -108,3 +108,83 @@
     line-height: inherit;
   }
 }
+
+/* ------------------------------------------------------------------ figures in a column, rows that answer a press */
+
+.runs-page .run-row .dist,
+.runs-page .run-row .time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Every distance ends at the same edge, so the eye runs down one column. */
+.runs-page .run-row .dist {
+  justify-content: flex-end;
+  min-width: 5.5rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.runs-page .run-row {
+  border-radius: var(--radius-xs);
+  transition: background-color var(--dur-press);
+}
+
+.runs-page .run-row:active {
+  background: var(--accent-soft);
+}
+
+/* The longest run on the page: said in words, and its distance stands on the tint. */
+.runs-page .run-row.longest .dist {
+  color: var(--accent-ink);
+  font-weight: var(--weight-strong);
+}
+
+.runs-page .run-row.longest .notes > span:first-child {
+  color: var(--accent-ink);
+  font-weight: var(--weight-medium);
+}
+
+.runs-page .month-head > .title {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+@container beside-rail (min-width: 48rem) {
+  .runs-page .run-row.longest .notes > span:first-child {
+    justify-self: start;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-xs);
+    background: var(--accent-soft);
+  }
+}
+
+/* On a phone the name follows the time on the same line. Only as a column of its own is it cut after two lines. */
+.runs-page .run-row .when .names {
+  display: inline;
+}
+
+@container beside-rail (min-width: 48rem) {
+  .runs-page .run-row .when .names {
+    display: -webkit-box;
+  }
+}
+
+/* The month and what it came to, on one line while there is room. */
+.runs-page .month-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.runs-page .month-total {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+}

@@ -44,3 +44,13 @@ export async function checkForRuns(page) {
   await page.getByRole('button', { name: 'Check for new runs' }).click()
   await expect(page.getByRole('button', { name: 'Check for new runs' })).toBeEnabled()
 }
+
+/**
+ * A request with the page's own cookies, past the page itself. For WebKit the proxy gives `__Host-` cookies another name
+ * inside the browser (support/door.js). This request does not go through the proxy, so they get their real name back.
+ */
+export async function getAs(page, path) {
+  const jar = await page.context().cookies()
+  const cookie = jar.map(({ name, value }) => `${name.replace(/^door-/, '__Host-')}=${value}`).join('; ')
+  return page.request.get(path, cookie ? { headers: { cookie } } : {})
+}

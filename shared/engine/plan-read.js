@@ -9,6 +9,7 @@
 //
 // The text is cleaned before it is read, but the runner's own text is never touched: every character of the cleaned
 // text knows where it came from, so a changed distance can be written into the text as it was pasted.
+import { distanceIn, KM_PER_MILE } from './units.js'
 
 export const MAX_CHARS = 20000
 export const MAX_LINES = 400
@@ -17,7 +18,7 @@ const MAX_RUNS = 1500
 // A line longer than this is shown cut. It is read whole: a run at its end must not be lost.
 const MAX_SHOWN = 300
 
-export const KM_PER_MILE = 1.609344
+export { distanceIn, KM_PER_MILE }
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -3128,11 +3129,4 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     cut: source.length > MAX_CHARS || all.length > MAX_LINES || ctx.full,
     rests,
   }
-}
-
-/** A row's distance in `unit`. A marathon is 26.2 miles to people who count in miles, not 26.22. */
-export function distanceIn(row, unit) {
-  if (row.named && unit === 'mi') return row.named === 'half' ? 13.1 : row.named === 'marathon' ? 26.2 : 3.1
-  if ((row.unit ?? unit) === unit) return row.dist
-  return Math.round((row.unit === 'mi' ? row.dist * KM_PER_MILE : row.dist / KM_PER_MILE) * 100) / 100
 }

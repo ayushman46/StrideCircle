@@ -1,15 +1,15 @@
 import { expect, test } from './support/fixtures.js'
-import { heading } from './support/steps.js'
+import { getAs, heading } from './support/steps.js'
 
 // The front page stands in the HTML for a visitor without a session, on a site with only the sample runner
 // (vite.config.js, drawnFront). Everybody else, and every other address, gets the empty page that the scripts fill.
 const QUESTION = 'Is that too far today?'
-const NOT_OPEN = 'Linking a watch is not open yet. The sample runner shows every answer.'
+const NOT_OPEN = 'Linking a watch is not open yet.'
 const EXAMPLE = /km<\/mark>.{0,40}is a sensible limit today|Up to/
 const DATED = /This comes from your 5\skm race, 27:32 on \d{1,2} [A-Z][a-z]{2}\./
 
 /** The HTML as the server sends it, with the cookies of this browser. */
-const htmlOf = async (page, path = '/') => (await page.request.get(path)).text()
+const htmlOf = async (page, path = '/') => (await getAs(page, path)).text()
 const isEmpty = (html) => html.includes('<div id="root"></div>') && !html.includes('<h1')
 
 /** Holds the site's main script back until the returned function is called: the page as it is before any script. */
@@ -64,7 +64,7 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await expect(reader.getByLabel('What does your plan say today?')).toHaveValue('14')
       // In the footer, because a phone's header has no room for it.
       await expect(reader.getByRole('contentinfo').getByRole('link', { name: 'Privacy' })).toBeVisible()
-      await expect(reader).toHaveTitle('Stride Circle: a second opinion on how far to run today')
+      await expect(reader).toHaveTitle('Stride Circle: a second opinion on your running plan')
       // Its own stylesheet is there: the two boxes stand side by side, which only landing.css says.
       const [first, second] = await reader.locator('.tool-fields .field-box').evaluateAll((boxes) => boxes.map((box) => box.getBoundingClientRect().top))
       // Within a pixel: the page is still sliding in, so the two are not read at the very same moment of it.
@@ -112,20 +112,20 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       })
       await page.goto('/', { waitUntil: 'commit' })
       await page.getByLabel('What does your plan say today?').fill('8')
-      await page.getByLabel('Your longest run in the past month').fill('20')
+      await page.getByLabel('Your longest run in the past 30 days').fill('20')
       await expect(heading(page)).toContainText('14 km') // no script has run yet
       await page.evaluate(() => { window.firstBox = document.querySelector('.hero-tool input') })
       release()
       await expect(heading(page)).toContainText('8 km')
       expect(await page.evaluate(() => document.querySelector('.hero-tool input') === window.firstBox), 'still the same page').toBe(true)
       await expect(page.getByLabel('What does your plan say today?')).toHaveValue('8')
-      await expect(page.getByLabel('Your longest run in the past month')).toHaveValue('20')
+      await expect(page.getByLabel('Your longest run in the past 30 days')).toHaveValue('20')
       await expect(page.getByText('Your own limit. Nothing is saved or sent.')).toBeVisible()
       await expect(page.locator('.hero-tool h2')).toHaveText('Up to 22.0 km is a sensible limit today.')
       // And a box nobody touched keeps the example.
       await page.reload()
       await expect(page.getByText(DATED)).toBeVisible()
-      await expect(page.getByLabel('Your longest run in the past month')).toHaveValue('10.4')
+      await expect(page.getByLabel('Your longest run in the past 30 days')).toHaveValue('10.4')
       await expect(page.getByText('A made-up runner’s numbers. Type your own.')).toBeVisible()
     })
 
@@ -160,7 +160,7 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await page.addInitScript(() => {
         window.shownExample = []
         new MutationObserver(() => {
-          for (const part of document.querySelectorAll('h1, .hero-tool, .examples')) {
+          for (const part of document.querySelectorAll('h1, .hero-tool, .plan-example, .examples')) {
             if (getComputedStyle(part).visibility === 'hidden') continue
             if (/\d\s?km|\d:\d\d|sensible limit|Longest lately/.test(part.textContent)) window.shownExample.push(part.textContent.slice(0, 80))
           }
@@ -176,12 +176,13 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await expect(heading(page)).toContainText(QUESTION)
       await expect(heading(page)).toContainText('Your plan says how far.')
       await expect(page.locator('.hero-tool')).toBeHidden()
+      await expect(page.locator('.plan-example')).toBeHidden()
       await expect(page.locator('.examples')).toBeHidden()
       letGo()
       await expect(page.getByRole('region', { name: 'Medical help' })).toContainText('Stop running and get medical help now.')
       await expect(page.locator('.hero-tool')).toBeVisible()
       await expect(page.locator('.hero-tool')).not.toContainText('sensible limit')
-      await expect(page.locator('.examples')).toHaveCount(0)
+      await expect(page.locator('.plan-example, .examples')).toHaveCount(0)
       expect(await page.evaluate(() => window.shownExample)).toEqual([])
     })
   })
@@ -263,6 +264,8 @@ test.describe('React takes the front page over', () => {
     await page.evaluate(() => document.fonts.ready)
     await expect(page.locator('.lane-flag').first()).toHaveAttribute('x', /^[\d.]+$/)
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    // The two fonts move the letters a little when they arrive late, as above. What is measured is the account's answer.
+    await page.evaluate(() => (window.shifted = 0))
     const before = await page.locator('#root').innerHTML()
     answer()
     await page.waitForResponse('**/api/me')

@@ -1,9 +1,8 @@
 import { safeDistance } from '../../shared/engine/safe.js'
 import { dayBefore } from './dates.js'
-import { parseKm } from './format.js'
+import { OWN_LIMITS, readTyped } from './format.js'
 
-// The same limits as the server puts on a longest run.
-export const OWN_LIMITS = { min: 0.5, max: 250 }
+export { OWN_LIMITS }
 
 const DATE_ROW = 'Date of that run'
 const WITH_DATE = /^Your longest run in the last 30 days was (\S+ km) on [^.]*\./
@@ -19,7 +18,7 @@ const A_DATE = / on \d{1,2} [A-Z][a-z]{2,8}\b/g
  * distance came from instead.
  */
 export function ownAnswer({ typed, plannedKm = null, now = new Date() }) {
-  const km = parseKm(typed, OWN_LIMITS)
+  const { km } = readTyped(typed, OWN_LIMITS)
   if (km === null) return null
   const answer = safeDistance({
     runs: [],
@@ -38,4 +37,4 @@ export function ownAnswer({ typed, plannedKm = null, now = new Date() }) {
 }
 
 /** Whether to say that the distance cannot be read. Not while a number under one is still being typed, such as "0." */
-export const ownProblem = (typed) => !/^\s*0?[.,]?\s*$/.test(typed) && parseKm(typed, OWN_LIMITS) === null
+export const ownProblem = (typed) => !/^\s*0?[.,]?\s*$/.test(typed) && readTyped(typed, OWN_LIMITS).km === null

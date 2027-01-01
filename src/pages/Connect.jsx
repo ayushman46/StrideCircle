@@ -99,7 +99,7 @@ const NotOpen = ({ me, sentHere }) => (
       <h1>Linking a watch is not open yet</h1>
       <p className="lead">There is nothing to sign up for here, and we store nothing about you or your running.</p>
     </div>
-    <section className="card">
+    <section className="way-on main">
       <h2 className="title big">Look around with a sample runner</h2>
       <p>
         {sentHere && 'The page you asked for shows a runner’s own runs. '}
@@ -114,6 +114,14 @@ const NotOpen = ({ me, sentHere }) => (
           <SampleButton look="button" />
         )}
       </div>
+    </section>
+    <section className="way-on">
+      <h2 className="title">Or check a training plan</h2>
+      <p className="muted">Paste your plan and see which runs jump too far. You do not need an account.</p>
+      <Link className="text-link" to="/plan-check">
+        Check your plan
+        <Arrow />
+      </Link>
     </section>
   </div>
 )

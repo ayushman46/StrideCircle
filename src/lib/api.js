@@ -30,6 +30,10 @@ export class SlowError extends ApiError {
   }
 }
 
+/** Empty when the API shares the address of the pages. Set while building when it has its own (server/neon.js). */
+const API_ORIGIN = import.meta.env?.VITE_API_ORIGIN ?? ''
+export const apiUrl = (path) => `${API_ORIGIN}/api${path}`
+
 const READ_MS = 20_000
 
 // For reading only. A sync or a delete can rightly take minutes, and stopping to listen would not stop it.
@@ -61,10 +65,10 @@ const FALLBACK = 'Something went wrong on our side. Wait a moment, then try agai
 async function ask(path, { method = 'GET', body, signal }) {
   let response
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(apiUrl(path), {
       method,
       signal,
-      credentials: 'same-origin',
+      credentials: API_ORIGIN ? 'include' : 'same-origin',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
@@ -89,7 +93,7 @@ async function ask(path, { method = 'GET', body, signal }) {
 
 /** Where linking a brand starts. The time zone goes along so the very first sync puts runs on the right day. */
 export const connectUrl = (providerId, utcOffsetMin) =>
-  `/api/connect/${encodeURIComponent(providerId)}/start${query({ adult: 1, storage: 1, utcOffsetMin })}`
+  apiUrl(`/connect/${encodeURIComponent(providerId)}/start${query({ adult: 1, storage: 1, utcOffsetMin })}`)
 
 export function query(params) {
   const search = new URLSearchParams()

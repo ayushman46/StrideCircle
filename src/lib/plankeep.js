@@ -56,6 +56,8 @@ export function readKept() {
       held: isMap(kept.held) && typeof kept.held.says === 'string' && isoDay(kept.held.day) ? { says: kept.held.says, day: kept.held.day } : null,
       from: Number.isInteger(kept.from) ? kept.from : null,
       past: maps(kept.past, weekAnswer),
+      // The day of the last run, or that the runner is not sure of it.
+      ...((kept.lastRun === 'unsure' || isoDay(kept.lastRun)) && { lastRun: kept.lastRun }),
       // The name of the calendar reminder (planremind.js), once one was made.
       ...(/^[0-9a-f]{32}$/.test(kept.reminder) && { reminder: kept.reminder }),
     }
@@ -63,6 +65,12 @@ export function readKept() {
     return null
   }
 }
+
+// What stands in the page while the site is open, so that a look at another page does not lose it. Only in memory: it is gone
+// when the page is closed or loaded again, and it is for the one who typed it (`who`, null for nobody signed in).
+let open = null
+export const keepOpen = (plan, who) => { open = plan?.text.trim() ? { plan, who } : null }
+export const readOpen = (who) => (open && open.who === who ? open.plan : null)
 
 /** Keeps the plan, or nothing once its text is gone. False when the browser does not allow it or has no room. */
 export function keep(plan) {

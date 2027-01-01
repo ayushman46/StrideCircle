@@ -72,6 +72,8 @@ Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
 | `HOST` | Leave empty. `127.0.0.1` keeps it on this computer |
 | `VITE_CONTACT_EMAIL` | Needed while the image is built (`--build-arg`), because the page is built then |
 | `HOSTED_BY` | The company that runs the site, such as `Google Cloud`. The privacy page, the consent text and the download name it. Give it while the image is built (`--build-arg`): the image keeps it for the server too. Do not set another one when it starts, or the pages and the download name two companies. With `STORE=neon` the server does not start without it |
+| `API_BASE_URL` | Only for the API on an address of its own, such as `https://api.example.com` ([below](#the-api-on-neon-the-pages-elsewhere)). Each brand's return address starts with it. Leave it empty where one server gives out both |
+| `VITE_API_ORIGIN` | The same address, without a slash at the end, for the build of the pages. Leave it empty where one server gives out both |
 | `STORE` while the image is built | Only for a site that shows the sample runner alone: `--build-arg STORE=sample` puts the front page into the HTML, so it is read before any script runs. Leave it out for a site with real runners. A site built one way and run the other still works, and says so when it starts |
 
 Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
@@ -177,6 +179,27 @@ limits on today's database. Every version since runs on it. So:
 - A release that removes something from the database comes one release after the code stopped using it. A test holds the list of
   removals, so a new one cannot slip in unseen.
 - Take a snapshot in Neon before running a changed script. Restoring one loses what runners did since.
+
+## The API on Neon, the pages elsewhere
+
+`server/neon.js` runs the API as a [Neon Function](https://neon.com/docs/compute/functions/overview), next to the database. Neon does not
+host websites, so the pages stay on another host and runners' browsers call Neon directly. Tried on 1 January 2027 on a test branch in
+Singapore with invented runners. No real watch has been linked this way yet.
+
+- **One domain for both**, such as `example.com` for the pages and `api.example.com` for the API. The session cookie is `SameSite=Lax`, which
+  browsers do not send between unrelated addresses. `vercel.app` and `neon.tech` are unrelated.
+- **Never pass the API through the host of the pages** with a rewrite. Health data would then go through that host.
+- Settings of the function: as in the table above, with `HOSTED_BY=Neon`, `TRUST_PROXY=1`, `APP_BASE_URL` for the pages and `API_BASE_URL`
+  for the API, both https. `DATABASE_URL` comes from Neon. `NIGHTLY_SYNC` is not read. An empty `NODE_ENV` means production. If one is
+  missing or unsafe, every request is answered with 500 `not_set_up` and the log names the setting.
+- Build the pages with `VITE_API_ORIGIN` set to the address of the API, the same `STORE` and the same `HOSTED_BY`.
+- **The host of the pages has to allow that address** in its Content-Security-Policy, or browsers refuse every question to the API. With the API
+  at `https://api.example.com` the part is `connect-src 'self' https://api.example.com`. Name that one address, without a path or a star. The
+  rest of the policy in `vercel.json` stays as it is. `vercel.json` and `server/serve.js` say `connect-src 'self'`, which is right only where
+  the pages and the API share an address.
+- The night: a schedule trigger with the path `/nightly` and the time `30 1 * * *`. Neon removes `X-Neon-*` headers that visitors send.
+- After a new version, the old one can answer for about a minute.
+- The free plan pauses at its limits (100 compute hours, 5 GB out, 10 active function hours a month).
 
 ## Moving over from Vercel
 

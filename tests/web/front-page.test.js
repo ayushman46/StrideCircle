@@ -27,7 +27,9 @@ async function buildFor(store, zone) {
     const file = output.find((item) => item.fileName === name)
     return file ? String(file.source) : null
   }
-  return { names: output.map((file) => file.fileName), app: text('app.html'), front: text('front.html') }
+  const landing = output.find((file) => /^assets\/Landing-.*\.js$/.test(file.fileName))?.code
+  const scripts = output.filter((file) => file.type === 'chunk').map((file) => file.fileName)
+  return { landing, scripts, names: output.map((file) => file.fileName), app: text('app.html'), front: text('front.html') }
 }
 
 const sample = await buildFor('sample')
@@ -65,20 +67,39 @@ describe('the front page in the HTML, on a site with only the sample runner', ()
   it('says what the page says, before any script', () => {
     for (const sentence of [
       'Your plan says 14 km. Is that too far today?',
-      'A second opinion beside Runna, Garmin Coach or any other plan.',
+      'A free second opinion for runners, beside Runna, Garmin Coach or any other plan.',
       'Up to 11.4 km is a sensible limit today.',
       'For a day with no pain and no illness. This box cannot know how you feel.',
       'This is a guide, not a guarantee.',
-      'Want the other two answers? See them for a sample runner.',
+      'There are two more answers: why a run went the way it did, and what time you can race. See them for a sample runner.',
       'Try a sample runner',
-      'Linking a watch is not open yet. The sample runner shows every answer.',
+      'Linking a watch is not open yet.',
       'What it does not do',
       'What works today',
       'Linking your own watch is not open yet, so there is nothing to sign up for.',
-      'See it with a sample runner',
+      'Check your plan before you run it',
       'A guide for ordinary running, not medical advice.',
     ]) assert.ok(text.includes(sentence), sentence)
     assert.equal(sample.front.match(/<h1[ >]/g).length, 1)
+  })
+
+  it('shows what Plan check says of an invented plan, in the words of the real check, without carrying the code that reads plans', async () => {
+    const { PLAN_EXAMPLE } = await import('../../src/lib/planexample.js')
+    const { lines, longest, ...answers } = PLAN_EXAMPLE
+    assert.deepEqual(Object.keys(answers), ['headline', 'why', 'change'])
+    for (const said of [...lines.map((line) => line.join('')), `was ${longest}.`, ...Object.values(answers)]) assert.ok(text.includes(said), said)
+    // One run is marked, and the answer and the change are about that run.
+    const [[, marked]] = lines.filter((line) => line.length > 1)
+    assert.equal(lines.filter((line) => line.length > 1).length, 1)
+    for (const said of [answers.why, answers.change]) assert.ok(said.includes(marked.replace(' km', '.0 km')), said)
+    assert.ok(sample.landing.includes(answers.headline))
+    assert.ok(!sample.scripts.some((name) => /plancheck|plan-read/i.test(name) && sample.front.includes(name)))
+    assert.ok(!sample.landing.includes('Weekly totals are not checked'), 'the words of Plan check are not in the page')
+  })
+
+  it('offers Plan check as a link that works before any script, and links the study it names', () => {
+    assert.match(body(sample.front), /<a class="button" href="\/plan-check"[^>]*>Check your plan<\/a>/)
+    assert.ok(sample.front.includes('<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12421110">Read the study</a>'))
   })
 
   it('says nothing that is only true where a watch can be linked, or for somebody who is signed in', () => {
@@ -107,7 +128,8 @@ describe('the front page in the HTML, on a site with only the sample runner', ()
   })
 
   it('needs nothing the content policy blocks: no script or style of its own, no style attribute', () => {
-    assert.doesNotMatch(sample.front, /<script(?![^>]*\bsrc=)[^>]*>|<style|\sstyle=|\son[a-z]+=|(src|href)="https?:|<template/i)
+    // A link leads away only when it is pressed. Nothing else may name another site.
+    assert.doesNotMatch(sample.front.replace(/<a href="https:/g, '<a href="'), /<script(?![^>]*\bsrc=)[^>]*>|<style|\sstyle=|\son[a-z]+=|(src|href)="https?:|<template/i)
     assert.equal(sample.front.match(/<script /g).length, 1)
   })
 

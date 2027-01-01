@@ -1,7 +1,7 @@
 const SITE = 'Stride Circle'
 
 /** The title of the front page, which index.html holds as well. A test compares the two. */
-export const FRONT_TITLE = `${SITE}: a second opinion on how far to run today`
+export const FRONT_TITLE = `${SITE}: a second opinion on your running plan`
 
 /** The title of a page in the browser. Without a name of its own it is the front page. */
 export const titleFor = (name) => (name ? `${name} | ${SITE}` : FRONT_TITLE)
@@ -17,7 +17,7 @@ export const PLAN_CHECK = {
   path: '/plan-check',
   name: 'Plan check',
   heading: 'Check a plan before you run it',
-  description: 'Paste a running plan from any app, book or coach. See the first run that jumps too far, and the smallest change that would fit.',
+  description: 'Paste a running plan from any app, book or coach. See which runs jump too far, and the smallest change that would fit.',
   picture: '/social-plan-check.png',
   pictureAlt: 'Does any run jump too far? Three weeks of a plan as bars. The run of 18 km in week 3 goes past the guide.',
 }

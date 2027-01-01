@@ -225,6 +225,10 @@ for (const colorScheme of ['light', 'dark']) {
 
 // Plan check. Nobody is signed in, and the plan stays in the browser.
 const PLAN = 'Week 1: Tue 5 km, Sun 10 km\nWeek 2: Sun 11 km\nWeek 3: Sun 12 km\nWeek 4: Sun 13 km\nWeek 5: Sun 10 km'
+// One distance beside each week: the plan does not say whether it is the longest run or the total.
+const BESIDE = 'Week 1: 10 km\nWeek 2: 11 km\nWeek 3: 12 km\nWeek 4: 13 km\nWeek 5: 10 km'
+const CARRY_ON = 'Carry on with your plan as it is.'
+const NO_DISTANCES = 'No distances while you are ill or something hurts.'
 const plan = (page) => page.getByLabel('Your plan')
 const rest = (page) => page.locator('.plan-rest')
 async function planCheck(page, text = PLAN) {
@@ -287,6 +291,111 @@ test('screen reader: a question about a plan that is under way is said', async (
   await plan(page).fill(PLAN.replace('Week 5: Sun 10 km', 'Week 5: Sun 6 m run'))
   await expect(page.getByRole('group', { name: 'What does “m” mean in this plan?' })).toBeVisible()
   await saidOnce(page, 'Does “m” mean miles here?')
+})
+
+// A live region that comes onto the page together with its words is often not read out.
+test('screen reader: an answer that comes back after a question about the plan is said again, once', async ({ page }) => {
+  await planCheck(page, BESIDE)
+  await group(page, 'What is the distance beside each week?').getByLabel('Longest run').check()
+  await underway(page)
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await saidOnce(page, CARRY_ON)
+  await group(page, 'What is the distance beside each week?').getByLabel('Week’s total').check()
+  await expect(rest(page)).toHaveCount(0)
+  await saidOnce(page, 'Weekly totals cannot be checked.')
+  await page.evaluate(() => { window.said = [] })
+  await group(page, 'What is the distance beside each week?').getByLabel('Longest run').check()
+  await expect(rest(page).getByText(CARRY_ON)).toBeVisible()
+  await saidOnce(page, CARRY_ON)
+  // What changes after that is said by the answer itself, and not a second time.
+  await rest(page).getByLabel('Well again, after being ill').check()
+  await saidOnce(page, 'After being ill, begin with a short, easy run.')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await page.clock.runFor(3000)
+  expect(await count(page, CARRY_ON)).toBe(2)
+})
+
+test('screen reader: "No distances" that comes back after a question about the plan is said again, once', async ({ page }) => {
+  await planCheck(page, BESIDE)
+  await group(page, 'What is the distance beside each week?').getByLabel('Longest run').check()
+  await underway(page)
+  await rest(page).getByLabel('Still ill, or something hurts').check()
+  await saidOnce(page, NO_DISTANCES)
+  await group(page, 'What is the distance beside each week?').getByLabel('Week’s total').check()
+  await expect(rest(page)).toHaveCount(0)
+  await page.evaluate(() => { window.said = [] })
+  await group(page, 'What is the distance beside each week?').getByLabel('Longest run').check()
+  await saidOnce(page, NO_DISTANCES)
+  await saidOnce(page, 'stop running and get medical help now')
+})
+
+test('screen reader: the answer of Plan check is said again once a stop is over', async ({ page, brands, context }) => {
+  await arrive(page, brands)
+  await planCheck(page)
+  await underway(page)
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await saidOnce(page, CARRY_ON)
+  const other = await context.newPage()
+  await other.goto('/check-in')
+  await group(other, /Chest/).getByLabel('Yes').check()
+  await save(other)
+  await expect(heading(other)).toHaveText('Check-in saved')
+  await page.bringToFront()
+  await page.clock.fastForward(300_000)
+  await expect(page.locator('.plan-check-page')).toContainText(STOP)
+  await saidOnce(page, STOP)
+  await other.bringToFront()
+  await other.goto('/today')
+  await other.getByRole('button', { name: 'A doctor has said I can run again' }).click()
+  await other.getByRole('button', { name: 'Yes, a doctor has said so' }).click()
+  await expect(heading(other)).toContainText('km')
+  await page.evaluate(() => { window.said = [] })
+  await page.bringToFront()
+  await page.clock.fastForward(300_000)
+  await expect(rest(page).getByText(CARRY_ON)).toBeVisible()
+  await saidOnce(page, CARRY_ON)
+})
+
+test('screen reader: pain that says "Do not run" on Today takes every distance off Plan check, and is said once', async ({ page, brands, context }) => {
+  await arrive(page, brands)
+  await planCheck(page)
+  await underway(page)
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await saidOnce(page, CARRY_ON)
+  const other = await context.newPage()
+  await other.goto('/check-in')
+  await group(other, 'Any pain?').getByLabel('Sore').check()
+  await group(other, 'Where?').getByLabel('Knee').check()
+  await save(other)
+  await expect(heading(other)).toBeFocused()
+  await page.bringToFront()
+  await page.clock.fastForward(300_000)
+  await expect(page.locator('.plan-check-page')).toContainText('Do not run until it has settled.')
+  await expect(page.locator('.plan-check-page')).not.toContainText(/\d ?km|Carry on/)
+  await expect(page.locator('.plan-check-page').getByRole('link', { name: 'Tell us how it is now' })).toBeVisible()
+  await saidOnce(page, 'Do not run until it has settled.')
+})
+
+test('screen reader: the answer to a plan that is not under way is said again once a stop is over', async ({ page, brands }) => {
+  await arrive(page, brands)
+  let isStopped = false
+  await page.route('**/api/me', async (route) => {
+    const answer = await route.fetch()
+    const json = await answer.json()
+    await route.fulfill({ response: answer, json: isStopped ? { ...json, stop: { headline: STOP, detail: 'Invented words.', checkInIds: ['invented'] } } : json })
+  })
+  await planCheck(page)
+  await page.getByLabel('Your longest run in the past 30 days').fill('10')
+  const headline = await page.locator('.plan-result h2.voice').innerText()
+  await page.clock.runFor(3000)
+  isStopped = true
+  await page.clock.fastForward(300_000)
+  await expect(page.locator('.plan-check-page')).toContainText(STOP)
+  await page.evaluate(() => { window.said = [] })
+  isStopped = false
+  await page.clock.fastForward(300_000)
+  await expect(page.locator('.plan-result h2.voice')).toBeVisible()
+  await saidOnce(page, headline.replaceAll('\u00a0', ' ').slice(0, 12))
 })
 
 test('screen reader: after an illness, "carry on" is not said without the easy start', async ({ page }) => {

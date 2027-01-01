@@ -1,3 +1,4 @@
+import { apiUrl } from '../lib/api.js'
 import { useId, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import Button from '../components/Button.jsx'
@@ -7,7 +8,7 @@ import FormError from '../components/FormError.jsx'
 import InjuriesForm from '../components/InjuriesForm.jsx'
 import LongestForm from '../components/LongestForm.jsx'
 import HealthData from '../components/HealthData.jsx'
-import { Arrow } from '../components/icons.jsx'
+import { Arrow, GlyphTick } from '../components/icons.jsx'
 import RaceTimeForm from '../components/RaceTimeForm.jsx'
 import Unconfirmed from '../components/Unconfirmed.jsx'
 import { brandList, renewals } from '../lib/account.js'
@@ -88,8 +89,9 @@ const Watch = ({ connection, onUnlinked }) => {
  * One saved answer: what it says now, and the form that changes it. The button shows one word, because the name of
  * the answer is right beside it; a screen reader hears the whole of `action`.
  */
-const Saved = ({ title, now, given = true, action, children }) => {
+const Saved = ({ title, now, given = true, action, say, children }) => {
   const [open, setOpen] = useState(false)
+  const [saved, setSaved] = useState(false)
   const toggle = useFocusOnChange(open)
   const [verb, ...rest] = action.split(' ')
   return (
@@ -98,13 +100,33 @@ const Saved = ({ title, now, given = true, action, children }) => {
         <div className="saved-words">
           <h3 className="eyebrow">{title}</h3>
           {!open && <p className={given ? 'value' : 'value muted'}>{now}</p>}
+          {!open && saved && (
+            <p className="saved small">
+              <GlyphTick />
+              Saved
+            </p>
+          )}
         </div>
-        <button ref={toggle} type="button" className="link-button" onClick={() => setOpen(!open)}>
+        <button
+          ref={toggle}
+          type="button"
+          className="link-button change"
+          onClick={() => {
+            setSaved(false)
+            say('')
+            setOpen(!open)
+          }}
+        >
           {open ? 'Cancel' : verb}
           <span className="visually-hidden">{open ? `: ${action.toLowerCase()}` : ` ${rest.join(' ')}`}</span>
         </button>
       </div>
-      {open && children(() => setOpen(false))}
+      {open &&
+        children(() => {
+          setSaved(true)
+          say(`${title}: saved.`)
+          setOpen(false)
+        })}
     </li>
   )
 }
@@ -148,65 +170,79 @@ const Goal = ({ initial, onSaved }) => {
   )
 }
 
-const Answers = ({ profile }) => (
-  <section className="card">
-    <h2 className="title">Your answers</h2>
-    <ul className="rows">
-      <Saved
-        title="Longest recent run"
-        action="Change longest run"
-        given={Boolean(profile.declaredLongestKm)}
-        now={
-          profile.declaredLongestKm
-            ? `${profile.declaredLongestKm} km, around ${formatDay(profile.declaredLongestAt)}`
-            : 'Not given'
-        }
-      >
-        {(close) => (
-          <LongestForm initialKm={profile.declaredLongestKm} initialAt={profile.declaredLongestAt} onSaved={close}>
-            {profile.declaredLongestKm && (
-              <Forget patch={{ declaredLongestKm: null }} label="Remove this answer" onSaved={close} />
-            )}
-          </LongestForm>
-        )}
-      </Saved>
-      <Saved
-        title="Recent race"
-        action="Change race time"
-        given={Boolean(profile.declaredRace)}
-        now={
-          profile.declaredRace
-            ? `${raceName(profile.declaredRace.distanceM)} in ${formatClock(profile.declaredRace.timeSec)}, ${formatDay(profile.declaredRace.date)}`
-            : 'Not given'
-        }
-      >
-        {(close) => (
-          <RaceTimeForm initial={profile.declaredRace} onSaved={close}>
-            {profile.declaredRace && (
-              <Forget patch={{ declaredRace: null }} label="Remove this race" onSaved={close} />
-            )}
-          </RaceTimeForm>
-        )}
-      </Saved>
-      <Saved
-        title="Race goal"
-        action="Change race goal"
-        given={Boolean(profile.goalDistanceM)}
-        now={profile.goalDistanceM ? raceName(profile.goalDistanceM) : 'No race'}
-      >
-        {(close) => <Goal initial={profile.goalDistanceM} onSaved={close} />}
-      </Saved>
-      <Saved
-        title="Past injuries"
-        action="Change past injuries"
-        given={Boolean(profile.pastInjuries?.length)}
-        now={profile.pastInjuries?.length ? profile.pastInjuries.map(areaName).join(', ') : 'None given'}
-      >
-        {(close) => <InjuriesForm initial={profile.pastInjuries ?? []} onSaved={close} />}
-      </Saved>
-    </ul>
-  </section>
-)
+/**
+ * The tick beside a saved answer is for the eye. The same news is said here, in a region that is on the page from the
+ * start, and emptied when an answer is opened again so that saving it twice is said twice.
+ */
+const Answers = ({ profile }) => {
+  const [said, say] = useState('')
+  return (
+    <section className="card">
+      <h2 className="title">Your answers</h2>
+      <p className="visually-hidden" role="status">
+        {said}
+      </p>
+      <ul className="rows">
+        <Saved
+          say={say}
+          title="Longest recent run"
+          action="Change longest run"
+          given={Boolean(profile.declaredLongestKm)}
+          now={
+            profile.declaredLongestKm
+              ? `${profile.declaredLongestKm} km, around ${formatDay(profile.declaredLongestAt)}`
+              : 'Not given'
+          }
+        >
+          {(close) => (
+            <LongestForm initialKm={profile.declaredLongestKm} initialAt={profile.declaredLongestAt} onSaved={close}>
+              {profile.declaredLongestKm && (
+                <Forget patch={{ declaredLongestKm: null }} label="Remove this answer" onSaved={close} />
+              )}
+            </LongestForm>
+          )}
+        </Saved>
+        <Saved
+          say={say}
+          title="Recent race"
+          action="Change race time"
+          given={Boolean(profile.declaredRace)}
+          now={
+            profile.declaredRace
+              ? `${raceName(profile.declaredRace.distanceM)} in ${formatClock(profile.declaredRace.timeSec)}, ${formatDay(profile.declaredRace.date)}`
+              : 'Not given'
+          }
+        >
+          {(close) => (
+            <RaceTimeForm initial={profile.declaredRace} onSaved={close}>
+              {profile.declaredRace && (
+                <Forget patch={{ declaredRace: null }} label="Remove this race" onSaved={close} />
+              )}
+            </RaceTimeForm>
+          )}
+        </Saved>
+        <Saved
+          say={say}
+          title="Race goal"
+          action="Change race goal"
+          given={Boolean(profile.goalDistanceM)}
+          now={profile.goalDistanceM ? raceName(profile.goalDistanceM) : 'No race'}
+        >
+          {(close) => <Goal initial={profile.goalDistanceM} onSaved={close} />}
+        </Saved>
+        <Saved
+          say={say}
+          title="Past injuries"
+          action="Change past injuries"
+          given={Boolean(profile.pastInjuries?.length)}
+          now={profile.pastInjuries?.length ? profile.pastInjuries.map(areaName).join(', ') : 'None given'}
+        >
+          {(close) => <InjuriesForm initial={profile.pastInjuries ?? []} onSaved={close} />}
+        </Saved>
+      </ul>
+    </section>
+  )
+}
 
 const StorageRenewal = () => {
   const agree = useAgree()
@@ -335,7 +371,7 @@ const Settings = () => {
           <h2 className="title">Your data</h2>
           <p>The download is one file with everything we hold about you.</p>
           <div className="actions">
-            <a className="button tonal" href="/api/export" download="stride-circle-data.json">
+            <a className="button tonal" href={apiUrl('/export')} download="stride-circle-data.json">
               Download my data
             </a>
           </div>
