@@ -284,3 +284,114 @@ test('plan check: a long plan is laid out at once, in every engine', async ({ pa
   })
   expect(took, 'milliseconds for one layout').toBeLessThan(250)
 })
+
+const UNDERWAY = ['Week 1: Tue 5 km, Sun 10 km', 'Week 2: Tue 5 km, Sun 11 km', 'Week 3: Tue 5 km, Sun 12 km', 'Week 4: Tue 5 km, Sun 13 km', 'Week 5: Tue 5 km, Sun 10 km race'].join('\n')
+const rest = (page) => page.locator('.plan-rest')
+const week = (page, number, how) => rest(page).getByRole('group', { name: `How did week ${number} go?` }).getByLabel(how).check()
+
+test('plan check: a plan under way is checked against what was run, kept when asked, and deleted when asked', async ({ page }) => {
+  await open(page)
+  const sent = []
+  page.on('request', (request) => { if (request.postData()) sent.push(request.postData()) })
+  await box(page).fill(UNDERWAY)
+  await rest(page).getByLabel('Which week starts next?').selectOption('3')
+  await expect(rest(page).getByText('Answer each question above.')).toBeVisible()
+  await expect(rest(page).getByText('Still missing: your longest run in the 30 days before week 1.')).toBeVisible()
+  await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
+  await expect(rest(page).getByText('Still missing: how week 1 went.')).toBeVisible()
+  await week(page, 1, 'Different')
+  await rest(page).getByLabel('Your longest run in week 1').fill('8')
+  await week(page, 2, 'No runs')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await expect(rest(page).getByText('2 runs ahead are too far now. The first is in week 3.')).toBeVisible()
+  await expect(rest(page).getByText('Week 3, Sunday: 11.0 km, not 12.0 km')).toBeVisible()
+  await expect(rest(page).getByText('Do not add the runs you missed to the weeks ahead.')).toBeVisible()
+
+  // Nothing is kept until the runner asks.
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
+  await rest(page).getByRole('button', { name: 'Use these changes in my plan' }).click()
+  await expect(rest(page).getByText('Carry on with your plan as it is.')).toBeVisible()
+  await expect(box(page)).toHaveValue(/Week 3: Tue 5 km, Sun 11 km/)
+  await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
+  await expect(rest(page).getByText('This plan is kept in this browser.')).toBeVisible()
+  // A second Enter must not press the Delete that took its place.
+  await expect(rest(page).locator('.rest-answer')).toBeFocused()
+
+  // A week later: one new question, and how the runner feels is asked again.
+  await page.reload()
+  await expect(box(page)).toHaveValue(/Sun 11 km/)
+  await expect(rest(page).getByText('One more question above')).toBeVisible()
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await rest(page).getByRole('button', { name: 'I have finished week 3' }).click()
+  await expect(rest(page).getByLabel('Which week starts next?')).toBeFocused()
+  await expect(rest(page).getByText('Answer each question above.')).toBeVisible()
+  await week(page, 3, 'As planned')
+  await rest(page).getByLabel('Still ill, or something hurts').check()
+  await expect(rest(page).getByText('No distances while you are ill or something hurts.')).toBeVisible()
+  await expect(page.locator('.plan-result')).not.toContainText(/\d ?km/)
+  await expect(rest(page).locator('.rest-answer')).not.toContainText(/\d ?km/)
+  const held = await page.evaluate(() => localStorage.getItem('stride-plan'))
+  expect(held).not.toMatch(/bad|feeling/)
+
+  await page.getByRole('button', { name: 'Delete it from this browser' }).first().click()
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
+  await expect(box(page)).toBeFocused()
+  await expect(page.getByText('Deleted from this browser.')).toBeVisible()
+  await page.reload()
+  await expect(box(page)).toHaveValue('')
+  expect(sent.join()).not.toContain('Week 3')
+})
+
+test('plan check: another plan does not take over the answers or the keeping of the one before', async ({ page }) => {
+  await open(page)
+  await box(page).fill(UNDERWAY)
+  await rest(page).getByLabel('Which week starts next?').selectOption('3')
+  await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
+  await week(page, 1, 'As planned')
+  await week(page, 2, 'As planned')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
+  await box(page).fill('Mon 20 km\nWed 22 km\nFri 24 km')
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
+  await box(page).fill(UNDERWAY)
+  await expect(rest(page).getByLabel('Which week starts next?')).toHaveValue('')
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
+})
+
+for (const size of [{ width: 360, height: 640 }, { width: 1280, height: 800 }]) {
+  test(`plan check: choosing a week keeps its questions where they were, ${size.width} px wide`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await open(page)
+    await page.getByRole('button', { name: 'Try an example plan' }).click()
+    const weeks = rest(page).getByLabel('Which week starts next?')
+    await weeks.scrollIntoViewIfNeeded()
+    const before = (await weeks.boundingBox()).y
+    await weeks.selectOption('7')
+    await expect(rest(page).getByRole('group', { name: 'How did week 6 go?' })).toBeAttached()
+    expect(Math.abs((await weeks.boundingBox()).y - before)).toBeLessThan(3)
+  })
+}
+
+test.describe('320 px wide, a plan under way', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+  test('plan check: the questions about past weeks fit a small phone', async ({ page }) => {
+    await open(page)
+    await page.getByRole('button', { name: 'Try an example plan' }).click()
+    await rest(page).getByLabel('Which week starts next?').selectOption('7')
+    for (const number of [2, 3, 4, 5]) await week(page, number, 'As planned')
+    await week(page, 6, 'Different')
+    await rest(page).getByLabel('Your longest run in week 6').fill('6')
+    await rest(page).getByLabel('Well again, after being ill').check()
+    await expect(rest(page).locator('.rest-answer h3')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  })
+})
+
+test('plan check: “m” is asked about once', async ({ page }) => {
+  await open(page)
+  await box(page).fill('Week 1: Tue 3 m run, Sat 5 m run\nWeek 2: Sat 9 m run\nWeek 3: Sat 4 m run')
+  await longest(page).fill('5')
+  await expect(answer(page)).toHaveText('Does “m” mean miles here?')
+  await page.getByLabel('Miles').check()
+  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+})

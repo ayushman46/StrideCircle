@@ -1,9 +1,18 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useTitle } from '../lib/hooks.js'
 import '../styles/pages/not-found.css'
 
 const NotFound = () => {
   useTitle('Page not found')
+  // The host answers every address with the same file, so only the page itself can tell a search engine to leave it out.
+  useEffect(() => {
+    const tag = document.createElement('meta')
+    tag.name = 'robots'
+    tag.content = 'noindex'
+    document.head.append(tag)
+    return () => tag.remove()
+  }, [])
   return (
     <div className="page not-found-page">
       <section className="card answer">

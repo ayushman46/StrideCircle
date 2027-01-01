@@ -1,16 +1,20 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DAY_NAMES, MAX_CHARS } from '../../shared/engine/plan-read.js'
 import { BEYOND } from '../../shared/engine/safe.js'
+import Announce from '../components/Announce.jsx'
 import Choices from '../components/Choices.jsx'
 import PlanBars from '../components/PlanBars.jsx'
+import PlanRest from '../components/PlanRest.jsx'
 import StopNotice from '../components/StopNotice.jsx'
 import { useTitle } from '../lib/hooks.js'
 import {
   AFTER_BREAK, beyondLine, buildCheck, changeLine, copyText, EXAMPLE_LONGEST, EXAMPLE_PLAN, FIT_NOTE, fitWords, flagLine, fromKm,
-  GUIDE, NOT_CHECKED, planWithChanges, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
+  GUIDE, GUIDE_IS, NOT_CHECKED, planWithChanges, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
 } from '../lib/plancheck.js'
 import { FILE_TYPES, planFromFile } from '../lib/planfile.js'
+import { forget, isSamePlan, keep, readKept } from '../lib/plankeep.js'
+import { answersBefore, buildRest, weeksAhead, weeksBehind } from '../lib/planrest.js'
 import { useMe, useStop, useToday } from '../lib/queries.js'
 import { glue } from '../lib/words.js'
 import '../styles/pages/plan-check.css'
@@ -18,6 +22,7 @@ import '../styles/pages/plan-check.css'
 const QUESTION = 'Does any run jump too far?'
 const WAITING = {
   runs: ['We could not find a distance in this text.', 'Write each run with its distance, such as “Mon 5 km” or “Week 1: 5k, 8k, 12k”. You can also add a distance to a line below.'],
+  m: ['Does “m” mean miles here?', 'Some lines say “m”, which could be miles, minutes or metres. We do not guess. Choose one above.'],
   unit: ['Are the distances in kilometres or miles?', 'The plan gives numbers with no unit, and we do not guess. Choose one above.'],
   dates: ['Which comes first in the dates, the day or the month?', 'Dates such as 03/04 can be read both ways. Choose one above.'],
   beside: ['Is that the longest run of each week, or its total?', 'The plan gives one distance for each week and does not say which. The answer would be very different, so we do not guess. Choose one above.'],
@@ -208,28 +213,59 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   useTitle('Plan check')
   const stop = useStop()
   const me = useMe().data
-  const [text, setText] = useState(plan)
-  const [typed, setTyped] = useState(startLongest)
+  // A plan the runner asked this browser to keep. Without one everything starts empty.
+  const [saved] = useState(() => (plan ? null : readKept()))
+  const [text, setText] = useState(saved?.text ?? plan)
+  const [typed, setTyped] = useState(saved?.longest ?? startLongest)
   const [own, setOwn] = useState(null)
-  const [noRecent, setNoRecent] = useState(startNoRecent)
-  const [unit, setUnit] = useState(null)
-  const [dateOrder, setDateOrder] = useState(null)
-  const [beside, setBeside] = useState(null)
-  const [edits, setEdits] = useState({})
+  const [noRecent, setNoRecent] = useState(saved?.noRecent ?? startNoRecent)
+  const [unit, setUnit] = useState(saved?.unit ?? null)
+  const [dateOrder, setDateOrder] = useState(saved?.dateOrder ?? null)
+  const [beside, setBeside] = useState(saved?.beside ?? null)
+  const [m, setM] = useState(saved?.m ?? null)
+  const [edits, setEdits] = useState(saved?.edits ?? {})
   const [isExample, setIsExample] = useState(false)
   // What became of an opened file: `{ note }` or `{ error }`. It is about that file only, so new text clears it.
   const [file, setFile] = useState(null)
+  // A plan that is under way: the first week not started, and how the weeks before it went.
+  const [from, setFrom] = useState(saved?.from ?? null)
+  const [past, setPast] = useState(saved?.past ?? {})
+  const [start, setStart] = useState(saved?.start ?? '')
+  const [feeling, setFeeling] = useState(null)
+  // null: not kept. true: kept, and every change is kept too. false: this browser did not allow it.
+  const [kept, setKept] = useState(saved ? true : null)
+  // Where the focus goes when the button that had it is gone.
+  const answerRef = useRef(null)
+  const weekRef = useRef(null)
+  const planRef = useRef(null)
+  // Where the week's box stood when a week was chosen. The cards above it go or come back then, and the questions the
+  // runner was about to answer would leave the window with them.
+  const weekTop = useRef(null)
+  const [deleted, setDeleted] = useState(false)
   const longestId = useId()
   const planId = useId()
 
   // The runner's own figure stands in the box until they type one. It is theirs already: nothing new is asked for.
-  const first = useMemo(() => buildCheck({ text, unit, dateOrder, beside }), [text, unit, dateOrder, beside])
+  const first = useMemo(() => buildCheck({ text, unit, dateOrder, beside, m }), [text, unit, dateOrder, beside, m])
   const ownTyped = own && typed === '' ? String(fromKm(own, first.unit)) : null
   const longest = ownTyped ?? typed
   const check = useMemo(
-    () => buildCheck({ text, unit, dateOrder, beside, longest, noRecent, edits }),
-    [text, unit, dateOrder, beside, longest, noRecent, edits],
+    () => buildCheck({ text, unit, dateOrder, beside, m, longest, noRecent, edits }),
+    [text, unit, dateOrder, beside, m, longest, noRecent, edits],
   )
+
+  const rest = useMemo(() => buildRest(check, { from, past, feeling, start }), [check, from, past, feeling, start])
+
+  useLayoutEffect(() => {
+    if (weekTop.current === null || !weekRef.current) return
+    window.scrollBy({ top: weekRef.current.getBoundingClientRect().top - weekTop.current, behavior: 'instant' })
+    weekTop.current = null
+  }, [from])
+
+  const toKeep = { text, unit, dateOrder, beside, m, longest, noRecent, edits, from, past, start }
+  useEffect(() => {
+    if (kept) keep({ text, unit, dateOrder, beside, m, longest, noRecent, edits, from, past, start })
+  }, [kept, text, unit, dateOrder, beside, m, longest, noRecent, edits, from, past, start])
 
   if (stop) {
     return (
@@ -243,9 +279,29 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
     )
   }
 
+  const drop = () => {
+    forget()
+    setKept(null)
+  }
   const newText = (value, example = false, note = null) => {
     setText(value)
     setEdits({})
+    setFeeling(null)
+    // A word changed in the weeks ahead does not undo what the runner told us. Another plan does, and so does a change
+    // in the weeks behind: the answers would then stand beside other weeks.
+    setDeleted(false)
+    const same = !example && isSamePlan(text, value)
+    const behind = (of) => weeksBehind(buildCheck({ text: of, unit, dateOrder, beside, m }), from)
+    if (!same) {
+      setM(null)
+      // Kept was the other plan. This one is kept when the runner asks for it.
+      if (kept) drop()
+    }
+    if (!same || (from !== null && behind(text) !== behind(value))) {
+      setFrom(null)
+      setPast({})
+      setStart('')
+    }
     setFile(note ? { note } : null)
     setIsExample(example)
   }
@@ -256,6 +312,91 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const summary = result ? copyText(check) : ''
   const changed = result ? planWithChanges(check) : ''
   const fit = result ? [...result.fit.changes.map((run) => changeLine(run, shownUnit))] : []
+  const ill = rest.state === 'bad'
+  // Under way, the answer to the plan as it was written would stand against the answer to the rest of it.
+  const underway = from !== null
+  const dropButton = (
+    <button type="button" className="link-button" onClick={() => {
+        drop()
+        setDeleted(true)
+        planRef.current?.focus()
+      }}>
+      Delete it from this browser
+    </button>
+  )
+  const planRest = (result || waitsFor === 'longest') && (weeksAhead(check).length > 0 || from !== null) && (
+    <PlanRest
+      check={check}
+      rest={rest}
+      from={from}
+      feeling={feeling}
+      onFrom={(week) => {
+        weekTop.current = weekRef.current?.getBoundingClientRect().top ?? null
+        setPast(answersBefore(past, from, week))
+        setFrom(week)
+        setFeeling(null)
+      }}
+      start={start}
+      answerRef={answerRef}
+      weekRef={weekRef}
+      onStart={setStart}
+      onAnswer={(week, answer) => setPast({ ...past, [week]: answer })}
+      onFeeling={setFeeling}
+      onNextWeek={() => {
+        setPast(answersBefore(past, from, from + 1))
+        setFrom(from + 1)
+        setFeeling(null)
+        weekRef.current?.focus()
+      }}
+    >
+      {rest.changed && (
+        <div className="entry-actions">
+          <button
+            type="button"
+            className="button compact"
+            onClick={() => {
+              setText(rest.changed)
+              setEdits(rest.edits)
+              answerRef.current?.focus()
+            }}
+          >
+            Use these changes in my plan
+          </button>
+        </div>
+      )}
+      {rest.changed && <CopyButton key={rest.changed} label="Copy the plan with these changes" text={rest.changed} done="Copied. The weeks behind you are as they were." />}
+      {rest.copied && <CopyButton key={rest.copied} label="Copy this answer" text={rest.copied} done="Copied. Paste it into a message to your coach." />}
+      {rest.state !== 'done' && !isExample && (
+        <div className="keep" key={String(kept)}>
+          {kept ? (
+            <>
+              <p role="status">This plan is kept in this browser. Come back after each week and tell us how it went.</p>
+              {dropButton}
+            </>
+          ) : (
+            <>
+              <p className="muted small">
+                Keep the plan and these answers in this browser, and next week there is one question to answer. Nothing is
+                sent to us. Anyone who uses this browser can see it.
+              </p>
+              <button type="button" className="button tonal compact" onClick={() => {
+                  answerRef.current?.focus()
+                  setDeleted(false)
+                  setKept(keep(toKeep))
+                }}>
+                Keep this plan in this browser
+              </button>
+              {kept === false && (
+                <p className="field-error" role="alert">
+                  This browser did not let us keep it. Copy the plan instead.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </PlanRest>
+  )
   const runCount = rows.filter((row) => row.dist !== null).length
 
   return (
@@ -269,6 +410,9 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
         </p>
       </div>
 
+      {/* Someone who comes back to a kept plan comes for this, so it stands first and not under the plan. */}
+      {saved && planRest && <div className="span plan-rest-first">{planRest}</div>}
+
       <div className="column plan-entry">
         <section className="card">
           <div className="field">
@@ -278,6 +422,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             </p>
             <textarea
               id={planId}
+              ref={planRef}
               className="input"
               rows={8}
               maxLength={MAX_CHARS}
@@ -289,7 +434,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
               onChange={(event) => newText(event.target.value)}
             />
             <p className="muted small" id={`${planId}-private`}>
-              Nothing you type here is saved or sent. It is worked out in your browser.
+              {kept ? 'This plan is kept in this browser until you delete it. Nothing is sent.' : 'Nothing you type here is saved or sent. It is worked out in your browser.'}
             </p>
             {(full || check.read.cut) && (
               <p className="field-error" role="alert">
@@ -299,30 +444,38 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
           </div>
           <div className="entry-actions">
             <OpenFile onRead={(read) => (read.error ? setFile(read) : newText(read.text, false, read.note))} />
-            <button
-              type="button"
-              className="button tonal compact"
-              onClick={() => {
-                newText(EXAMPLE_PLAN, true)
-                setTyped(EXAMPLE_LONGEST)
-                setNoRecent(false)
-              }}
-            >
-              Try an example plan
-            </button>
-            {text !== '' && (
+            {/* The example would take the place of a kept plan. */}
+            {!kept && (
+              <button
+                type="button"
+                className="button tonal compact"
+                onClick={() => {
+                  newText(EXAMPLE_PLAN, true)
+                  setTyped(EXAMPLE_LONGEST)
+                  setNoRecent(false)
+                }}
+              >
+                Try an example plan
+              </button>
+            )}
+            {kept && dropButton}
+            {text !== '' && !kept && (
               <button
                 type="button"
                 className="link-button"
                 onClick={() => {
                   newText('')
                   if (isExample) setTyped('')
+                  planRef.current?.focus()
                 }}
               >
                 Clear
               </button>
             )}
           </div>
+          <p className={deleted ? 'muted small' : 'visually-hidden'} role="status">
+            {deleted ? 'Deleted from this browser. The plan stays in the box until you leave this page.' : ''}
+          </p>
           {file?.error && (
             <p className="field-error" role="alert">
               {file.error}
@@ -335,6 +488,20 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
           )}
           {isExample && <p className="example-note">An invented plan and an invented runner. Paste your own plan over it.</p>}
 
+          {(check.read.needsM || m) && (
+            <Choices
+              legend="What does “m” mean in this plan?"
+              hint="Some lines give a number and “m”."
+              columns="segments"
+              options={[
+                { value: 'miles', label: 'Miles' },
+                { value: 'minutes', label: 'Minutes' },
+                { value: 'metres', label: 'Metres' },
+              ]}
+              value={m}
+              onChange={setM}
+            />
+          )}
           {(check.read.needsUnit || (unit && check.read.rows.some((row) => row.dist !== null))) && (
             <Choices
               legend="Are the distances in kilometres or miles?"
@@ -376,6 +543,8 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             />
           )}
 
+          {!underway && (
+          <>
           <div className="field">
             <label htmlFor={longestId}>Your longest run in the past 30 days</label>
             <p className="hint" id={`${longestId}-hint`}>
@@ -411,29 +580,35 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             <input type="checkbox" checked={noRecent} onChange={(event) => setNoRecent(event.target.checked)} />
             <span>I have not run in the past 30 days</span>
           </label>
+          </>
+          )}
         </section>
       </div>
 
       <div className="column plan-result">
-        {waitsFor === 'text' ? (
+        {/* Under way, PlanRest says its own answer. */}
+        <Announce text={underway || waitsFor === 'text' ? '' : result ? check.headline : WAITING[waitsFor][0]} />
+        {underway && (result || waitsFor === 'longest') ? null : waitsFor === 'text' ? (
           <section className="card">
             <p className="eyebrow">What you get</p>
             <ul className="plain-list">
               <li>Each run is compared with your longest run of the 30 days before it, plus 10%.</li>
               <li>You see every run that goes past that, and what would fit.</li>
               <li>You see how we read each line, and can put any line right.</li>
+              <li>Already started, or missed some weeks? Tell us what you ran, and the rest of the plan is checked against that.</li>
             </ul>
           </section>
         ) : (
           <section className="card answer">
             <div className="answer-head">
               <p className="eyebrow">{QUESTION}</p>
-              <h2 className="voice second" aria-live="polite">
+              <h2 className="voice second">
                 {glue(result ? check.headline : WAITING[waitsFor][0])}
               </h2>
             </div>
             <div className="answer-body">
               <p>{glue(result ? check.basis : WAITING[waitsFor][1])}</p>
+              {result && <p className="muted small">{glue(GUIDE_IS)}</p>}
               {check.weeksNote && <p>{glue(check.weeksNote)}</p>}
               {check.placed && <p className="muted small">This plan names no days for some weeks. We put the longest run of such a week last in the week.</p>}
             </div>
@@ -454,7 +629,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
           </section>
         )}
 
-        {result && fit.length > 0 && (
+        {!underway && result && fit.length > 0 && (
           <section className="card">
             <p className="eyebrow">What would fit</p>
             <h2 className="title">The same plan, with {fit.length === 1 ? '1 run' : `${fit.length} runs`} brought down to the guide</h2>
@@ -470,6 +645,8 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             <CopyButton key={changed} label="Copy the changed plan" text={changed} done="Copied. It is your own text, with only these distances changed." />
           </section>
         )}
+
+        {!saved && planRest}
 
         {result && (
           <section className="card">
@@ -488,11 +665,11 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
                 'Ask a physiotherapist or a doctor before you follow any plan.'
               )}
             </p>
-            <CopyButton key={summary} label="Copy this check" text={summary} done="Copied. Paste it into a message to your coach." />
+            {!underway && <CopyButton key={summary} label="Copy this check" text={summary} done="Copied. Paste it into a message to your coach." />}
           </section>
         )}
 
-        {rows.length > 0 && (
+        {!ill && rows.length > 0 && (
           <section className="card">
             <p className="eyebrow">How we read your plan</p>
             <h2 className="title">
@@ -506,7 +683,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
               {rows.map((row) => (
                 <Row
                   key={row.id}
-                  row={row}
+                  row={underway ? { ...row, checked: null } : row}
                   unit={shownUnit}
                   edit={edits[row.id] ?? {}}
                   onEdit={(id, edit) => setEdits({ ...edits, [id]: edit })}
