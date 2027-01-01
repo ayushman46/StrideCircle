@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useFocusOnChange } from '../lib/hooks.js'
+import { focusMain, useFocusOnChange } from '../lib/hooks.js'
 import { useClearCheckIn, useStop } from '../lib/queries.js'
 import Button from './Button.jsx'
 import FormError from './FormError.jsx'
@@ -19,6 +19,8 @@ const RunAgain = ({ ids, label = 'A doctor has said I can run again' }) => {
   const clearAll = async () => {
     // Its error is shown below from `clear.error`.
     for (const id of all) if (!(await clear.mutateAsync(id).then(() => true, () => false))) return
+    // The answers are back, and this box is gone with the button that had the focus.
+    focusMain()
   }
   return (
     <div className="stack run-again" ref={box} tabIndex={-1}>

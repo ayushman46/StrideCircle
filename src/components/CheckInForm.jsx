@@ -33,6 +33,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
   const [error, setError] = useState(null)
   const save = useSaveCheckIn()
   const hurts = pain > 0
+  const errorFor = (question) => (error?.about === question ? `${id}-error` : undefined)
 
   // What was missing is being filled in, so it no longer says that it is missing.
   const answer = (set) => (value) => {
@@ -48,11 +49,11 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
       return
     }
     if (pain === null) {
-      setError('Pick how it feels first. None is fine.')
+      setError({ about: 'pain', message: 'Pick how it feels first. None is fine.' })
       return
     }
     if (hurts && !area) {
-      setError('Pick where it hurts, so we can tell if it keeps coming back.')
+      setError({ about: 'area', message: 'Pick where it hurts, so we can tell if it keeps coming back.' })
       return
     }
     setError(null)
@@ -85,8 +86,8 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
           </div>
         )}
       </div>
-      {!unwell && <Choices legend="Any pain?" options={PAIN} value={pain} onChange={answer(setPain)} />}
-      {!unwell && hurts && <Choices legend="Where?" options={AREAS} value={area} onChange={answer(setArea)} />}
+      {!unwell && <Choices legend="Any pain?" options={PAIN} value={pain} onChange={answer(setPain)} errorId={errorFor('pain')} />}
+      {!unwell && hurts && <Choices legend="Where?" options={AREAS} value={area} onChange={answer(setArea)} errorId={errorFor('area')} />}
       {!unwell && hurts && <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />}
       {!unwell && runId && (
         <div>
@@ -121,7 +122,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
           />
         </div>
       </Drawer>
-      <FormError error={error ?? save.error} />
+      <FormError error={error ?? save.error} id={`${id}-error`} />
       <div className="checkin-save actions">
         <Button className="button" type="submit" busy={save.isPending}>
           Save check-in

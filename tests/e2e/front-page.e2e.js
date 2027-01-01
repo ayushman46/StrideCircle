@@ -64,13 +64,42 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await expect(reader.getByLabel('What does your plan say today?')).toHaveValue('14')
       // In the footer, because a phone's header has no room for it.
       await expect(reader.getByRole('contentinfo').getByRole('link', { name: 'Privacy' })).toBeVisible()
-      await expect(reader).toHaveTitle('Stride Circle: how far is safe to run today?')
+      await expect(reader).toHaveTitle('Stride Circle: a second opinion on how far to run today')
       // Its own stylesheet is there: the two boxes stand side by side, which only landing.css says.
       const [first, second] = await reader.locator('.tool-fields .field-box').evaluateAll((boxes) => boxes.map((box) => box.getBoundingClientRect().top))
       // Within a pixel: the page is still sliding in, so the two are not read at the very same moment of it.
       expect(Math.abs(first - second), 'side by side').toBeLessThan(1)
       expect(blocked.filter((text) => /Content Security Policy|Refused/i.test(text))).toEqual([])
       await plain.close()
+    })
+
+    test(`${host}: a shared link to Plan check shows Plan check, and the page goes on with the same title and one address`, async ({ page }) => {
+      const canonical = () => page.locator('link[rel="canonical"]').evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+      for (const path of ['/plan-check', '/plan-check/']) {
+        const html = await htmlOf(page, path)
+        expect(isEmpty(html), path).toBe(true)
+        expect(html).toContain('<title>Plan check | Stride Circle</title>')
+        expect(html).toContain('<meta property="og:title" content="Check a plan before you run it" />')
+        expect(html).toContain('<meta property="og:url" content="https://stride.example/plan-check" />')
+      }
+      const picture = await page.request.get('/social-plan-check.png')
+      expect(picture.headers()['content-type']).toBe('image/png')
+      await page.goto('/plan-check')
+      await expect(heading(page)).toHaveText('Check a plan before you run it')
+      await expect(page).toHaveTitle('Plan check | Stride Circle')
+      expect(await canonical()).toEqual(['https://stride.example/plan-check'])
+      await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
+      await expect(page).toHaveTitle('Privacy | Stride Circle')
+      expect(await canonical()).toEqual(['https://stride.example/privacy'])
+      // A page that no search engine should list has no such link, also when the file came with one.
+      await page.goto('/plan-check')
+      await expect(heading(page)).toHaveText('Check a plan before you run it')
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/no-such-page')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+      await expect(page).toHaveTitle('Page not found | Stride Circle')
+      expect(await canonical()).toEqual([])
     })
 
     test(`${host}: a number typed before the scripts are ready is kept, and the answer follows it`, async ({ page }) => {

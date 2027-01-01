@@ -182,6 +182,10 @@ describe('a plan kept in the browser', () => {
     assert.equal(readKept(), null)
     assert.equal(keep(plan), true)
     assert.deepEqual(readKept(), plan)
+    keep({ ...plan, reminder: 'a1'.repeat(16) })
+    assert.equal(readKept().reminder, 'a1'.repeat(16))
+    keep({ ...plan, reminder: 'x\r\nATTENDEE:y' })
+    assert.deepEqual(readKept(), plan, 'a name we did not make is no name')
     for (const bad of ['{', '[]', '{"v":2,"text":"x"}', '{"v":1,"text":""}']) { store.set('stride-plan', bad); assert.equal(readKept(), null) }
     store.set('stride-plan', '{"v":1,"text":"x","unit":"stone","from":"3","past":[1]}')
     assert.deepEqual([readKept().unit, readKept().from, readKept().past], [null, null, {}])

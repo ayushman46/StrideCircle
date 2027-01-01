@@ -821,6 +821,8 @@ function readScope(given, kind, named) {
       const likened = LIKENED.has(word(i - 1)) || (/^(?:the|our|your|my|die|der|den|les|los|as|i|de)$/.test(word(i - 1)) && LIKENED.has(word(i - 2)))
       // "Parking 2 km away", but not "14 km away from traffic".
       const isAway = next === 'away' && (M.length || word(unitAt + 2) !== 'from')
+      // "+ 2 km on last week", but not "8 km easy + 4 km on hills".
+      const isCompared = (k) => /^(?:vs|than)$/.test(word(k)) || (/^(?:from|on|over)$/.test(word(k)) && [1, 2, 3].some((more) => /^(?:last|previous|weeks?|months?|time|usual)$/.test(word(k + more))))
       // "Sun +2 km" and "Sun 14 km, +2 km": a sign at the number, and no run right before it. "5 km +2 km" are two.
       const isPlus = !inner && ((sep(i - 1) === '+' && toks[i - 1].b === tok.a && !/^[\p{L}\d)]$/u.test(toks[i - 2]?.t === 'sep' ? toks[i - 2].c : toks[i - 2] ? 'x' : '')) || (i === 1 && word(0) === 'plus'))
       if (isPlus && !METRES.has(word(j)) && !TIMES.has(word(j)) && sep(j) !== '%') {
@@ -829,7 +831,7 @@ function readScope(given, kind, named) {
         i = UNITS[word(unitAt)] ? unitAt : j - 1
         continue
       }
-      if (UNITS[word(unitAt)] && (likened || isMore || isAway || ADDING.has(word(i - 1)) || (word(i - 1) === 'by' && word(i - 2) !== 'followed') || (sep(i - 1) === '+' && /^(?:from|on|vs|than|over)$/.test(next)))) {
+      if (UNITS[word(unitAt)] && (likened || isMore || isAway || ADDING.has(word(i - 1)) || (word(i - 1) === 'by' && word(i - 2) !== 'followed') || (sep(i - 1) === '+' && isCompared(unitAt + 1)))) {
         aside = true
         // "6 km, add 2 km if it feels good" is listed.
         also ||= ADDING.has(word(i - 1))
