@@ -294,9 +294,11 @@ test('plan check: a plan under way is checked against what was run, kept when as
   const sent = []
   page.on('request', (request) => { if (request.postData()) sent.push(request.postData()) })
   await box(page).fill(UNDERWAY)
-  await rest(page).getByLabel('The first week you have not started').selectOption('3')
+  await rest(page).getByLabel('Which week starts next?').selectOption('3')
   await expect(rest(page).getByText('Answer each question above.')).toBeVisible()
+  await expect(rest(page).getByText('Still missing: your longest run in the 30 days before week 1.')).toBeVisible()
   await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
+  await expect(rest(page).getByText('Still missing: how week 1 went.')).toBeVisible()
   await week(page, 1, 'Different')
   await rest(page).getByLabel('Your longest run in week 1').fill('8')
   await week(page, 2, 'No runs')
@@ -321,7 +323,7 @@ test('plan check: a plan under way is checked against what was run, kept when as
   await expect(rest(page).getByText('One more question above')).toBeVisible()
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await rest(page).getByRole('button', { name: 'I have finished week 3' }).click()
-  await expect(rest(page).getByLabel('The first week you have not started')).toBeFocused()
+  await expect(rest(page).getByLabel('Which week starts next?')).toBeFocused()
   await expect(rest(page).getByText('Answer each question above.')).toBeVisible()
   await week(page, 3, 'As planned')
   await rest(page).getByLabel('Still ill, or something hurts').check()
@@ -333,6 +335,8 @@ test('plan check: a plan under way is checked against what was run, kept when as
 
   await page.getByRole('button', { name: 'Delete it from this browser' }).first().click()
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
+  await expect(box(page)).toBeFocused()
+  await expect(page.getByText('Deleted from this browser.')).toBeVisible()
   await page.reload()
   await expect(box(page)).toHaveValue('')
   expect(sent.join()).not.toContain('Week 3')
@@ -341,7 +345,7 @@ test('plan check: a plan under way is checked against what was run, kept when as
 test('plan check: another plan does not take over the answers or the keeping of the one before', async ({ page }) => {
   await open(page)
   await box(page).fill(UNDERWAY)
-  await rest(page).getByLabel('The first week you have not started').selectOption('3')
+  await rest(page).getByLabel('Which week starts next?').selectOption('3')
   await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
   await week(page, 1, 'As planned')
   await week(page, 2, 'As planned')
@@ -350,16 +354,30 @@ test('plan check: another plan does not take over the answers or the keeping of 
   await box(page).fill('Mon 20 km\nWed 22 km\nFri 24 km')
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
   await box(page).fill(UNDERWAY)
-  await expect(rest(page).getByLabel('The first week you have not started')).toHaveValue('')
+  await expect(rest(page).getByLabel('Which week starts next?')).toHaveValue('')
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
 })
+
+for (const size of [{ width: 360, height: 640 }, { width: 1280, height: 800 }]) {
+  test(`plan check: choosing a week keeps its questions where they were, ${size.width} px wide`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await open(page)
+    await page.getByRole('button', { name: 'Try an example plan' }).click()
+    const weeks = rest(page).getByLabel('Which week starts next?')
+    await weeks.scrollIntoViewIfNeeded()
+    const before = (await weeks.boundingBox()).y
+    await weeks.selectOption('7')
+    await expect(rest(page).getByRole('group', { name: 'How did week 6 go?' })).toBeAttached()
+    expect(Math.abs((await weeks.boundingBox()).y - before)).toBeLessThan(3)
+  })
+}
 
 test.describe('320 px wide, a plan under way', () => {
   test.use({ viewport: { width: 320, height: 640 } })
   test('plan check: the questions about past weeks fit a small phone', async ({ page }) => {
     await open(page)
     await page.getByRole('button', { name: 'Try an example plan' }).click()
-    await rest(page).getByLabel('The first week you have not started').selectOption('7')
+    await rest(page).getByLabel('Which week starts next?').selectOption('7')
     for (const number of [2, 3, 4, 5]) await week(page, number, 'As planned')
     await week(page, 6, 'Different')
     await rest(page).getByLabel('Your longest run in week 6').fill('6')

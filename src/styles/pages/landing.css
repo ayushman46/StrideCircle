@@ -260,7 +260,7 @@
   }
 }
 
-/* The way to the plan check: one quiet sentence under the buttons, so it does not compete with the first question. */
+/* The way to the plan check: one quiet sentence before the buttons, for somebody who came with a plan of their own. */
 .landing-page .plan-check-way {
   color: var(--muted);
   font-size: var(--text-sm);
