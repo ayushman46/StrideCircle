@@ -1,10 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { hostName } from './shared/host.js'
-import { builtOrigin } from './src/lib/site.js'
+import { builtOrigin, canonicalFor, PLAN_CHECK, sitemapFor, titleFor } from './src/lib/site.js'
 
 // The two font files every first screen needs: the words of the page, and the one sentence in the coach's voice.
 // Latin only: the latin-ext files are fetched by the few pages that use a letter from them.
@@ -42,14 +42,16 @@ const fullPreviewAddress = (origin) => ({
 })
 
 /**
- * The build leaves two pages (docs/ARCHITECTURE.md, "The front page in the HTML"):
- *   app.html    the empty page that the scripts fill, for every address. It is what index.html was.
+ * The build leaves three pages (docs/ARCHITECTURE.md, "The front page in the HTML"):
+ *   app.html    the empty page that the scripts fill, for every address but these two. It is what index.html was.
  *   front.html  what a visitor without a session gets at "/". On a site that has only the sample runner (`sampleOnly`)
  *               the front page stands in it as HTML, so it can be read before any script has run. On any other site
  *               it is a copy of app.html: what the front page says there depends on answers only the server has.
+ *   plan-check.html  app.html with a head of its own: chats and many search engines read the HTML and run no script, so a
+ *               shared link to Plan check would otherwise show the title, words and picture of the front page.
  * There is no index.html, or Vercel would serve it at "/" before it looks at the rewrites in vercel.json.
  */
-const drawnFront = (sampleOnly) => {
+const drawnFront = (sampleOnly, origin) => {
   let config
   return {
     name: 'drawn-front',
@@ -65,9 +67,44 @@ const drawnFront = (sampleOnly) => {
       const empty = String(page.source)
       this.emitFile({ type: 'asset', fileName: 'app.html', source: empty })
       this.emitFile({ type: 'asset', fileName: 'front.html', source: sampleOnly ? await drawInto(empty, bundle, config) : empty })
+      this.emitFile({ type: 'asset', fileName: 'plan-check.html', source: withHead(empty, PLAN_CHECK, origin) })
     },
   }
 }
+
+/** The empty page with the title, description and preview of one page. None of these words holds a character HTML needs escaped. */
+function withHead(empty, { path, name, heading, description, picture, pictureAlt }, origin) {
+  const address = canonicalFor(origin, path)
+  const put = (html, before, value, after) => {
+    const [start, rest] = html.split(before)
+    const end = rest?.indexOf(after) ?? -1
+    if (end < 0) throw new Error(`index.html has no ${before}: see withHead in vite.config.js.`)
+    return `${start}${before}${value}${rest.slice(end)}`
+  }
+  const html = [
+    ['<title>', titleFor(name), '</title>'],
+    ['<meta name="description" content="', description, '"'],
+    ['<meta property="og:title" content="', heading, '"'],
+    ['<meta property="og:description" content="', description, '"'],
+    ['<meta property="og:image" content="', `${origin ?? ''}${picture}`, '"'],
+    ['<meta property="og:image:alt" content="', pictureAlt, '"'],
+  ].reduce((page, change) => put(page, ...change), empty)
+  if (!address) return html
+  return html.replace('</head>', `  <link rel="canonical" href="${address}" />\n    <meta property="og:url" content="${address}" />\n  </head>`)
+}
+
+/** A list of the public pages for search engines, and the line in robots.txt that names it. Both need the full address of the site. */
+const siteMap = (origin) => ({
+  name: 'site-map',
+  apply: 'build',
+  async generateBundle() {
+    if (!origin) return
+    const robots = await readFile(new URL('./public/robots.txt', import.meta.url), 'utf8')
+    this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapFor(origin) })
+    // Written after the files of public/ are copied, so this one stays.
+    this.emitFile({ type: 'asset', fileName: 'robots.txt', source: `${robots.trimEnd()}\n\nSitemap: ${origin}/sitemap.xml\n` })
+  },
+})
 
 const ROOT = '<div id="root"></div>'
 
@@ -120,9 +157,9 @@ export const OLDEST_BROWSERS = ['chrome111', 'edge111', 'firefox121', 'safari16.
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), preloadFonts(), fullPreviewAddress(origin), drawnFront(process.env.STORE === 'sample')],
+  plugins: [react(), preloadFonts(), fullPreviewAddress(origin), drawnFront(process.env.STORE === 'sample', origin), siteMap(origin)],
   build: { target: OLDEST_BROWSERS },
-  // For the canonical link, which each page writes for itself: every address but the front page is served the same file.
+  // For the canonical link, which each page writes for itself: nearly every address is served the same file.
   // And the company that runs the site, for the privacy page and the consent text.
   define: {
     'import.meta.env.SITE_ORIGIN': JSON.stringify(origin),

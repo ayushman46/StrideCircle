@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from './support/fixtures.js'
 import { heading } from './support/steps.js'
 
@@ -387,6 +388,58 @@ test.describe('320 px wide, a plan under way', () => {
     await rest(page).getByLabel('Well again, after being ill').check()
     await expect(rest(page).locator('.rest-answer h3')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  })
+})
+
+const reminder = (page) => rest(page).locator('.reminder')
+const fileMade = async (page) => {
+  const [file] = await Promise.all([page.waitForEvent('download'), reminder(page).getByRole('button', { name: 'Download the calendar file' }).press('Enter')])
+  expect(file.suggestedFilename()).toBe('plan-check-reminder.ics')
+  return readFile(await file.path(), 'utf8')
+}
+
+test.describe('320 px wide, a reminder', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+  test('plan check: a kept plan offers a weekly reminder as a calendar file, made in the browser', async ({ page }) => {
+    await page.clock.setFixedTime('2026-12-30T10:00:00+01:00')
+    await open(page)
+    await box(page).fill(UNDERWAY)
+    await rest(page).getByLabel('Which week starts next?').selectOption('2')
+    await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
+    await week(page, 1, 'As planned')
+    await rest(page).getByLabel('Well, and nothing hurts').check()
+    await expect(rest(page).getByRole('button', { name: 'Keep this plan in this browser' })).toBeVisible()
+    await expect(reminder(page)).toHaveCount(0)
+    await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
+
+    // No day is known, so the runner says which day a week ends.
+    await expect(reminder(page)).toContainText(/3 reminders, one a week at 19:00, from Sunday,? 3 January to Sunday,? 17 January\./)
+    await reminder(page).getByLabel('Your week ends on').selectOption('Saturday')
+    const asked = []
+    page.on('request', (request) => { if (!request.url().startsWith('blob:')) asked.push(request.url()) })
+    const first = await fileMade(page)
+    await expect(reminder(page).getByRole('status')).toHaveText('File made. Open it to add it to your calendar.')
+    await expect(reminder(page).getByRole('button')).toBeFocused()
+    expect(asked).toEqual([])
+    expect(first).toContain('\r\nDTSTART:20270102T190000\r\n')
+    expect(first).toContain('\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\n')
+    expect(first).toContain(`\r\nURL:${new URL(page.url()).origin}/plan-check\r\n`)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+
+    // With the day the plan started there is nothing to choose. After a reload it is still the same event.
+    await page.reload()
+    await rest(page).getByLabel('Well, and nothing hurts').check()
+    await rest(page).getByRole('button', { name: 'Fill in from run files' }).click()
+    await rest(page).getByLabel('The day week 1 started').fill('2026-12-22')
+    await expect(reminder(page)).toContainText(/from Monday,? 4 January to Monday,? 18 January/)
+    await expect(reminder(page).getByRole('combobox')).toHaveCount(0)
+    const second = await fileMade(page)
+    const uid = /UID:\S+/
+    expect(second.match(uid)[0]).toBe(first.match(uid)[0])
+    expect(second).toContain('DTSTART:20270104T190000')
+    // Nobody is sent a distance to run while something hurts, and no reminder either.
+    await rest(page).getByLabel('Still ill, or something hurts').check()
+    await expect(reminder(page)).toHaveCount(0)
   })
 })
 
