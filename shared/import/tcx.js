@@ -1,34 +1,10 @@
-import { XMLParser } from 'fast-xml-parser'
 import {
-  ImportError, MAX_FILE_BYTES, SHORTEST_RUN_M, cleanPoints, inTimeOrder, lastDistance, positive, rideStart, roundPosition,
-  usableTrack,
+  ImportError, SHORTEST_RUN_M, cleanPoints, inTimeOrder, lastDistance, positive, rideStart, roundPosition, usableTrack,
 } from './limits.js'
+import { list, number, time, xmlReader } from './xml.js'
 
-const LISTS = new Set(['MultiSportSession', 'NextSport', 'Activity', 'Lap', 'Track', 'Trackpoint'])
+const readXml = xmlReader('TCX', ['MultiSportSession', 'NextSport', 'Activity', 'Lap', 'Track', 'Trackpoint'])
 
-const parser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: '@',
-  removeNSPrefix: true,
-  parseTagValue: false,
-  processEntities: false,
-  htmlEntities: false,
-  maxNestedTags: 40,
-  isArray: (name) => LISTS.has(name),
-})
-
-const list = (value) => (Array.isArray(value) ? value : [])
-const number = (value) => {
-  if (typeof value !== 'string' || value.trim() === '') return null
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-const time = (value) => {
-  if (typeof value !== 'string') return null
-  // The schema allows a time without a zone. TCX means UTC then, and not the zone this server happens to be in.
-  const parsed = Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value}Z`)
-  return Number.isFinite(parsed) ? parsed : null
-}
 const lapSum = (laps, key) => positive(laps.reduce((total, lap) => total + (number(lap?.[key]) ?? 0), 0))
 const isRunning = (activity) => /^running$/i.test(activity?.['@Sport'] ?? '')
 
@@ -39,24 +15,31 @@ function activitiesOf(root) {
   return [...list(Activity), ...parts.flatMap((part) => list(part?.Activity))]
 }
 
-/** TCX only knows Running, Biking and Other. The brand's own sport name decides trail and treadmill. */
-export function parseTcx(input) {
-  if (typeof input !== 'string') throw new ImportError('Not a TCX file')
-  if (Buffer.byteLength(input) > MAX_FILE_BYTES) throw new ImportError('File is too large')
-  // TCX never needs a DOCTYPE. Refusing it removes entity expansion as an attack.
-  if (/<!(DOCTYPE|ENTITY)/i.test(input)) throw new ImportError('TCX file has a DOCTYPE, which is not allowed')
-  let root
-  try {
-    root = parser.parse(input, true)
-  } catch {
-    throw new ImportError('TCX file is damaged')
-  }
-  const activities = activitiesOf(root)
-  const running = activities.filter(isRunning)
-    .sort((a, b) => (lapSum(list(b.Lap), 'DistanceMeters') ?? 0) - (lapSum(list(a.Lap), 'DistanceMeters') ?? 0))
-  const activity = running[0] ?? activities[0]
-  if (!activity) throw new ImportError('TCX file has no activity')
+/** Every activity in the file, the running ones first and of those the longest first. */
+function readActivities(input) {
+  const activities = activitiesOf(readXml(input))
+  if (!activities.length) throw new ImportError('TCX file has no activity', 'no-activity')
+  const length = (activity) => lapSum(list(activity.Lap), 'DistanceMeters') ?? 0
+  return [
+    ...activities.filter(isRunning).sort((a, b) => length(b) - length(a)),
+    ...activities.filter((activity) => !isRunning(activity)),
+  ]
+}
 
+/** TCX only knows Running, Biking and Other. The brand's own sport name decides trail and treadmill. */
+export const parseTcx = (input) => readActivity(readActivities(input)[0])
+
+/**
+ * Every running activity as a run of its own, for the website, which adds up what was run: one file can hold a whole
+ * week. Never empty: without a run it is the first activity.
+ */
+export function parseTcxActivities(input) {
+  const all = readActivities(input)
+  const running = all.filter(isRunning)
+  return (running.length ? running : all.slice(0, 1)).map(readActivity)
+}
+
+function readActivity(activity) {
   const laps = list(activity.Lap).sort((a, b) => (time(a?.['@StartTime']) ?? 0) - (time(b?.['@StartTime']) ?? 0))
   let rows = []
   let offset = 0
@@ -96,7 +79,7 @@ export function parseTcx(input) {
   if (rode) rows = rows.slice(0, ride)
 
   const startMs = time(laps[0]?.['@StartTime']) ?? time(activity.Id) ?? rows[0]?.at ?? null
-  if (startMs === null) throw new ImportError('TCX file has no start time')
+  if (startMs === null) throw new ImportError('TCX file has no start time', 'no-time')
   const measured = rows.filter((row) => row.d !== null)
   const originMs = measured.length && (measured[0].at < startMs || measured[0].at - startMs > 60_000)
     ? measured[0].at

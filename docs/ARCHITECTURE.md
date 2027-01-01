@@ -299,6 +299,11 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`tests/web/plan-check.test.js` reads the drawn page and fails when two of them differ, or when a word such as "safe" appears).
 - `src/lib/planfile.js` turns a chosen file into that text, in the browser: CSV and text as they are, a calendar (.ics) as one dated
   line for each event that names a distance or running. PDF, Excel and Word files are refused with what to do instead.
+- `src/lib/runfiles.js`, `runsFromFiles(files)` -> `{ runs, skipped }`, reads exported run files in the browser (no page uses it yet):
+  FIT, TCX and GPX, the same gzipped, and the `activities.csv` of a full export. Nothing is sent. The FIT, TCX and number rules are those of
+  a linked watch: `shared/import/`, which needs no Node, and which `server/import/` adds unpacking to. The readers are fetched when a file is
+  chosen. Only activities that say they are runs count, and everything left out is in `skipped` with a sentence. The table is read only when
+  its own numbers prove the unit of its distances. Limits: 15 MB unpacked and 400,000 points a file, 500 files, no DOCTYPE, no zip.
 - `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is sent or put in the address, and nothing is
   stored unless the runner asks for it
   (`tests/e2e/plan-check.e2e.js` watches the network and every store). The only request is for a signed-in runner: the answer Today
