@@ -631,7 +631,8 @@ fieldset > .hint {
   width: 100%;
   min-width: 0;
   min-height: var(--field-height);
-  padding: 0 4rem 0 var(--space-4);
+  /* With large text on a small screen the number needs the room more than the edges do. */
+  padding: 0 min(4rem, 25vw) 0 min(var(--space-4), 5vw);
   border: 0;
   border-radius: var(--radius-md);
   background: var(--sunken);
@@ -653,7 +654,7 @@ fieldset > .hint {
 .field-box .unit {
   position: absolute;
   top: 50%;
-  right: var(--space-4);
+  right: min(var(--space-4), 5vw);
   transform: translateY(-50%);
   color: var(--muted);
   font-weight: var(--weight-medium);

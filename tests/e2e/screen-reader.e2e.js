@@ -222,3 +222,126 @@ for (const colorScheme of ['light', 'dark']) {
     expect(ratio).toBeGreaterThanOrEqual(3)
   })
 }
+
+// Plan check. Nobody is signed in, and the plan stays in the browser.
+const PLAN = 'Week 1: Tue 5 km, Sun 10 km\nWeek 2: Sun 11 km\nWeek 3: Sun 12 km\nWeek 4: Sun 13 km\nWeek 5: Sun 10 km'
+const plan = (page) => page.getByLabel('Your plan')
+const rest = (page) => page.locator('.plan-rest')
+async function planCheck(page, text = PLAN) {
+  await listen(page)
+  await page.goto('/plan-check')
+  await plan(page).fill(text)
+}
+/** Week 3 comes next, and every question but how the runner is now has its answer. */
+async function underway(page, week2 = 'As planned') {
+  await rest(page).getByLabel('Which week starts next?').selectOption('3')
+  await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
+  await group(page, 'How did week 1 go?').getByLabel(week2).check()
+  await group(page, 'How did week 2 go?').getByLabel(week2).check()
+}
+
+test('screen reader: a distance we cannot read has an error at its own field in Plan check', async ({ page }) => {
+  await planCheck(page)
+  await page.getByRole('button', { name: /^Change/ }).first().click()
+  const dist = page.getByLabel('Distance', { exact: true })
+  await dist.fill('abc')
+  await expect(page.locator('.plan-check-page').getByRole('alert')).toHaveText('We could not read that distance. Enter a number, such as 8 or 8.5.')
+  await expect(dist).toHaveAccessibleDescription('We could not read that distance. Enter a number, such as 8 or 8.5.')
+  await dist.fill('8')
+  await expect(page.locator('.plan-check-page').getByRole('alert')).toHaveCount(0)
+  await expect(dist).toHaveAccessibleDescription('')
+})
+
+test('screen reader: what was taken from a calendar file is said', async ({ page }) => {
+  await planCheck(page, '')
+  const event = (day, name) => `BEGIN:VEVENT\nDTSTART;VALUE=DATE:${day}\nSUMMARY:${name}\nEND:VEVENT\n`
+  const text = `BEGIN:VCALENDAR\n${event('20261201', 'Run 8 km')}${event('20261206', 'Run 12 km')}END:VCALENDAR`
+  await page.getByLabel('Plan file').setInputFiles({ name: 'plan.ics', mimeType: 'text/calendar', buffer: Buffer.from(text) })
+  await expect(plan(page)).toHaveValue(/12 km/)
+  await saidOnce(page, await page.locator('.plan-entry [role=status]:not(:empty)').innerText())
+})
+
+test('screen reader: keeping a plan is said once, and so is deleting it', async ({ page }) => {
+  await planCheck(page)
+  await underway(page)
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).press('Enter')
+  await saidOnce(page, 'This plan is kept in this browser.')
+  await rest(page).getByRole('button', { name: 'Delete it from this browser' }).press('Enter')
+  await saidOnce(page, 'Deleted from this browser.')
+  expect(await focused(page)).toBe(true)
+})
+
+test('screen reader: a copy that the browser refused is said', async ({ page }) => {
+  await planCheck(page)
+  await page.getByLabel('Your longest run in the past 30 days').fill('10')
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('refused')) })
+  await page.getByRole('button', { name: 'Copy this check' }).click()
+  await expect(page.locator('.plan-check-page').getByRole('alert')).toHaveText('We could not copy it for you. Select this text and copy it.')
+  await expect(page.getByLabel('We could not copy it for you.')).toHaveValue(/Stride Circle/)
+})
+
+test('screen reader: a question about a plan that is under way is said', async ({ page }) => {
+  await planCheck(page)
+  await underway(page)
+  await plan(page).fill(PLAN.replace('Week 5: Sun 10 km', 'Week 5: Sun 6 m run'))
+  await expect(page.getByRole('group', { name: 'What does “m” mean in this plan?' })).toBeVisible()
+  await saidOnce(page, 'Does “m” mean miles here?')
+})
+
+test('screen reader: after an illness, "carry on" is not said without the easy start', async ({ page }) => {
+  await planCheck(page)
+  await underway(page)
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await saidOnce(page, 'Carry on with your plan as it is.')
+  await rest(page).getByLabel('Well again, after being ill').check()
+  await saidOnce(page, 'After being ill, begin with a short, easy run.')
+  await expect(rest(page).getByText('After being ill, begin with a short, easy run.')).toHaveCount(1)
+})
+
+test('screen reader: Plan check says "No distances" and "Start again" once each', async ({ page }) => {
+  await planCheck(page)
+  await underway(page, 'No runs')
+  await rest(page).getByLabel('Still ill, or something hurts').check()
+  await saidOnce(page, 'No distances while you are ill or something hurts.')
+  await saidOnce(page, 'stop running and get medical help now')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await saidOnce(page, 'Start again with a short, easy run.')
+})
+
+test('screen reader: a stop that comes while Plan check is open is said once', async ({ page, brands, context }) => {
+  await arrive(page, brands)
+  await planCheck(page)
+  const other = await context.newPage()
+  await other.goto('/check-in')
+  await group(other, /Chest/).getByLabel('Yes').check()
+  await save(other)
+  await expect(heading(other)).toHaveText('Check-in saved')
+  await page.bringToFront()
+  await page.clock.fastForward(300_000)
+  await expect(page.locator('.plan-check-page')).toContainText(STOP)
+  await expect(page.locator('.plan-check-page')).not.toContainText(/\d ?km/)
+  await saidOnce(page, STOP)
+})
+
+test.describe('320 px wide, text at twice the size', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+  const cutOff = (input) => input.evaluate((box) => {
+    document.documentElement.style.fontSize = '32px'
+    return box.scrollWidth - box.clientWidth
+  })
+  test('a distance of two decimals is not cut off on Today or in Plan check', async ({ page, brands }) => {
+    await arrive(page, brands)
+    await page.goto('/today')
+    const today = page.getByLabel('What does your plan say today?')
+    await today.fill('22.75')
+    expect(await cutOff(today)).toBe(0)
+    await planCheck(page)
+    await page.getByRole('button', { name: /^Change/ }).first().click()
+    for (const name of ['Your longest run in the past 30 days', 'Distance']) {
+      const box = page.getByLabel(name, { exact: true })
+      await box.fill('22.75')
+      expect(await cutOff(box), name).toBe(0)
+    }
+  })
+})

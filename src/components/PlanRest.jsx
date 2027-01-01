@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { AFTER_BREAK, GUIDE_IS, showDist } from '../lib/plancheck.js'
 import { startWords, weekWords } from '../lib/planfill.js'
-import { FEELINGS, HOW, NOT_NOW, spanOf, weeksAhead } from '../lib/planrest.js'
+import { AFTER_ILLNESS, FEELINGS, HOW, NOT_NOW, spanOf, weeksAhead } from '../lib/planrest.js'
 import { glue } from '../lib/words.js'
 import Choices from './Choices.jsx'
 
@@ -163,6 +163,8 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
         {rest.headline && <h3 className="voice second">{glue(rest.headline)}</h3>}
         {rest.state === 'bad' && NOT_NOW.lines.map((line) => <p key={line}>{line}</p>)}
         {answered && <p>{glue(rest.basis)}</p>}
+        {/* Said with the answer: "carry on" alone is not all of it after an illness. */}
+        {answered && rest.words.includes(AFTER_ILLNESS) && <p>{glue(AFTER_ILLNESS)}</p>}
         {answered && rest.state !== 'done' && <p className="muted small">{glue(GUIDE_IS)}</p>}
       </div>
       {answered && (
@@ -195,7 +197,7 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
               ))}
             </section>
           ))}
-          {rest.words.map((line) => (
+          {rest.words.filter((line) => line !== AFTER_ILLNESS).map((line) => (
             <p key={line}>{glue(line)}</p>
           ))}
           {rest.state === 'back' && <p className="caution-note">{AFTER_BREAK}</p>}
