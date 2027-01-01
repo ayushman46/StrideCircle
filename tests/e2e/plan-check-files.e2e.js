@@ -56,7 +56,7 @@ test('plan check: past weeks are filled in from run files, and nothing is sent o
   for (const how of ['As planned', 'Different', 'No runs']) await expect(group(page, 2).getByLabel(how)).not.toBeChecked()
   await expect(panel(page)).toContainText('4 runs read. 3 are from the weeks below or the 30 days before week 1. 1 is from another day and was not used.')
   await expect(panel(page)).toContainText('3 runs have no time zone in the file, so we took the day from the clock of this device.')
-  await expect(panel(page).locator('.files-skipped li')).toHaveText([/^activities\.csv: 1 activity in this file is not a run/, /^ride\.fit: This is not a run/, /^export\.zip: This is a zip file/])
+  await expect(panel(page).locator('.files-skipped li')).toHaveText([/^activities\.csv: 1 activity in this file is not a run/, /^ride\.fit: This is not a run/, /^export\.zip: This zip file could not be opened here/])
   await expect(panel(page).getByRole('status')).toContainText('3 files were left out, or a part of them.')
 
   await rest(page).getByLabel('Well, and nothing hurts').check()
@@ -228,7 +228,7 @@ test('plan check: files with no run, runs of other days, and no connection', asy
   await open(page)
   await choose(page, [file('export.zip', 'PK\u0003\u0004')])
   await expect(panel(page).getByText('We found no run in these files.')).toBeVisible()
-  await expect(panel(page).getByText('This is a zip file.')).toBeVisible()
+  await expect(panel(page).getByText('This zip file could not be opened here.')).toBeVisible()
   await panel(page).getByLabel('The day week 1 started').fill('2026-12-07')
   await choose(page, [file('old.tcx', makeTcx({ start: '2025-12-13T08:00:00Z' }))])
   await expect(panel(page).getByText('None of them that could count is from the weeks below or the 30 days before week 1. Check the day week 1 started.')).toBeVisible()

@@ -1,3 +1,4 @@
+import { crc32, deflateRawSync } from 'node:zlib'
 import { FitBaseType as B, FitEncoder } from 'fit-file-parser'
 
 export const NOW = Date.parse('2026-12-30T10:00:00Z')
@@ -19,7 +20,7 @@ export const SUB = { treadmill: 1, trail: 3 }
 export function makeFit({
   start = '2026-12-20T06:00:00Z', seconds = 1500, speed = 3, pauses = [], sport = SPORT.running, subSport = 0,
   offsetMin = 330, events = true, lat = 12.9716, lon = 77.5946, hr = 150, distance = true, sessionTotals = true,
-  timer = true, still = null, hrApart = false,
+  timer = true, still = null, hrApart = false, corrected = null,
 } = {}) {
   const t0 = FitEncoder.toFitTimestamp(new Date(start))
   const encoder = new FitEncoder()
@@ -52,7 +53,7 @@ export function makeFit({
   const paused = pauses.reduce((sum, [from, to]) => sum + to - from, 0)
   encoder.writeMessage(18, [
     u32(253, t0 + seconds), u32(2, t0), enumeration(5, sport), enumeration(6, subSport),
-    ...(sessionTotals ? [u32(7, seconds * 1000), u32(8, (seconds - paused) * 1000), u32(9, Math.round(metres * 100))] : []),
+    ...(sessionTotals ? [u32(7, seconds * 1000), u32(8, (seconds - paused) * 1000), u32(9, Math.round((corrected ?? metres) * 100))] : []),
     { number: 16, size: 1, baseType: B.Uint8, value: hr }, { number: 17, size: 1, baseType: B.Uint8, value: hr + 10 },
   ], 3)
   if (offsetMin !== null) encoder.writeMessage(34, [u32(253, t0 + seconds), u32(5, t0 + seconds + offsetMin * 60)], 4)
@@ -76,6 +77,39 @@ export function makeTcx({ start = '2026-12-20T06:00:00Z', seconds = 1500, speed 
 <Activity Sport="${sport}"><Id>${start}</Id><Lap StartTime="${start}"><TotalTimeSeconds>${active}</TotalTimeSeconds>
 <DistanceMeters>${active * speed}</DistanceMeters><Track>${points.join('')}</Track></Lap></Activity>
 </Activities></TrainingCenterDatabase>`
+}
+
+/** A zip file of `{ name: content }`. `method` 0 stores the files, 8 packs them. */
+export function makeZip(files, { method = 8, flags = 0 } = {}) {
+  const parts = []
+  const list = []
+  let at = 0
+  for (const [name, content] of Object.entries(files)) {
+    const plain = Buffer.from(content)
+    const packed = method === 8 ? deflateRawSync(plain) : plain
+    const about = Buffer.alloc(26)
+    about.writeUInt16LE(20, 0)
+    about.writeUInt16LE(flags, 2)
+    about.writeUInt16LE(method, 4)
+    about.writeUInt32LE(crc32(plain), 10)
+    about.writeUInt32LE(packed.length, 14)
+    about.writeUInt32LE(plain.length, 18)
+    about.writeUInt16LE(Buffer.byteLength(name), 22)
+    const where = Buffer.alloc(14)
+    where.writeUInt32LE(at, 10)
+    const local = Buffer.concat([Buffer.from('PK\u0003\u0004'), about, Buffer.from(name), packed])
+    list.push(Buffer.concat([Buffer.from('PK\u0001\u0002\u0014\u0000'), about, where.subarray(0, 14), Buffer.from(name)]))
+    parts.push(local)
+    at += local.length
+  }
+  const directory = Buffer.concat(list)
+  const end = Buffer.alloc(22)
+  end.write('PK\u0005\u0006')
+  end.writeUInt16LE(list.length, 8)
+  end.writeUInt16LE(list.length, 10)
+  end.writeUInt32LE(directory.length, 12)
+  end.writeUInt32LE(at, 16)
+  return Buffer.concat([...parts, directory, end])
 }
 
 export const json = (body, status = 200, headers = {}) =>

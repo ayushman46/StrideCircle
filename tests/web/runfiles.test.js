@@ -6,7 +6,7 @@ import { runsFromFiles } from '../../src/lib/runfiles.js'
 import { csvRows, startOf } from '../../src/lib/runfiles/csv.js'
 import { LIMITS, WHY, readRunFiles } from '../../src/lib/runfiles/read.js'
 import { unpack } from '../../src/lib/runfiles/unpack.js'
-import { makeFit, makeTcx, SPORT } from '../providers/helpers.js'
+import { makeFit, makeTcx, makeZip, SPORT, SUB } from '../providers/helpers.js'
 import { random } from '../providers/fuzz-lib.js'
 import * as watch from '../providers/watch-files.js'
 
@@ -310,6 +310,66 @@ describe('run files: the list of activities from a full export', () => {
   })
 })
 
+describe('run files: in a zip file, as Garmin Connect gives them', () => {
+  const second = '2026-12-22T06:00:00Z'
+
+  it('one run in one zip file, packed or only stored', async () => {
+    for (const method of [0, 8]) {
+      const { runs, skipped } = await runsFromFiles([file('activity-1.zip', makeZip({ '1_ACTIVITY.fit': makeFit() }, { method }))])
+      assert.deepEqual(runs, [{ startAt: START, distanceM: 4500, movingSec: 1500, utcOffsetMin: 330, source: 'activity-1.zip' }])
+      assert.deepEqual(skipped, [])
+    }
+  })
+
+  it('many files: the runs are read, a ride is named, and what can be no run is passed over', async () => {
+    const zip = makeZip({
+      'export/a.fit': makeFit(), 'export/b.tcx.gz': gzipSync(makeTcx({ start: second })), 'export/ride.fit': makeFit({ sport: SPORT.cycling }),
+      'export/photo.jpg': 'x', 'export/settings.json': '{}', '__MACOSX/export/._a.fit': 'x', 'export/inner.zip': makeZip({ 'c.fit': makeFit() }),
+    })
+    const { runs, skipped } = await runsFromFiles([file('export.zip', zip)])
+    assert.deepEqual(runs.map((run) => run.source), ['a.fit', 'b.tcx.gz'])
+    assert.deepEqual(skipped, [{ name: 'ride.fit', why: WHY['not-a-run'] }])
+  })
+
+  it('the same run in a zip file and beside it counts once', async () => {
+    const { runs } = await runsFromFiles([file('a.zip', makeZip({ 'a.fit': makeFit() })), file('a.fit', makeFit())])
+    assert.equal(runs.length, 1)
+  })
+
+  it('no run file, a password, cut short, or more than fits: said, and the next file is still read', async () => {
+    const good = makeZip({ 'a.fit': makeFit() })
+    for (const [bytes, expected] of [
+      [makeZip({ 'notes.txt': 'x' }), 'zip-empty'], [makeZip({}), 'zip-empty'], [makeZip({ 'a.fit': makeFit() }, { flags: 1 }), 'zip'],
+      [good.subarray(0, good.length - 30), 'zip'], [makeZip({ 'a.fit': Buffer.alloc(MAX_FILE_BYTES + 1) }), 'too-large'],
+    ]) {
+      const { runs, skipped } = await runsFromFiles([file('a.zip', bytes), file('good.fit', makeFit())])
+      assert.equal(runs.length, 1, expected)
+      assert.deepEqual(skipped, [{ name: 'a.zip', why: WHY[expected] }])
+    }
+  })
+
+  it('the limits count the files inside', async () => {
+    const zip = makeZip(Object.fromEntries([0, 1, 2].map((i) => [`${i}.fit`, makeFit({ start: `2026-12-2${i}T06:00:00Z` })])))
+    const { runs, skipped } = await readRunFiles([file('a.zip', zip)], { ...LIMITS, files: 2 })
+    assert.equal(runs.length, 2)
+    assert.deepEqual(skipped, [{ name: '2.fit', why: WHY['files-full'] }])
+  })
+})
+
+describe('run files: a distance corrected on the watch after a treadmill run', () => {
+  const read = async (options) => (await runsFromFiles([file('a.fit', makeFit(options))])).runs[0].distanceM
+
+  it('counts, up or down', async () => {
+    near(await read({ subSport: SUB.treadmill, corrected: 5000 }), 5000, 0.001)
+    near(await read({ subSport: SUB.treadmill, corrected: 4200 }), 4200, 0.001)
+  })
+
+  it('does not count outdoors, or when it is no correction', async () => {
+    assert.equal(await read({ corrected: 5000 }), 4500)
+    assert.equal(await read({ subSport: SUB.treadmill, corrected: 20_000 }), 4500)
+  })
+})
+
 describe('run files: what is refused', () => {
   it('zip, empty, other and damaged files', async () => {
     const fit = makeFit()
@@ -330,7 +390,9 @@ describe('run files: what is refused', () => {
   })
 
   it('a file over the limit, before it is opened, and a small file that unpacks to more', async () => {
-    const huge = { name: 'huge.fit', size: MAX_FILE_BYTES + 1, arrayBuffer: () => assert.fail('it was opened') }
+    const huge = { name: 'huge.fit', size: MAX_FILE_BYTES + 1, arrayBuffer: () => assert.fail('it was opened'), slice: () => new Blob(['ab']) }
+    const fullExport = { ...huge, name: 'export.zip', slice: () => new Blob(['PK']) }
+    assert.deepEqual(why(await runsFromFiles([fullExport])), [WHY.zip])
     assert.deepEqual(why(await runsFromFiles([huge, file('bomb.gz', gzipSync(Buffer.alloc(MAX_FILE_BYTES + 1)))])), [WHY['too-large'], WHY['too-large']])
     await assert.rejects(unpack(new Uint8Array(gzipSync(Buffer.alloc(5000))), 4999), { reason: 'too-large' })
     assert.equal((await unpack(new Uint8Array(gzipSync(Buffer.alloc(5000))), 5000)).length, 5000)

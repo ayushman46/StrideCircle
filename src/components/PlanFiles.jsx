@@ -37,8 +37,8 @@ const PlanFiles = ({ needed, first, files, found, started, fromPlan, problem, to
       </button>
       <div className="files-panel" id={id} hidden={!open}>
         <p className="muted small">
-          Choose files that your watch or running app exported: .fit, .tcx, .gpx, or the activities.csv of a full export.
-          They are read in your browser and never sent.
+          Choose files that your watch or running app exported:
+          .fit, .tcx, .gpx, a .zip with these in it, or the activities.csv of a full export. They are read in your browser and never sent.
         </p>
         <div className="field">
           <label htmlFor={`${id}-day`}>The day week {first} started</label>
