@@ -1582,30 +1582,39 @@ const UNSEEN = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 const SPACES = /[\u00a0\u2000-\u200a\u202f\r]/g
 // "[09:12, 04/01/2027] Coach: ...", "04/01/2027, 09:12 - Coach: ..."
 const STAMP = new RegExp(`^ ?(?:${SENT_AT}|\\[${SENT_TIME}\\](?= [^:\\n\\d]{1,40}: )) ?`, 'iu')
-const STAMP_PLAIN = /^ ?\d{1,4}[./-]\d{1,2}[./-]\d{2,4},? (?:[01]?\d|2[0-3])[:.][0-5]\d(?:[:.][0-5]\d)?(?: ?[ap]\.? ?m\.?)? ?[-–—] /i
+const STAMP_PLAIN = /^ ?\d{1,4}[./-]\d{1,2}[./-]\d{2,4},?(?: à| at| um| a las| alle)? (?:[01]?\d|2[0-3])[:.][0-5]\d(?:[:.][0-5]\d)?(?: ?[ap]\.? ?m\.?)? ?[-–—] /i
 // The same further on, where a message lost its line break.
 const STAMP_INSIDE = new RegExp(`(?<=\\S ?)(?=${SENT_AT} ?[^\\s\\d])`, 'giu')
 const STAMP_PLAIN_INSIDE = /(?<=\S )(?=\d{1,4}[./-]\d{1,2}[./-]\d{2,4}, (?:[01]?\d|2[0-3]):[0-5]\d(?: ?[ap]\.? ?m\.?)? [-–—] [^:\n]{1,40}: )/gi
 // "Coach Olga, [04.01.2027 09:12]" above the message.
 const STAMP_BEHIND = new RegExp(`^([^\\[\\]]{1,60}?),? ?${SENT_AT} ?:? ?`, 'iu')
 // "09:12", "Coach Tim 9:12 AM", "Coach Tim — Today at 09:12"
-const SENT_LINE = new RegExp(`^(?:([^\\d\\n]{1,40}?)(?: ?[,·•–—-])? )??(today|yesterday|${SENT_DAY})?(?:,| at)? ?(${SENT_TIME})$`, 'iu')
-const CHATTY = new RegExp(`${SENT_AT}|^ ?\\[${SENT_TIME}\\]|^ ?\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4},? \\d{1,2}[:.]\\d{2}|^ ?>|^[^\\d\\n]{0,40}(?:(?:today|yesterday)[^\\d\\n]{0,4})?${SENT_TIME} ?$|forwarded|weitergeleitet|(?:wrote|schrieb.{0,80}|écrit|escribió|scritto|schreef.{0,80}|escreveu|skrev.{0,80}) ?:|^(?:from|von|de) ?:`, 'imu')
+const SENT_LINE = new RegExp(`^(?:([^\\d\\n]{1,40}?|[^\\n]{1,40}?(?= {2}| ?[–—] ))(?: ?[,·•–—-])? {1,3})??(today|yesterday|${SENT_DAY})?(?:,| at)? ?(${SENT_TIME})$`, 'iu')
+const CHATTY = new RegExp(`${SENT_AT}|^ ?\\[${SENT_TIME}\\]|^ ?\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4},?(?: \\p{L}{1,4}(?: las)?)? \\d{1,2}[:.]\\d{2}|^ ?>|^[^\\n]{0,40}?(?:(?:today|yesterday|${SENT_DAY})[^\\d\\n]{0,4})?${SENT_TIME} ?$|forwarded|weitergeleitet|(?:wrote|schrieb.{0,80}|écrit|escribió|scritto|schreef.{0,80}|escreveu|skrev.{0,80}) ?:|^(?:from|von|de) ?:`, 'imu')
 const ABROAD_DAYS = set('di mi fr mo lu je ve vi wo vr zo za tu we th')
+const HAS_RUN = /\d ?(?:kms?|k|mi|miles?)(?!\p{L})/iu
+const WIDE = / {2}\S+(?: [ap]\.?m\.?)?$/i
+const SENDER_TWO = /^ ?~? ?([^:\n]{1,40}: [^:\n]{1,40}):(?!\d) ?/
 const SENDER = /^ ?~? ?([^:\n]{1,60}):(?!\d) ?/
 // A day or a date, and an hour with a point: nothing else on the line.
 const HOUR = /^[^\d]{0,20}(?:\d{1,2}(?:st|nd|rd|th)?\.?[^\d]{0,14}|\d{1,2}[./]\d{1,2}\.?,? )?(?:[5-9]|1\d|2[01])\.(?:00|15|30|45)$/i
-const HAS_MONTH = new RegExp(`(?<!\\p{L})(?:${MONTH})(?!\\p{L})|\\d[./]\\d{1,2}\\.?,? `, 'iu')
+const HAS_MONTH = new RegExp(`(?<!\\p{L})(?:${MONTH})(?!\\p{L})|\\d[./]\\d{1,2}\\.?,? (?!(?:kms?|k|mi|miles?)(?!\\p{L}))`, 'iu')
 // What the app itself puts between the messages.
 const BY_APP = /end-to-end encrypted|(?:^|\s)(?:created (?:this |the )?group|added|removed|left|joined using|changed (?:the|this|their|to)|pinned a message|turned (?:on|off)|started a (?:video |voice )?call)(?!\p{L})|security code|disappearing messages/iu
 const NO_WORDS = /^(?:<[^<>]{3,60}>|(?:you deleted this message|(?:this|the) message was deleted(?: by .{1,40})?|(?:image|video|audio|sticker|gif|document|photo|voice message|contact card) omitted|(?:missed )?(?:group )?(?:voice|video) (?:call|message).*|(?:live )?location(?: shared)?:? ?(?:https?:.*)?|waiting for this message.*|poll:.*|option: .*|null|.{0,200}\.(?:pdf|jpe?g|png|webp|heic|mp4|mov|opus|m4a|docx?|xlsx?|csv|vcf)(?: ?\([^()]*\)| ?[•·].*)?))[.]?$/i
 const EDITED = / ?<(?:this message was |)edited> ?$/i
 const FORWARDED = /^\W{0,20}(?:begin )?(?:forwarded(?: many times| message| from .{1,60})?|weitergeleitet(?:e nachricht)?|transféré|reenviado|inoltrato|doorgestuurd|original message|ursprüngliche nachricht)\W{0,20}$/iu
+// "Sent: Mon, 4 Jan 2027 18:02:11 +0100"
+const HEAD_TIME = new RegExp(`\\d{4}.{0,5} ${SENT_TIME}`, 'iu')
+const isMail = (head) => HEAD_TIME.test(head) || /@|\+\d[\d ()-]{6,}/.test(head) || (/^\*?(?:subject|betreff|objet|asunto|assunto|oggetto|onderwerp) ?:/im.test(head) && /(?<!\d)20\d\d(?!\d)/.test(head))
 const WROTE = /^(?:on|am|le|el|il|op|em|den) .{4,240}(?:wrote|schrieb.{0,80}|écrit|escribió|scritto|schreef.{0,80}|escreveu|skrev.{0,80}) ?:$/iu
 const WROTE_FIRST = /^(?:on|am|le|el|il|op|em|den) .{0,30}\d{4}/iu
-const MAIL_HEAD = /^\*?(?:from|sent|to|cc|bcc|date|subject|reply-to|von|gesendet|an|betreff|datum|de|envoyé|à|objet|para|asunto|fecha|enviado|assunto|da|inviato|a|oggetto|van|verzonden|aan|onderwerp) ?:/iu
+const MAIL_HEAD = /^\*?(?:from|sent|to|cc|bcc|date|subject|reply-to|von|gesendet|an|betreff|datum|de|envoyé|à|objet|para|asunto|fecha|enviado|assunto|da|inviato|a|oggetto|van|verzonden|aan|onderwerp|received|type) ?:/iu
 // An answer, not a plan: "Did 5 km today", "Can I do 10 km instead?"
 const ANSWER = /^(?:(?:i|we|just|already|yes|yep|ok|okay|hi|hey|so|coach)[,!.]? ){0,3}(?:did|ran|done|finished|completed|managed|skipped|missed|only did)(?!\p{L})(?! ?:)|^(?:(?:hi|hey|ok|okay|so|and|but|coach)[,!.]? ){0,3}(?:can|could|should|shall|may|is|was|what|why|how|do|does|will|would)(?!\p{L}).*\?\W*$/iu
+
+// "6.2 km done!!", "Great, did 9 km today", "I ran 12 km yesterday"
+const WAS_DONE = /(?<!\p{L})(?:did|ran|managed|completed|finished|covered)(?!\p{L}).{0,12}\d|\d ?(?:kms?|k|mi|miles)? ?(?:is |was |are )?(?:done|finished|completed|in the bag)(?!\p{L})/iu
 
 /**
  * The text without the stamps, names and notices of a chat and without the heads and ">" of a mail. `said` are the
@@ -1620,14 +1629,18 @@ function fromChat(given) {
   const isDay = (word) => DAY_WORDS[word] !== undefined || ABROAD_DAYS.has(word)
   const hasDay = (text) => HAS_DAY.test(text) || wordsOf(text.slice(0, 200)).some((word) => DAY_WORDS[word] !== undefined)
   const lead = (text) => wordsOf(text.slice(0, 40))[0]
-  /** "Tue: 5 km", "Week 1: ...", "Long run: 14 km" under a stamp: the words before the colon belong to the plan. */
+  const isWeek = (text) => /^\W*(?:week|wk|w)s? ?\d/i.test(swapAll(asPasted(text.slice(0, 40)), WORDS).text)
+  /** "Tue: 5 km", "Week 1: ...", "Long run: 14 km" under a stamp may belong to a plan with no names beside its stamps. */
   const isPlan = (name, rest) => {
     const words = wordsOf(name)
-    if (!words.length) return !/^[+\d][\d ()-]{6,}$/.test(name.trim())
-    if (/^(?:week|wk|weeks|w)$/.test(words[0]) && /\d/.test(name)) return true
-    if (/^(?:week|wk|weeks)$/.test(lead(rest) ?? '') || isDay(lead(rest) ?? '')) return false
+    if (!words.length) return false
+    if (/^(?:week|wk|weeks|w)$/.test(words[0]) && /\d/.test(name)) return words.slice(1).every(isPlanWord) && !isWeek(rest)
+    const first = lead(rest) ?? ''
+    if (isWeek(rest) || isDay(first)) return false
     if (ANSWER.test(rest) || FORWARDED.test(rest) || NO_WORDS.test(rest.trim()) || BY_APP.test(rest)) return false
-    return REMARK.test(`${name}:`) || (isDay(words[0]) && (words.length === 1 || words.slice(1).every(isPlanWord))) || words.every(isPlanWord)
+    // "Sunday Long Run: Hi all"
+    if (rest.trim() && !/\d/.test(rest) && !isPlanWord(first)) return false
+    return REMARK.test(`${name}:`) || isDay(words[0]) || words.every(isPlanWord)
   }
   // Every line, and every message that lost its line break.
   const lines = []
@@ -1646,8 +1659,20 @@ function fromChat(given) {
     one.depth = marks.replaceAll(' ', '').length
     drop(one, marks.length)
   }
+  // "Coach: Anna: Tue 6 km" has a name with a colon in it when the same stands before other messages.
+  const doubles = new Map()
+  const stamped = (text) => (STAMP.exec(text) ?? STAMP_PLAIN.exec(text))?.[0].length
+  for (const { line: { text } } of lines) {
+    const double = text.includes(': ') && stamped(text) ? SENDER_TWO.exec(text.slice(stamped(text)))?.[1] : null
+    if (double) doubles.set(double, (doubles.get(double) ?? 0) + 1)
+  }
+  const senderOf = (rest) => {
+    const two = SENDER_TWO.exec(rest)
+    const second = two && two[1].slice(two[1].indexOf(':') + 1)
+    return two && doubles.get(two[1]) > 1 && !isPlan(second, rest.slice(two[0].length)) && !isWeek(second) && !isDay(lead(second) ?? '') ? two : SENDER.exec(rest)
+  }
   // Which of the lines begin a message. "04/01/2027, 18:00 - Hyde Park: 8 km" may be a calendar, so there the rest of the text has to say that it is a chat.
-  const names = new Map()
+  const names = new Set()
   for (const one of lines) {
     const { text } = one.line
     const own = STAMP.exec(text)
@@ -1656,24 +1681,47 @@ function fromChat(given) {
     one.stamp = (own ?? plain)[0].length
     one.isPlain = !own
     const rest = text.slice(one.stamp)
-    const name = SENDER.exec(rest)
-    one.name = name && !isPlan(name[1], rest.slice(name[0].length)) ? name : null
-    if (one.name) names.set(name[1], (names.get(name[1]) ?? 0) + 1)
-    one.isSure = own || NO_WORDS.test(rest.trim()) || BY_APP.test(rest) || FORWARDED.test(rest) || hasDay(rest) || /^\W*(?:week|wk) ?\d/i.test(rest) || (one.name && /^[+\d]/.test(name[1].trim()))
+    const name = senderOf(rest)
+    one.sender = name
+    one.isName = Boolean(name) && !isPlan(name[1], rest.slice(name[0].length))
+    // What is said, without the name: "Week 5 Crew: see you" is about no week.
+    const body = one.isName ? rest.slice(name[0].length) : rest
+    if (one.isName) names.add(name[1])
+    one.hasRun = HAS_RUN.test(body)
+    // "Mon club: 5 km" and "Mon: 5 km" may be an event of a calendar, and then its day stays.
+    one.isSure = own || NO_WORDS.test(body.trim()) || BY_APP.test(rest) || FORWARDED.test(body) || ((one.isName || !name || isWeek(rest)) && (hasDay(body) || isWeek(body))) || (one.isName && /^[+\d]/.test(name[1].trim()))
   }
-  // The same place twice is a calendar still, unless the days or weeks are named somewhere.
-  const isChat = lines.some((one) => one.stamp && one.isSure) || ([...names.values()].some((count) => count > 1) && lines.some((one) => !one.stamp && hasDay(one.line.text)))
+  // "Petra: here is the plan" over days and runs is no event.
+  const isUnder = lines.some((one) => !one.stamp && (hasDay(one.line.text) || isWeek(one.line.text)))
+  const isChat = lines.some((one) => one.stamp && one.isSure) || (isUnder && names.size > 0 && lines.some((one) => one.sender && !one.hasRun))
   const isNamed = names.size > 0
+  // Where one message has a name before it, all have: "Sunday Long Run: 8 km" is then a message as well.
+  for (const one of lines) one.name = one.sender && (one.isName || isNamed) ? one.sender : null
   const said = []
   let isAnswer = false
   let begins = false
+  let who = null
   const kept = []
   const keep = (one) => { if (one.line.text.trim() || !one.sent) kept.push(one) }
   const nextOf = (i) => lines.slice(i + 1, i + 4).find((one) => textOf(one))
   const senders = new Map()
+  const spoken = new Map()
+  let wide = 0
+  for (const one of lines) {
+    const name = one.line.text.length < 90 ? SENT_LINE.exec(textOf(one))?.[1]?.trim() : null
+    if (name) spoken.set(name, (spoken.get(name) ?? 0) + 1)
+    if (name && WIDE.test(textOf(one))) wide++
+  }
   for (const one of lines) {
     const hit = one.line.text.length < 90 ? SENT_LINE.exec(textOf(one)) : null
-    if (hit && !(hit[1] && (wordsOf(hit[1]).every(isPlanWord) || isDay(wordsOf(hit[1])[0])))) {
+    if (!hit) continue
+    const name = hit[1]?.trim()
+    const words = wordsOf(name ?? '')
+    // "Week 5 Crew — 04/01/2027 15:29" and, where the same stands again, "Sunday Long Run  9:32 AM". "Tue 6 km  9:32 AM" is a run.
+    const after = nextOf(lines.indexOf(one))
+    const isWide = WIDE.test(textOf(one)) && words.length > 1 && wide > 1 && after && (!HAS_RUN.test(textOf(after)) || hasDay(textOf(after)))
+    const isPost = Boolean(hit[2]) && / ?[–—] /.test(textOf(one)) && (spoken.get(name) > 1 || !HAS_RUN.test(name ?? ''))
+    if (isPost || isWide || !(name && (words.every(isPlanWord) || isDay(words[0]) || (/\d/.test(name) && (/^\W*\d/.test(name) || isPlanWord(words[0] ?? '')))))) {
       one.sentLine = hit
       if (hit[1]) senders.set(hit[1], (senders.get(hit[1]) ?? 0) + 1)
     }
@@ -1697,7 +1745,7 @@ function fromChat(given) {
     if (MAIL_HEAD.test(text)) {
       let end = i
       while (MAIL_HEAD.test(textOf(lines[end]))) end++
-      if (end - i > 2 && lines.slice(i, end).some((head) => /@|^\*?(?:subject|betreff|objet|asunto|assunto|oggetto|onderwerp) ?:/i.test(textOf(head)))) {
+      if (end - i > 1 && /^\*?(?:from|von|de|da|van) ?:/i.test(text) && isMail(lines.slice(i, end).map(textOf).join('\n'))) {
         i = end - 1
         continue
       }
@@ -1706,6 +1754,7 @@ function fromChat(given) {
     if (one.stamp && isChat) {
       drop(one, one.stamp)
       one.sent = true
+      who = one.name?.[1] ?? null
       if (one.name) drop(one, one.name[0].length)
       else if (BY_APP.test(one.line.text) || (isNamed && !/\d/.test(one.line.text) && !hasDay(one.line.text))) continue
       begins = true
@@ -1714,6 +1763,7 @@ function fromChat(given) {
       // Alone on its line it is a name, whatever it holds: "Team 5 km, [04.01.2027 09:12]".
       const isAlone = behind && behind[0].length >= one.line.text.trimEnd().length && !(isDay(lead(behind[1]) ?? '') && /\d/.test(behind[1]))
       if (behind && (isAlone || (!/\d/.test(behind[1]) && !hasDay(behind[1])))) {
+        who = behind[1]
         drop(one, behind[0].length)
         one.sent = true
         begins = true
@@ -1722,7 +1772,11 @@ function fromChat(given) {
         // "Olga", "09:12": the name stands on the line above.
         const above = kept.at(-1)
         const isName = !name && above && above === lines[i - 1] && !/\d/.test(textOf(above)) && textOf(above).length <= 40 && !wordsOf(textOf(above)).every(isPlanWord) && !isDay(lead(textOf(above)) ?? '')
-        if ((name || isName) && nextOf(i) && (day || isChat || /m\.?$/i.test(text) || senders.get(name) > 1 || isName)) {
+        // "Hyde Park", "10 Jan, 09:00", "14 km" is a run with its day.
+        const next = textOf(nextOf(i))
+        const isEvent = isName && HAS_RUN.test(next) && !hasDay(next) && !isWeek(next)
+        if ((name || isName) && !isEvent && nextOf(i) && (day || isChat || /m\.?$/i.test(text) || senders.get(name) > 1 || isName)) {
+          who = name ?? textOf(above)
           if (isName) kept.pop()
           begins = true
           continue
@@ -1736,15 +1790,20 @@ function fromChat(given) {
     const isFirst = begins && Boolean(textOf(one))
     if (isFirst) {
       begins = false
-      isAnswer = ANSWER.test(textOf(one))
+      isAnswer = ANSWER.test(textOf(one)) || (!hasDay(textOf(one)) && !isWeek(textOf(one)) && WAS_DONE.test(textOf(one)))
     }
     // What is asked or told ends where the plan begins: "Can you do this?", "Tue 5 km".
     if (isAnswer && !isFirst && hasDay(one.line.text)) isAnswer = false
     // A message with only a number in it answers a question.
     const isCount = isChat && isFirst && /^\W*\d{1,3}(?:[.,]\d+)?\W*$/.test(one.line.text)
     if ((isAnswer || isCount) && one.line.text.trim()) said.push([one.line.from[0], one.line.to.at(-1)])
+    one.who = who
     keep(one)
   }
+  // Who sends the plan names its days. A number from anybody else in the chat is no run of it: "me too, 7 km".
+  const isDated = (one) => hasDay(one.line.text) || isWeek(one.line.text) || HAS_MONTH.test(one.line.text)
+  const planners = new Set(kept.filter((one) => one.who && /\d/.test(one.line.text) && isDated(one)).map((one) => one.who))
+  if (planners.size) for (const one of kept) if (one.who && !planners.has(one.who) && /\d/.test(one.line.text)) said.push([one.line.from[0], one.line.to.at(-1)])
   // The same plan quoted once more, in the mail before this one.
   const plain = kept.map(textOf)
   const gone = new Set()
@@ -3034,10 +3093,10 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     runs = runs.filter((row) => row.dist !== null)
   }
 
-  // "Sat 9 Jan, 9.00" among distances with units, or alone: the hour the run starts.
+  // "Sat 9 Jan, 9.00" among distances with units, or alone: a date and the hour the run starts.
   const bares = runs.filter((row) => !row.unit && !row.named)
   const hasUnits = runs.some((row) => row.unit && !row.named)
-  if (!askedUnit && bares.length && bares.every((row) => HOUR.test(row.text)) && (hasUnits || (!hint && bares.length === 1 && HAS_MONTH.test(bares[0].text)))) {
+  if (!askedUnit && bares.length && bares.every((row) => HOUR.test(row.text) && HAS_MONTH.test(row.text)) && (hasUnits || (!hint && bares.length === 1))) {
     for (const row of bares) Object.assign(row, { dist: null, why: WHY.time, race: false, notes: [] })
     runs = runs.filter((row) => row.dist !== null)
   }

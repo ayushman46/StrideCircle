@@ -310,8 +310,10 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   in the text as it was pasted, so a changed distance leaves every other character alone.
   A plan copied out of a chat or a mail is read without what the app put around it: the stamps with their dates, times,
   names and phone numbers, notices such as "You deleted this message", the head of a mail and its ">" marks
-  (`fromChat`). A stamp says when a message was sent, so it is never the day or the distance of a run. What others tell
-  or ask there ("Did 5 km today", "Can I do 10 km instead?") is shown as not checked. "04/01/2027, 18:00 - Hyde Park:
+  (`fromChat`). A stamp says when a message was sent, so it is never the day or the distance of a run. Once a stamp is certain, all up to
+  the colon is a name, whatever it says ("Week 5 Crew", "Coach 10K"). What others tell or ask there ("Did 5 km today",
+  "Can I do 10 km instead?", a distance from somebody who names no day while another sender does) is shown as not
+  checked. "04/01/2027, 18:00 - Hyde Park:
   8 km" may be a calendar, so such a stamp is dropped only where the rest of the text shows that it is a chat.
   A distance that belongs to someone or something else is never a run. Two groups, names or levels side by side (on a line, in the
   columns of a table, or as two plans under "Half group" and "Marathon group") are all listed as not checked, because nobody says which one is
