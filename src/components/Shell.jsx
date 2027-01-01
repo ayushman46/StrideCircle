@@ -2,7 +2,8 @@ import { Suspense } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { waysIn } from '../lib/access.js'
 import { focusMain, useCanonical, usePageName, usePlace } from '../lib/hooks.js'
-import { useMe } from '../lib/queries.js'
+import { useMe, useStop } from '../lib/queries.js'
+import Announce from './Announce.jsx'
 import Boundary from './Boundary.jsx'
 import { IconMore, IconRace, IconRecords, IconRuns, IconSettings, IconToday, Mark } from './icons.jsx'
 import Loading from './Loading.jsx'
@@ -55,11 +56,20 @@ const PublicLinks = ({ me, pathname }) => {
 }
 
 /**
+ * Firefox does not scroll to a control that is in the window already, even when the tab bar lies over a part of it. This
+ * asks it to, and the page leaves the room that `scroll-padding-bottom` says. Everywhere else it is done by now.
+ */
+const clearOfBar = ({ target }) => {
+  if (target.matches('a, button, input, select, textarea, summary') && target.matches(':focus-visible')) target.scrollIntoView({ block: 'nearest' })
+}
+
+/**
  * The frame around every page. The order here is the reading and tab order at every width: header, navigation,
  * main, footer. styles/shell.css turns the navigation into a bar on a phone and a rail on a desk.
  */
 const Shell = () => {
   const { data: me } = useMe()
+  const stop = useStop()
   const { pathname } = useLocation()
   useCanonical(pathname)
   usePlace()
@@ -116,7 +126,10 @@ const Shell = () => {
       <p className="visually-hidden" role="status">
         {pageName}
       </p>
-      <main id="main" tabIndex={-1}>
+      {/* A stop can reach any open page by itself, from another tab or a phone. The key: one that was there when the page
+          opened is read on the page, and not said on top of that. */}
+      <Announce key={me ? 'known' : 'waiting'} text={stop ? [stop.headline, stop.detail?.split('\n')[0]].filter(Boolean).join(' ') : ''} />
+      <main id="main" tabIndex={-1} onFocus={clearOfBar}>
         <Notices onRead={focusMain} />
         {/* Pages with no running advice of their own. A stopped runner is told on these too, in a few words. */}
         {signedIn && STOP_ON.includes(pathname) && (

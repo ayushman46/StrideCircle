@@ -140,6 +140,8 @@ test('plan check: a kept plan in kilometres is turned into miles, and a new file
   await open(page, { plan: PLAN.replaceAll(' km', ''), unit: 'Kilometres' })
   await panel(page).getByLabel('The day week 1 started').fill('2026-12-07')
   await choose(page, FILES())
+  // The answers from the files move the questions. A click on the way there would miss.
+  await expect(inWeek(page, 3)).toHaveValue('11.05')
   await group(page, 2).getByLabel('No runs').check()
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()

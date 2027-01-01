@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import Button from '../components/Button.jsx'
 import ErrorState from '../components/ErrorState.jsx'
@@ -63,6 +64,14 @@ const Runs = () => {
   useTitle('Runs')
   const now = useNow()
   const runs = useRuns()
+  // The button for more runs goes away with the last of them, so the focus goes to the first that it added.
+  const page = useRef(null)
+  const before = useRef(0)
+  useEffect(() => {
+    if (!before.current || runs.hasNextPage) return
+    page.current?.querySelectorAll('.rows a')[before.current]?.focus()
+    before.current = 0
+  }, [runs.hasNextPage])
 
   // The page as it will be, with the sentence still to come: the question is already in its place, so nothing moves.
   if (runs.isPending) {
@@ -116,9 +125,13 @@ const Runs = () => {
 
   // A next page that did not come is said where it was asked for, not as a list that may be out of date.
   const trouble = listTrouble(runs)
+  const showMore = () => {
+    before.current = list.length
+    runs.fetchNextPage()
+  }
 
   return (
-    <div className="page runs-page list">
+    <div className="page runs-page list" ref={page}>
       <Stale query={{ data: runs.data, isError: trouble === 'refresh', isFetching: runs.isFetching, refetch: runs.refetch }} />
       <Waiting />
       <div className="page-intro">
@@ -153,7 +166,7 @@ const Runs = () => {
             </div>
           )}
           {/* One button for both, so the focus stays on it when the runs arrive after all. */}
-          <Button className="link-button" busy={runs.isFetching} onClick={() => runs.fetchNextPage()}>
+          <Button className="link-button" busy={runs.isFetching} onClick={showMore}>
             {trouble === 'more' ? 'Try again' : 'Show more runs'}
           </Button>
         </div>
