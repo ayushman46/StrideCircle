@@ -693,7 +693,7 @@ function readScope(given, kind, named) {
     const last = M.at(-1)
     let joint = last && last.to === from - 1 ? (sep(from - 1) ?? word(from - 1)) : null
     // "14 km, or 10 km if tired", "14 km / 10 km if tired"
-    if (last && ((OR.has(word(from - 1)) && (last.to === from - 1 || (last.to === from - 2 && sep(from - 2) === ','))) || (/^[,/]$/.test(sep(from - 1)) && IFS.has(word(to))))) joint = 'or'
+    if (last && ((OR.has(word(from - 1)) && (IFS.has(word(to)) || last.to === from - 1 || (last.to === from - 2 && sep(from - 2) === ','))) || (/^[,/]$/.test(sep(from - 1)) && IFS.has(word(to))))) joint = 'or'
     const total = totalOf(from, to)
     // "14 km - 16 km" is a range. "8 km, down to 6 km" is a run that is changed.
     if (!total && last && !inner && !nested && word(from - 1) === 'to' && last.to < from - 1) turned = true
