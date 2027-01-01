@@ -372,6 +372,15 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   the files say stands beside them. The runs are only in the page's state.
 - `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
   feels is never kept. With a kept plan, this part stands at the top of the page.
+- `src/lib/planremind.js` (`src/components/PlanReminder.jsx`) makes a calendar file with a weekly reminder. It is offered only for a kept
+  plan, because the link leads to an empty page in any other browser. `reminderDays` gives the last day of each plan week that another
+  week follows, from tomorrow on, so never one after the last week, when there is nothing left to check. The weekday comes from the day the plan
+  started. With whole weeks lost it moves along as `checkPlan` does. Without that day the runner chooses the weekday, and the first reminder is
+  at least three days away. `reminderFile` writes one event with `COUNT`, at 19:00 with no time zone, so a clock change or a journey does
+  not move it. Its `UID` is random and kept with the plan, and `SEQUENCE` grows with the clock, so that a calendar can replace the
+  event it has. The words avoid "run" and distances, also so that Plan check leaves the event out when it reads a calendar back in.
+  The format is tested against RFC 5545. Importing it into Apple Calendar, Google Calendar and Outlook was not tried; a calendar may replace
+  the alarm with its own default or tie the time to its own time zone.
 - "Use these changes in my plan" puts the changed distances in the box, so "As planned" next week means the changed run.
 - "“m” in a plan" may be miles, minutes or metres: the page asks (`needsM`). With lines that could not be read, no headline says that
   the whole plan is inside the guide.
