@@ -287,12 +287,22 @@ describe('STORE=sample', () => {
       }
       assert.ok(jar.get(SESSION_COOKIE).length < plain + 700, `${jar.get(SESSION_COOKIE).length} characters`)
       assert.ok(stopped(await on(1).get('/today'), '/today'))
-      // Nothing of the note, and no other check-in, travels in it.
+      // Nothing of the note travels in it.
       const payload = JSON.parse(Buffer.from(jar.get(SESSION_COOKIE).split('.')[0], 'base64url').toString('utf8'))
       assert.deepEqual(Object.keys(payload).sort(), ['exp', 'gone', 'iat', 'sample', 'stop', 'uid'])
       assert.ok(!JSON.stringify(payload).includes('xxx'))
-      const knee = await on(0).post('/checkins', { pain: 2, area: 'knee' })
-      assert.equal(knee.headers['set-cookie'], undefined)
+      // Any number of other check-ins leaves the stops in, and the whole cookie well under what a browser keeps.
+      const full = jar.get(SESSION_COOKIE)
+      for (let i = 0; i < 20; i += 1) {
+        instances[0].clock.now = later(1.5 + i / 10)
+        await on(0).post('/checkins', { pain: 1 + (i % 3), area: 'foot', side: 'right', effort: 9, note: 'y'.repeat(400) })
+      }
+      const more = JSON.parse(Buffer.from(jar.get(SESSION_COOKIE).split('.')[0], 'base64url').toString('utf8'))
+      assert.deepEqual([more.stop, more.said.length], [payload.stop, 8])
+      assert.ok(!JSON.stringify(more).includes('yyy'))
+      assert.ok(jar.get(SESSION_COOKIE).length < 3000, `${jar.get(SESSION_COOKIE).length} characters`)
+      assert.ok(stopped(await on(1).get('/today'), '/today'))
+      jar.set(SESSION_COOKIE, full)
       // An altered cookie is no session at all.
       const [body, signature] = jar.get(SESSION_COOKIE).split('.')
       const forged = Buffer.from(JSON.stringify({ ...payload, stop: [], gone: payload.stop.map((item) => [item[0]]) })).toString('base64url')
@@ -302,6 +312,31 @@ describe('STORE=sample', () => {
       // It still ends a day after the sample began.
       instances[1].clock.now = later(25)
       assert.equal((await on(1).get('/today')).status, 401)
+    })
+
+    it('gives no distance on any instance after sore pain, and the way back after it has gone', async () => {
+      const { instances, on, next, jar } = await visitor(4)
+      const [run] = (await on(0).get('/runs')).json.runs
+      const before = (await on(0).get('/today')).json.safe
+      assert.equal(before.rest, false)
+      const { checkIn } = (await on(0).post('/checkins', { runId: run.id, pain: 2, area: 'knee', side: 'left', effort: 6, note: 'secret' })).json
+      for (let turn = 0; turn < 8; turn += 1) {
+        const { safe } = (await next().get('/today')).json
+        assert.deepEqual([safe.rest, safe.headline], [true, 'Do not run until it has settled.'], `turn ${turn}`)
+        assert.ok((await next().get('/plan')).json.plan.days.every((day) => day.kind === 'rest'))
+      }
+      for (const index of [1, 2, 3]) {
+        const copy = (await on(index).get('/checkins')).json.checkIns.find((item) => item.id === checkIn.id)
+        assert.deepEqual(copy, { ...checkIn, note: null })
+      }
+      assert.ok(!Buffer.from(jar.get(SESSION_COOKIE).split('.')[0], 'base64url').toString('utf8').includes('secret'))
+      // It has gone, said on another instance: short runs everywhere.
+      instances.forEach((app) => { app.clock.now = later(0.01) })
+      await on(2).post('/checkins', { pain: 0 })
+      for (const index of [0, 1, 2, 3]) assert.match((await on(index).get('/today')).json.safe.headline, /^You reported left knee pain\. Keep today short/)
+      // Removed again on a third, with every other check-in: the first answer is back everywhere.
+      for (const { id } of (await on(3).get('/checkins')).json.checkIns.slice(0, 2)) await on(3).delete(`/checkins/${id}`)
+      for (const index of [0, 1, 2, 3]) assert.equal((await on(index).get('/today')).json.safe.headline, before.headline)
     })
 
     it('sends no such cookie to a runner with a real store', async () => {
