@@ -2,7 +2,8 @@ import { Suspense } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { waysIn } from '../lib/access.js'
 import { focusMain, useCanonical, usePageName, usePlace } from '../lib/hooks.js'
-import { useMe } from '../lib/queries.js'
+import { useMe, useStop } from '../lib/queries.js'
+import Announce from './Announce.jsx'
 import Boundary from './Boundary.jsx'
 import { IconMore, IconRace, IconRecords, IconRuns, IconSettings, IconToday, Mark } from './icons.jsx'
 import Loading from './Loading.jsx'
@@ -60,6 +61,7 @@ const PublicLinks = ({ me, pathname }) => {
  */
 const Shell = () => {
   const { data: me } = useMe()
+  const stop = useStop()
   const { pathname } = useLocation()
   useCanonical(pathname)
   usePlace()
@@ -116,6 +118,9 @@ const Shell = () => {
       <p className="visually-hidden" role="status">
         {pageName}
       </p>
+      {/* A stop can reach any open page by itself, from another tab or a phone. The key: one that was there when the page
+          opened is read on the page, and not said on top of that. */}
+      <Announce key={me ? 'known' : 'waiting'} text={stop ? [stop.headline, stop.detail?.split('\n')[0]].filter(Boolean).join(' ') : ''} />
       <main id="main" tabIndex={-1}>
         <Notices onRead={focusMain} />
         {/* Pages with no running advice of their own. A stopped runner is told on these too, in a few words. */}
