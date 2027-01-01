@@ -137,6 +137,8 @@ test('sore, and then silence: after a week Today asks how it is, and one answer 
   await arrive(page, brands)
   await page.goto('/check-in')
   await report(page, 'Sore', 'Knee')
+  // Saved first: a check-in that reaches the site after the skip would be from nine days later.
+  await expect(heading(page)).toHaveText('Check-in saved')
   await skip(9 * DAY)
   await page.goto('/today')
   await expect(heading(page)).toHaveText('Do not run yet. First tell us how your knee is now.')
