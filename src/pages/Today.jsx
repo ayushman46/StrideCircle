@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import Announce from '../components/Announce.jsx'
 import Answer from '../components/Answer.jsx'
 import CheckInForm from '../components/CheckInForm.jsx'
 import DistanceLane from '../components/DistanceLane.jsx'
@@ -193,6 +194,8 @@ const Today = ({ plan: startPlan = '' }) => {
     <div className="page wide today-page">
       {head}
       <Stale query={today} />
+      {/* A check-in below, or in another tab, can turn a distance into "Do not run". The frame says a stop. */}
+      <Announce text={stopped ? '' : answer.headline} />
       <div className="column">
         <Answer
           question={QUESTION}

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import Announce from '../components/Announce.jsx'
 import Button from '../components/Button.jsx'
 import CheckInForm from '../components/CheckInForm.jsx'
 import ErrorState from '../components/ErrorState.jsx'
@@ -38,6 +39,9 @@ const Past = ({ items }) => {
   const [removed, setRemoved] = useState(0)
   const remove = useRemoveCheckIn()
   const heading = useFocusOnChange(removed)
+  // The button for older ones goes away with the last of them, so the focus goes to the first that it added.
+  const added = useFocusOnChange(shown)
+  const isAdded = (index) => index > 0 && index === shown - PAGE && items.length <= shown
 
   return (
     <section className="card">
@@ -56,8 +60,8 @@ const Past = ({ items }) => {
         )}
       </div>
       <ul className="rows">
-        {items.slice(0, shown).map((item) => (
-          <li className="past" key={item.id}>
+        {items.slice(0, shown).map((item, index) => (
+          <li className="past" key={item.id} ref={isAdded(index) ? added : undefined} tabIndex={isAdded(index) ? -1 : undefined}>
             {/* The picture repeats the first words of the line beside it: pain, or none. */}
             <span className={item.pain > 0 || isStop(item) ? 'glyph small hurt' : 'glyph small'} aria-hidden="true">
               {item.pain > 0 || isStop(item) ? <GlyphHeart /> : <GlyphTick />}
@@ -101,14 +105,22 @@ const CheckIn = () => {
   const today = useToday()
   const now = useNow()
   const [apart, setApart] = useState(false)
+  const form = useRef(null)
   const run = apart ? null : runToCheckIn(today.data?.lastRun, now)
   const pain = list.data?.pain ?? saved?.pain
   const hurts = pain && pain.status !== 'none'
   // The stop goes above the form, where a phone shows it first. Any other word about pain stays beside the list.
   const stopped = pain?.status === 'stop'
+  // The button goes away with the question about the run, and the focus would go with it.
+  const leaveRun = () => {
+    setApart(true)
+    form.current.focus({ preventScroll: true })
+  }
 
   return (
     <div className="page wide check-in-page">
+      {/* The focus goes to "Check-in saved", and "Do not run" stands under it. The frame says a stop. */}
+      <Announce text={saved && hurts && !stopped ? [pain.headline, pain.detail].filter(Boolean).join(' ') : ''} />
       {!saved && (
         <div className="page-intro span">
           <h1 ref={heading} tabIndex={-1}>
@@ -140,14 +152,14 @@ const CheckIn = () => {
             </div>
           </section>
         ) : (
-          <div className="card">
+          <div className="card" ref={form} tabIndex={-1}>
             <CheckInForm
               runId={run?.id ?? null}
               about={
                 run && (
                   <p className="about-run small">
                     About your run on {formatRunDayShort(run)}, {formatKm(run.distanceM)}.{' '}
-                    <button type="button" className="link-button" onClick={() => setApart(true)}>
+                    <button type="button" className="link-button" onClick={leaveRun}>
                       Not about that run
                     </button>
                   </p>
