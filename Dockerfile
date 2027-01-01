@@ -1,5 +1,6 @@
 # The site and its API in one image, for any host that runs containers. See docs/HOSTING.md.
 # Build: docker build --build-arg VITE_CONTACT_EMAIL=you@example.com -t stride-circle .
+#        Add --build-arg HOSTED_BY="Google Cloud", the company the container runs at. A site with real runners needs it.
 #        Add --build-arg STORE=sample for a site that shows only the sample runner.
 # No secrets go in here. Give them to the container when it starts.
 
@@ -13,9 +14,11 @@ COPY src ./src
 COPY shared ./shared
 # Shown on the privacy page, so it is public. It is read while the pages are built.
 ARG VITE_CONTACT_EMAIL=
+# Named on the privacy page and in the consent text, and below for the server.
+ARG HOSTED_BY=
 # "sample" for a site that shows only the sample runner: its front page is then written into the HTML (vite.config.js).
 ARG STORE=
-RUN VITE_CONTACT_EMAIL="$VITE_CONTACT_EMAIL" STORE="$STORE" npm run build
+RUN VITE_CONTACT_EMAIL="$VITE_CONTACT_EMAIL" HOSTED_BY="$HOSTED_BY" STORE="$STORE" npm run build
 
 FROM node:24-alpine AS packages
 WORKDIR /app
@@ -25,7 +28,8 @@ RUN npm ci --omit=dev
 FROM node:24-alpine
 WORKDIR /app
 ARG VITE_CONTACT_EMAIL=
-ENV NODE_ENV=production PORT=8080 VITE_CONTACT_EMAIL=$VITE_CONTACT_EMAIL
+ARG HOSTED_BY=
+ENV NODE_ENV=production PORT=8080 VITE_CONTACT_EMAIL=$VITE_CONTACT_EMAIL HOSTED_BY=$HOSTED_BY
 # For a container with 1 GB (docs/HOSTING.md): 640 MB for what the site holds, the rest for compressing and for Node itself.
 # Without a limit Node sizes itself by the machine underneath, and the host ends the container instead of Node tidying up.
 # A host with another size can set NODE_OPTIONS itself.

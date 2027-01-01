@@ -551,7 +551,7 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 | Setting | Meaning |
 | --- | --- |
 | `INVITE_CODES` | Codes split by commas, 8 characters or more. When set, a new account needs one. Taking a code out also ends invites made with it. Empty: anybody can join |
-| `GROQ_MODEL` | `openai/gpt-oss-20b` when empty. It gets low reasoning effort and must not send its reasoning. Other models get no such fields |
+| `HOSTED_BY` | The company that runs the site, such as `Google Cloud`. The privacy page, the consent text and the download name it (`shared/host.js`). Read while the pages are built and again by the server. On Vercel it may stay empty. Anywhere else a site with real runners does not start without it, and a sample site says "Our hosting company" |
 | `GARMIN_WEBHOOK_SECRET` | One secret, or two split by a comma while changing it |
 | `CRON_SECRET` | Without it the nightly job is refused, and the server says so in the log when it starts |
 

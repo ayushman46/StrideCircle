@@ -7,7 +7,8 @@ Heart rate, sleep, pain and past injuries are health data. Treat the whole datab
 
 ## In the database
 
-Everything is in one Neon (Postgres) project, in the region chosen when it was created. Only the server can read it.
+Everything is in one Neon (Postgres) project, in Singapore. The region cannot be changed later: a project elsewhere means changing the
+privacy page, the consent text and the download too. Only the server can read it.
 
 | What | Table | Why |
 | --- | --- | --- |
@@ -58,8 +59,8 @@ Page scripts cannot read any of them. There are no tracking cookies, and nothing
 
 | Who | Gets | When |
 | --- | --- | --- |
-| Neon | The whole database | Always |
-| Vercel | Every request and answer as it passes through. Its request logs hold the address, including anything after `?`, such as a one-time sign-in code | Always |
+| Neon | The whole database, in Singapore | Always |
+| The company that runs the site: Vercel today, or the one in `HOSTED_BY` | Every request and answer as it passes through. Its request logs hold the address, including anything after `?`, such as a one-time sign-in code | Always |
 | Open-Meteo | The rounded start position, and the first and last date of runs at that place, up to 92 days apart. Nothing about who it is. The request comes from our server, not the runner's device | After a sync |
 | The watch brand | Proof of our access, and requests for runs and sleep. We also give Polar an id made from its own account id | While linked, and once more to end the link |
 | Everyone | Two totals across all runners: races, and how many finished inside our range | Only from 20 races by at least 10 runners. Nobody counts with more than their 3 latest races |
@@ -79,7 +80,7 @@ No AI is used, and no runner data is sent to an AI service. The site has no adve
 | Time of the last log-out | The account is deleted |
 | Counters for limits | The nightly job removes them when their period is over: 10 minutes to a day for requests, 26 hours for files fetched from COROS, at most a day for a brand's pause |
 | Sample runners | The nightly job removes them once they are a day old. With `STORE=sample` they live in memory only |
-| Our log lines | A fixed label and an error code only. They stay in Vercel's logs: 1 hour on the free plan, 1 day on Pro |
+| Our log lines | A fixed label and an error code only. They stay in the host's logs. Vercel: 1 hour on the free plan, 1 day on Pro. Google Cloud: 30 days unless set otherwise |
 | Neon's history | The database can be put back to an earlier moment: 6 hours on the free plan, up to 7 days on Launch, 30 on Scale. Deleted data stays in that history until then, and in any snapshot until the snapshot is deleted |
 | Open-Meteo's logs | 90 days. They can include positions |
 

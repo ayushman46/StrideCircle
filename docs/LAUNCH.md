@@ -46,8 +46,8 @@ is only a warning in the build log.
 
 The database is [Neon](https://neon.com). The earlier Supabase project no longer exists.
 
-1. In Neon, create a project in **AWS Asia Pacific (Singapore)**, the region nearest India. It cannot be changed later. Write it on the
-   privacy page. Leave Auth and the Data API off: the site does not use them.
+1. In Neon, create a project in **AWS Asia Pacific (Singapore)**, the region nearest India. It cannot be changed later. The
+   privacy page names it. Leave Auth and the Data API off: the site does not use them.
 2. Press **Connect**, keep **Connection pooling** on, and copy the connection string. It contains the password and opens everything.
    Only you and the server may have it: never put it in a chat, an e-mail or the repository.
 3. On your computer, put it in `temp-app/.env.local` as one line, `DATABASE_URL=postgresql://...`. Git ignores that file.

@@ -556,6 +556,18 @@ describe('nightly sync', () => {
   })
 })
 
+describe('the name of the host', () => {
+  it('is in the download as it was given, and never Vercel by mistake', async () => {
+    for (const [env, name] of [[{ HOSTED_BY: 'Google Cloud' }, 'Google Cloud'], [{}, 'Our hosting company']]) {
+      const site = await start({ env })
+      const { cookie } = await openSampleRunner(site)
+      const { receivers } = JSON.parse((await site.request('/api/export', { headers: { cookie } })).text)
+      assert.deepEqual(receivers.map((item) => item.company).slice(0, 1), [name])
+      assert.ok(!receivers.some((item) => item.company === 'Vercel'))
+    }
+  })
+})
+
 describe('refusing to start', () => {
   const production = { NODE_ENV: 'production', STORE: 'sample', ...secrets() }
   const attempt = (env, dir = distDir) => createSite({ env, distDir: dir, appOptions: { store: createSampleStore() } })
@@ -570,6 +582,9 @@ describe('refusing to start', () => {
     await assert.rejects(attempt({ ...production, APP_BASE_URL: 'http://stride.example' }), /APP_BASE_URL/)
     await assert.rejects(attempt({ ...production, STORE: 'supabase' }), /SUPABASE_URL.*CRON_SECRET/s)
     await assert.rejects(attempt({ ...production, TRUST_PROXY: 'true' }), /TRUST_PROXY/)
+    // This server says VERCEL to its own code. That must not count as the name of the host.
+    await assert.rejects(attempt({ ...production, STORE: 'neon' }), /HOSTED_BY is missing/)
+    await assert.rejects(attempt({ ...production, STORE: 'neon', HOSTED_BY: 'Google Cloud' }), (error) => !error.message.includes('HOSTED_BY'))
     await assert.rejects(attempt(production, path.join(temp, 'nothing')), /npm run build/)
   })
 })

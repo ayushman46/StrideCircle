@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { hostName } from './shared/host.js'
 import { builtOrigin } from './src/lib/site.js'
 
 // The two font files every first screen needs: the words of the page, and the one sentence in the coach's voice.
@@ -122,7 +123,11 @@ export default defineConfig({
   plugins: [react(), preloadFonts(), fullPreviewAddress(origin), drawnFront(process.env.STORE === 'sample')],
   build: { target: OLDEST_BROWSERS },
   // For the canonical link, which each page writes for itself: every address but the front page is served the same file.
-  define: { 'import.meta.env.SITE_ORIGIN': JSON.stringify(origin) },
+  // And the company that runs the site, for the privacy page and the consent text.
+  define: {
+    'import.meta.env.SITE_ORIGIN': JSON.stringify(origin),
+    'import.meta.env.HOSTED_BY': JSON.stringify(hostName(process.env)),
+  },
   server: {
     proxy: {
       '/api': {

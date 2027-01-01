@@ -834,6 +834,16 @@ describe('export and delete', () => {
     }
   })
 
+  it('names the company that runs the site, and where the database is', async () => {
+    const receivers = async (env) => (await (await signedIn(createTestApp({ env: { STORE: 'neon', ...env } }))).get('/export')).json.receivers
+    const [database, host] = await receivers({ HOSTED_BY: ' Google Cloud ' })
+    assert.match(database.received, /in Singapore\.$/)
+    assert.equal(host.company, 'Google Cloud')
+    // server/serve.js sets VERCEL itself, so the name it was given has to win.
+    assert.equal((await receivers({ HOSTED_BY: 'Google Cloud', VERCEL: '1' }))[1].company, 'Google Cloud')
+    assert.equal((await receivers({ VERCEL: '1' }))[1].company, 'Vercel')
+  })
+
   it('says who received data, which runs came without detail and when syncs ran', async () => {
     const run = makeRun({ detail: 'summary', splits: [] })
     const app = createTestApp({ env: { STORE: 'supabase', VERCEL: '1' } })
