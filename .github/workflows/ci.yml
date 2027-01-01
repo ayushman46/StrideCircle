@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: [15, 17] # what Supabase projects run
+        postgres: [15, 17] # the oldest and a recent one
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}

@@ -306,8 +306,11 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
 
 ## Store (`server/store/index.js` -> `getStore()`)
 
-`STORE=memory` (dev and test default) or `STORE=supabase` (required in production). The dev server must never pick Supabase just because
-its keys are in `.env`. Memory and Supabase implement and pass the same contract test (Supabase tested against a fake client).
+`STORE=memory` (dev and test default) or `STORE=neon` (production, with `DATABASE_URL`). `STORE=supabase` still works. The dev server must never pick
+a database just because its keys are in `.env`. Both databases are Postgres with the same tables and share one store
+(`server/store/supabase.js`). On Neon `server/store/postgres.js` carries its questions straight to Postgres: it offers the calls the
+store makes on the Supabase client, sends values only beside the SQL, and tries a connection that has been quiet before using it,
+because Neon sleeps after five minutes. Memory and the database pass the same contract test (in `npm test` against a fake client).
 `npm run test:postgres` runs that contract, the API suites and the browser suite on a real Postgres through the database driver
 (`tests/support/postgres/README.md`). The memory store refuses what Postgres refuses (`server/store/checks.js`): a value that is not
 valid text, a number that does not fit its column, an id or a time that is not one. So a test on the memory store fails where the
@@ -410,7 +413,7 @@ has seen is never left out because its better copy began before the mark. The we
 run that belongs above the end of an earlier page goes there. A copy that arrives wholly in front of the mark changes nothing until
 the list is read again.
 
-The stores have no rule of their own for this, so memory, sample and Supabase cannot differ: `loadLatestRuns` asks them what it always
+The stores have no rule of their own for this, so memory, sample and the database cannot differ: `loadLatestRuns` asks them what it always
 asked, newest first from a time on (`beforeIso`, `limit`), on the index `(user_id, start_at desc)`. A copy can have started up to six
 minutes either side of the mark, so a later page reads from six minutes above it and merges before it cuts. The first page costs what
 it did before: two reads, one for a short history. Four or more recordings of about one length that follow each other within minutes
@@ -468,7 +471,7 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
   valid, and carried in the signed cookie so that every instance builds the same runner.
 - A sample session lasts one day and is not renewed, so its dates never look old. An instance holds at most 100 runners and lets go of
   the one unseen for longest, who is built again on return.
-- Moving to `STORE=supabase` needs nothing else: sample cookies match no one there and count as signed out.
+- Moving to `STORE=neon` needs nothing else: sample cookies match no one there and count as signed out.
 
 ## Sync
 

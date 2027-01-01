@@ -22,7 +22,7 @@ host, and `GARMIN_AI_ALLOWED` and `FITBIT_AI_ALLOWED` if they are there: they ar
 uses no AI and never reads them, so a build or a start with one still set goes through, but a key nobody needs should not
 stay on the host. Delete the key itself in the Groq console as well. Then publish.
 
-Before each production build, `scripts/check-deploy.js` looks for missing settings. With `STORE=supabase` it also asks the database for every
+Before each production build, `scripts/check-deploy.js` looks for missing settings. With `STORE=neon` it also asks the database for every
 table, the columns that were added later and one function, and compares `APP_BASE_URL` with the address Vercel serves the site at.
 If the site could not work, the build stops, says why, and the last good version stays online. With `STORE=sample` a different address
 is only a warning in the build log.
@@ -40,18 +40,22 @@ is only a warning in the build log.
       and says health data must not be put in. Get a written answer from Vercel, or run the site on a host whose terms allow it: [HOSTING.md](HOSTING.md) compares them.
 - [ ] You know how to tell runners about a leak. The site stores no email addresses, so it is done with a notice they see when they open it:
       [INCIDENTS.md](INCIDENTS.md) has the statement to run.
-- [ ] Anyone who may see runner data is named, has their own login, and has two-step sign-in on Vercel, Supabase and GitHub.
+- [ ] Anyone who may see runner data is named, has their own login, and has two-step sign-in on Vercel, Neon and GitHub.
 
 ## 3. Database
 
-The previous Supabase project no longer exists. Make a new one.
+The database is [Neon](https://neon.com). The earlier Supabase project no longer exists.
 
-1. Create a project. Choose the region with care, because it cannot be changed later. Write it on the privacy page.
-2. Choose a plan. The free one pauses after a week without use and has no backups.
-3. In the SQL editor, run `sql/001_stride_circle.sql`. It can be run again safely, and it also brings a database made from an older copy
-   up to date without losing rows. **Run it again whenever a release changes it, before that release is published.** Once there are many
-   runs, do that in a quiet hour: adding a column can lock the runs for some seconds.
-4. In the API settings, copy the project address and the secret key. The secret key opens everything: only the server may have it.
+1. In Neon, create a project in **AWS Asia Pacific (Singapore)**, the region nearest India. It cannot be changed later. Write it on the
+   privacy page. Leave Auth and the Data API off: the site does not use them.
+2. Press **Connect**, keep **Connection pooling** on, and copy the connection string. It contains the password and opens everything.
+   Only you and the server may have it: never put it in a chat, an e-mail or the repository.
+3. On your computer, put it in `temp-app/.env.local` as one line, `DATABASE_URL=postgresql://...`. Git ignores that file.
+4. Run `npm run db:setup`. It makes the tables, checks them and says `The database is ready: 12 tables.` It can be run again safely, and it
+   also brings an older database up to date without losing rows. **Run it again whenever a release changes `sql/001_stride_circle.sql`,
+   before that release is published.** Once there are many runs, do that in a quiet hour: adding a column can lock the runs for some seconds.
+5. Choose a plan before real runners arrive. The free one is enough to try everything. It can only go back 6 hours after a mistake, and it stops
+   when 100 compute hours are used in a month. Launch has no fixed fee and goes back up to 7 days: [HOSTING.md](HOSTING.md#the-database-matters-more-than-the-host).
 
 In Vercel, set the function region to the one nearest the database. The default is Washington, D.C.
 
@@ -60,12 +64,11 @@ In Vercel, set the function region to the one nearest the database. The default 
 **First correct `APP_BASE_URL`.** It has to be exactly the address runners open. The sample site works with a wrong one, but every brand's
 sign-in would then end at an address that does not exist. A second domain of your own is fine once the site answers there.
 
-Change `STORE` to `supabase` for Production only, and add:
+Change `STORE` to `neon` for Production only, and add:
 
 | Name | Value |
 | --- | --- |
-| `SUPABASE_URL` | the project address |
-| `SUPABASE_SERVICE_ROLE_KEY` | the secret key |
+| `DATABASE_URL` | the pooled connection string from Neon |
 | `TOKEN_ENCRYPTION_KEY` | `openssl rand -base64 32`. If it is lost, every runner has to link again. Keep a copy somewhere other than the host |
 | `CRON_SECRET` | `openssl rand -hex 32`. The nightly sync needs it |
 | `DEMO_MODE` | `true` to keep offering the sample runner |

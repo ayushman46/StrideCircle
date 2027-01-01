@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { setUpDatabase } from '../../scripts/setup-database.js'
 import { addedColumnsIn, checkDeploy, deployWarnings, tablesIn } from '../../scripts/check-deploy.js'
 
 const sql = fs.readFileSync(new URL('../../sql/001_stride_circle.sql', import.meta.url), 'utf8')
@@ -164,4 +165,50 @@ test('sends older keys in both headers and newer keys only as apikey', async () 
     await checkDeploy({ ...full, SUPABASE_SERVICE_ROLE_KEY: key }, { sql, fetcher })
     assert.ok(seen.every((headers) => headers.apikey === key && Boolean(headers.authorization) === both))
   }
+})
+
+const neon = { ...full, STORE: 'neon', SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '', DATABASE_URL: `postgresql://me:${SECRET}@db.example.com/stride` }
+/** Lends a database that holds these places, as check-deploy.js asks for them. */
+const holding = (places) => async (env, work) => work(async () => places.map((place) => ({ place })))
+const everything = [...tablesIn(sql).map((table) => `${table}.`), ...addedColumnsIn(sql).map((place) => place.join('.')), 'sc_fastest_sec()']
+
+test('neon: needs its address, and passes only with every table, added column and function', async () => {
+  assert.match((await checkDeploy({ ...neon, DATABASE_URL: 'https://db.example.com' }, { sql })).join(), /DATABASE_URL/)
+  assert.deepEqual(await checkDeploy(neon, { sql, lend: holding(everything) }), [])
+  for (const part of everything) {
+    const [problem, ...others] = await checkDeploy(neon, { sql, lend: holding(everything.filter((place) => place !== part)) })
+    assert.deepEqual(others, [])
+    assert.ok(problem.includes(part.replace(/\.$|\(\)$/, '')), problem)
+    assert.match(problem, /npm run db:setup/)
+  }
+})
+
+test('neon: a refused password and a lost project are told apart, and nothing of the address is shown', async () => {
+  for (const [code, pattern] of [['28P01', /refused/], [undefined, /cannot be reached/]]) {
+    const lend = async () => { throw Object.assign(new Error(`db.example.com ${SECRET}`), { code }) }
+    for (const problems of [await checkDeploy(neon, { sql, lend }), (await setUpDatabase(neon, { sql, lend })).problems]) {
+      assert.equal(problems.length, 1)
+      assert.match(problems[0], pattern)
+      assert.doesNotMatch(problems[0], /example|invented/)
+    }
+  }
+})
+
+test('the setup command runs the script, checks the result, and says when it stopped', async () => {
+  const ran = []
+  let places = []
+  const lend = async (env, work) => work(async (text) => {
+    if (text !== sql) return places.map((place) => ({ place }))
+    ran.push(text)
+    places = everything
+    return undefined
+  })
+  assert.deepEqual(await setUpDatabase(neon, { sql, lend }), { tables: tablesIn(sql).length, problems: [] })
+  assert.equal(ran.length, 1)
+  assert.match((await setUpDatabase({}, { sql, lend })).problems[0], /DATABASE_URL is missing/)
+  const stops = async (env, work) => work(async (text) => {
+    if (text === sql) throw Object.assign(new Error(SECRET), { code: '42501' })
+    return []
+  })
+  assert.deepEqual((await setUpDatabase(neon, { sql, lend: stops })).problems, ['The setup script stopped (42501). Nothing was changed.'])
 })

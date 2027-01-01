@@ -13,12 +13,12 @@ Start the clock the moment anyone suspects it. The shortest deadline is 6 hours.
 
 1. **Save the logs first.** Vercel keeps them for [1 hour on the free plan and 1 day on Pro](https://vercel.com/docs/logs/runtime). From the project folder:
    `vercel logs --environment production --since 1h > incident.txt`. It returns a limited number of lines, so check that it reaches back
-   far enough, and narrow it with `--query` if not. Then save the database logs from Supabase. Keep these files private: they hold addresses
+   far enough, and narrow it with `--query` if not. Then save what Neon shows under Monitoring and Operations. Keep these files private: they hold addresses
    and, if Garmin is linked, its webhook secret. On another host, save its log the same way before it expires: on Google Cloud Run,
    Logs Explorer, choose the service and the hours, then Download.
 2. Write down the time and what was seen. Keep a running log from here on.
-3. If the database or its key may be exposed: change `SUPABASE_SERVICE_ROLE_KEY` in Supabase (API settings), set the new one on the host
-   and start the site again. Then the brand client secrets, each at its brand.
+3. If the database or its key may be exposed: reset the password of the database role in Neon (Roles), put the new
+   connection string in `DATABASE_URL` on the host and start the site again. Then the brand client secrets, each at its brand.
 4. If `TOKEN_ENCRYPTION_KEY` may be exposed: see [Changing the token key](#changing-the-token-key). If the key **and** a copy of the
    database are out, the tokens in that copy can be read. Only the brand can end them: set a new key alone, so every link stops, and
    ask each brand how to cancel the tokens it gave out.
@@ -64,7 +64,7 @@ Also any brand whose agreement asks for it. Check Garmin's and Google's terms.
 ### Telling runners on the site
 
 Every runner sees a notice when they open the site, until they press "I have read this". Say in plain words what leaked, what it could mean, what to do and
-who to contact. Plain text, title up to 200 characters, body up to 4,000. In the Supabase SQL editor:
+who to contact. Plain text, title up to 200 characters, body up to 4,000. In the Neon SQL editor:
 
 ```sql
 -- everybody who has an account now
@@ -96,11 +96,11 @@ Nobody is paged. These are the three places to look, and the first one can be wa
 2. The host's log. Every nightly sync writes one line: `Nightly sync: 12 synced, 1 failed, 3 skipped, 4 sample runners removed.`
    No line for a day means the job did not run. Other lines look like `{"where":"sync coros","name":"ProviderError","code":"temporary"}`:
    where it happened and a code, never a runner, a token or a measurement.
-3. Supabase: the project's status and its own logs.
+3. Neon: the project's Monitoring page, and its status page.
 
 | What you see | What it usually is | What to do |
 | --- | --- | --- |
-| `database: "down"` | The project is paused (free plan), the key was changed, or Supabase has an outage | Open the project in Supabase. Runners see "try again" meanwhile; nothing is lost |
+| `database: "down"` | The free plan's compute hours for this month are used up, the password was changed, or Neon has an outage | Open the project in Neon. Runners see "try again" meanwhile; nothing is lost |
 | "nightly sync has not finished" | The scheduler job is off or its secret is old; on a host with `NIGHTLY_SYNC`, the server was asleep | Run it by hand: `curl -H "Authorization: Bearer <CRON_SECRET>" https://<site>/api/cron/sync`. A missed night is caught up |
 | "Most … links fail to sync" | The brand's service is down, or it ended our access | Read the brand's status page. If it lasts, see [A brand withdraws access](#a-brand-withdraws-access) |
 
@@ -125,7 +125,7 @@ When a brand ends its agreement, or you end it:
    longer be linked, its links are skipped by the sync, and runs already stored stay visible. COROS has no settings: it stays on as long
    as the code offers it.
 2. Tell the runners with a notice, as under [Telling runners on the site](#telling-runners-on-the-site).
-3. If the brand's terms ask for its data to be deleted, in the Supabase SQL editor, with the brand's id (`coros`, `polar`, `fitbit`, `garmin`):
+3. If the brand's terms ask for its data to be deleted, in the Neon SQL editor, with the brand's id (`coros`, `polar`, `fitbit`, `garmin`):
 
 ```sql
 -- how much there is
@@ -143,7 +143,7 @@ commit;
 select count(*) from sc_users u where not u.is_demo and not exists (select 1 from sc_connections c where c.user_id = u.id);
 ```
 
-Check-ins are the runner's own words and stay. Copies stay in Supabase's backups for as long as [DATA.md](DATA.md) says.
+Check-ins are the runner's own words and stay. Copies stay in Neon's history for as long as [DATA.md](DATA.md) says.
 
 ## A wrong calculation was live
 

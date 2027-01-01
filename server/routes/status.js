@@ -64,7 +64,9 @@ const status = async ({ ctx, req }) => {
       ctx.logError('status', error)
       body.database = 'down'
       body.errors = Object.fromEntries(ctx.seen.errors)
-      problems.push('The database does not answer. Check that the Supabase project is running, and SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.')
+      problems.push(ctx.env.STORE === 'neon'
+        ? 'The database does not answer. Check that the Neon project is running and has compute hours left, and DATABASE_URL.'
+        : 'The database does not answer. Check that the Supabase project is running, and SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.')
     }
   }
   if (config.replacingKey) problems.push('TOKEN_ENCRYPTION_KEY still holds the old key too. Take it out a week after the change (docs/INCIDENTS.md).')

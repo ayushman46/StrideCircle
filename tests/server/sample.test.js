@@ -428,7 +428,7 @@ describe('STORE=sample', () => {
 
   it('is chosen by name only', () => {
     assert.ok(createStore({ STORE: 'sample', NODE_ENV: 'production' }))
-    assert.throws(() => createStore({ NODE_ENV: 'production' }), /Set STORE=supabase in production/)
+    assert.throws(() => createStore({ NODE_ENV: 'production' }), /Set STORE=neon in production/)
   })
 
   it('runs as the real Vercel function in production with two settings', { timeout: 30_000 }, async (t) => {

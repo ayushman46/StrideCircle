@@ -979,14 +979,18 @@ describe('choosing a store', () => {
 
   it('refuses the memory store in production', () => {
     for (const production of [{ NODE_ENV: 'production' }, { VERCEL_ENV: 'production' }]) {
-      assert.throws(() => createStore({ ...production }), /Set STORE=supabase in production/)
-      assert.throws(() => createStore({ ...production, STORE: 'memory', ...keys }), /Set STORE=supabase in production/)
+      assert.throws(() => createStore({ ...production }), /Set STORE=neon in production/)
+      assert.throws(() => createStore({ ...production, STORE: 'memory', ...keys }), /Set STORE=neon in production/)
       assert.ok(createStore({ ...production, STORE: 'supabase', ...keys }))
     }
   })
 
   it('refuses unknown names and missing keys', () => {
-    assert.throws(() => createStore({ STORE: 'postgres' }), /memory or supabase/)
+    assert.throws(() => createStore({ STORE: 'postgres' }), /memory, neon or supabase/)
+    for (const DATABASE_URL of [undefined, '', 'neon', 'https://db.example/x', 'postgresql://db.example/x', 'postgresql://me:pw@db.example']) {
+      assert.throws(() => createStore({ STORE: 'neon', DATABASE_URL }), (error) => /DATABASE_URL/.test(error.message) && !/example|pw/.test(error.message))
+    }
+    assert.ok(createStore({ STORE: 'neon', DATABASE_URL: 'postgresql://me:pw@db.example/stride?sslmode=require' }))
     assert.throws(() => createStore({ STORE: 'supabase' }), /SUPABASE_URL/)
   })
 })

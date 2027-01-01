@@ -385,7 +385,7 @@ describe('starting up', () => {
   })
 
   it('refuses the memory store in production', () => {
-    assert.throws(() => start({ VERCEL_ENV: 'production' }, {}), /STORE=supabase/)
+    assert.throws(() => start({ VERCEL_ENV: 'production' }, {}), /STORE=neon/)
   })
 
   const runFile = (code, env) =>
@@ -404,7 +404,7 @@ describe('starting up', () => {
     `
     const bad = runFile(code, { NODE_ENV: 'production', TOKEN_ENCRYPTION_KEY: 'private' })
     assert.match(bad.stdout, /^(500 .*not_set_up.*\n){3}$/)
-    assert.match(bad.stderr, /^Stride Circle cannot start: .*STORE=supabase.*SESSION_SECRET.*TOKEN_ENCRYPTION_KEY.*APP_BASE_URL.*\n$/)
+    assert.match(bad.stderr, /^Stride Circle cannot start: .*STORE=neon.*SESSION_SECRET.*TOKEN_ENCRYPTION_KEY.*APP_BASE_URL.*\n$/)
     assert.doesNotMatch(bad.stderr + bad.stdout, /private/)
     const ok = runFile(code, good)
     assert.match(ok.stdout, /^200 \{"user":null/)
