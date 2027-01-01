@@ -37,8 +37,8 @@ Around those three answers:
   would fit. Already started, or missed some weeks? Say what you really ran, and the rest of your own plan is checked against that.
   It needs no account, and the plan never leaves your browser. [Open Plan check](https://stridecircle.vercel.app/plan-check)
 - **Honest records:** your fastest time without stopping, beside the time your watch shows when it hides pauses.
-- **Check-ins:** a quick note on pain and effort after a run. Pain makes every answer more careful, and pain that
-  stopped a run gets no distance until you check in without pain. Chest pain, trouble breathing or
+- **Check-ins:** a quick note on pain and effort after a run. Pain makes every answer more careful, and pain that is
+  sore or stopped a run gets no distance until you check in without pain. Chest pain, trouble breathing or
   feeling faint stops all running advice until you say a doctor has cleared you.
 - **One thing to do this week,** and a simple plan for the next seven days.
 

@@ -29,12 +29,12 @@ describe('a rest day of the plan fits the advice of the week', () => {
     }
   })
   test('with pain and no run to start from, the days say what the week says: wait', () => {
-    const plan = simplePlan({ runs: regular(8, 40), checkIns: [pain(8, 2, 'hip')], nowIso: NOW })
+    const plan = simplePlan({ runs: regular(8, 40), checkIns: [pain(8, 2, 'hip'), none(1)], nowIso: NOW })
     assert.equal(plan.note, 'No runs planned yet. Start short once the pain has gone.')
     assert.deepEqual(restNotes(plan), ['Do not run until the pain has gone.'])
   })
   test('between short or easy runs after pain, a walk is only for when it does not hurt', () => {
-    for (const checkIns of [[pain(1, 1)], [pain(1, 3), none(0.5)], [pain(9, 2)], [pain(16, 2)]]) {
+    for (const checkIns of [[pain(1, 1)], [pain(1, 3), none(0.5)], [pain(9, 2), none(1)], [pain(16, 2), none(5)]]) {
       const plan = simplePlan({ runs: regular(), checkIns, nowIso: NOW })
       assert.ok(plan.days.some((day) => day.km > 0))
       assert.deepEqual(restNotes(plan), ['Rest, or a walk if it does not hurt.'])
@@ -42,14 +42,14 @@ describe('a rest day of the plan fits the advice of the week', () => {
   })
   test('a week without pain keeps its rest days as they were', () => {
     assert.deepEqual(restNotes(simplePlan({ runs: regular(), checkIns: [], nowIso: NOW })), ['Rest, or a walk if you feel like it.'])
-    assert.deepEqual(restNotes(simplePlan({ runs: regular(), checkIns: [pain(25, 2)], nowIso: NOW })), ['Rest, or a walk if you feel like it.'])
+    assert.deepEqual(restNotes(simplePlan({ runs: regular(), checkIns: [pain(25, 2), none(20)], nowIso: NOW })), ['Rest, or a walk if you feel like it.'])
   })
 })
 
 describe('pain, and no run in the last 30 days', () => {
   const away = regular(8, 40)
   test('the pain card says to wait, as Today, the week and the plan do', () => {
-    const input = { runs: away, checkIns: [pain(8, 2, 'hip')], profile: {}, nowIso: NOW }
+    const input = { runs: away, checkIns: [pain(8, 2, 'hip'), none(1)], profile: {}, nowIso: NOW }
     assert.equal(safeDistance(input).headline, 'You reported hip pain. Start short once it has gone.')
     assert.equal(weeklyAction(input).headline, 'Start short once the pain has gone.')
     assert.equal(
@@ -63,7 +63,7 @@ describe('pain, and no run in the last 30 days', () => {
   })
   test('a longest run the runner typed in is a run to start from, in the card as on Today', () => {
     const profile = { declaredLongestKm: 10, declaredLongestAt: ago(3) }
-    const input = { runs: away, checkIns: [pain(8, 2, 'hip')], profile, nowIso: NOW }
+    const input = { runs: away, checkIns: [pain(8, 2, 'hip'), none(1)], profile, nowIso: NOW }
     assert.match(safeDistance(input).headline, /Keep today short and easy/)
     assert.match(painPattern(input).detail, /Keep runs short and easy, and stop if it hurts\./)
   })
@@ -90,7 +90,7 @@ describe('the race page beside pain', () => {
     )
     assert.match(raceRange({ ...input, checkIns: [] }).detail, /^Run 5 km or further without stopping, or tell us a race result/)
     // Pain that only keeps hard efforts away changes nothing here: an unbroken easy run is not a hard effort.
-    assert.match(raceRange({ ...input, checkIns: [pain(24, 2)] }).detail, /^Run 5 km or further/)
+    assert.match(raceRange({ ...input, checkIns: [pain(24, 2), none(20)] }).detail, /^Run 5 km or further/)
   })
 })
 

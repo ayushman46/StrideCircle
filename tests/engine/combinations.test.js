@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { painPattern, raceRange, safeDistance, simplePlan, weeklyAction } from '../../shared/engine/index.js'
 import { STAGES } from '../../shared/engine/pain.js'
-import { ago, effort, makeRun, NOW, weather } from './helpers.js'
+import { ago, effort, makeRun, NOW, seeded, weather } from './helpers.js'
 
 const every = (from, to, step, make) => {
   const out = []
@@ -243,10 +243,13 @@ describe('every combination of pain, place, age, history and plan', () => {
   test('sore says the same sentence in every answer', () => {
     each((item) => {
       if (item.stage !== 'rest' || item.pain.care.level !== 2) return
-      assert.equal(item.safe.headline, 'Do not run until it has settled.')
-      assert.equal(item.weekly.headline, 'Do not run until it has settled.')
+      const { ask } = item.pain.care
+      if (ask) assert.match(item.safe.headline, /^Do not run yet\. First tell us how (?:your [\w ]+|that pain) is now\.$/)
+      else assert.equal(item.safe.headline, 'Do not run until it has settled.')
+      assert.equal(item.weekly.headline, item.safe.headline)
+      assert.ok(item.safe.detail.startsWith(item.weekly.detail))
       assert.match(item.pain.detail, /Do not run until it has settled\./)
-      assert.match(item.plan.note, /^No runs planned\. Do not run until the pain has settled\./)
+      assert.match(item.plan.note, /^No runs planned\. (?:First tell us how .* is now\. )?Do not run until the pain has settled\./)
     })
   })
 
@@ -350,23 +353,20 @@ describe('time alone, and a check-in without pain', () => {
   const pain = (level, age) => ({ id: `p${level}-${age}`, at: ago(age), pain: level, area: 'knee', side: 'left' })
   const index = (item) => STAGES.indexOf(item.stage)
 
-  test('time relaxes the advice one step at a time, never from no runs to carry on in a day', () => {
-    for (const level of [1, 2]) {
-      let before = stageAt([pain(level, 0)])
-      const seen = [before.stage]
-      for (let age = 0.5; age <= 40; age += 0.5) {
-        const now = stageAt([pain(level, age)])
-        const step = index(now) - index(before)
-        assert.ok(step === 0 || step === 1, `pain ${level}: ${before.stage} to ${now.stage} at ${age} days`)
-        // The plan follows: runs come back short, then easy, then with a long run, and hard efforts last of all.
-        if (before.running.length === 0) assert.ok(!now.long && !now.hard, `pain ${level} at ${age} days`)
-        if (!before.long) assert.ok(!now.hard, `pain ${level} at ${age} days`)
-        if (now.stage !== before.stage) seen.push(now.stage)
-        before = now
-      }
-      assert.deepEqual(seen, level === 1 ? STAGES.slice(1) : STAGES, `pain ${level}`)
-      assert.equal(before.hard, true)
+  test('time relaxes the advice after a little pain one step at a time, and after any more pain not at all', () => {
+    let before = stageAt([pain(1, 0)])
+    const seen = [before.stage]
+    for (let age = 0.5; age <= 40; age += 0.5) {
+      const now = stageAt([pain(1, age)])
+      const step = index(now) - index(before)
+      assert.ok(step === 0 || step === 1, `${before.stage} to ${now.stage} at ${age} days`)
+      if (!before.long) assert.ok(!now.hard, `${age} days`)
+      if (now.stage !== before.stage) seen.push(now.stage)
+      before = now
+      for (const level of [2, 3]) assert.equal(stageAt([pain(level, age)]).stage, 'rest', `pain ${level} at ${age} days`)
     }
+    assert.deepEqual(seen, STAGES.slice(1))
+    assert.equal(before.hard, true)
   })
 
   test('the days on which it moves on are the ones written in docs/ARCHITECTURE.md', () => {
@@ -376,8 +376,8 @@ describe('time alone, and a check-in without pain', () => {
       return out
     }
     assert.deepEqual(days(1), { short: 0, easy: 7.25, no_hard: 14.25, none: 21.25 })
-    assert.deepEqual(days(2), { rest: 0, short: 7.25, easy: 14.25, no_hard: 21.25, none: 28.25 })
-    // Pain that stopped a run waits for an answer, not for a day.
+    // Sore pain, and pain that stopped a run, wait for an answer and not for a day.
+    assert.deepEqual(days(2), { rest: 0 })
     assert.deepEqual(days(3), { rest: 0 })
   })
 
@@ -392,7 +392,7 @@ describe('time alone, and a check-in without pain', () => {
       assert.equal(now.pain.headline, asks ? 'How is your left knee now?' : 'Please see a physiotherapist about your left knee pain.')
       assert.equal(now.plan.note.includes('First tell us how your left knee is now. If it still hurts, please see a physiotherapist.'), asks)
       for (const text of [now.safe.detail, now.pain.detail]) {
-        assert.equal(text.includes('You have not told us since that it has gone. '), asks)
+        assert.equal(text.includes('You have not told us since that day that it has gone. '), asks)
         assert.equal(text.includes('If somebody has seen it already, go by what they told you.'), asks)
       }
     }
@@ -406,6 +406,9 @@ describe('time alone, and a check-in without pain', () => {
 
   test('a late answer opens the way back a stage a week, and never in a day', () => {
     for (const age of [20, 29, 60, 400]) {
+      const sore = (days) => stageAt([pain(2, age), { id: 'free', at: ago(days), pain: 0, area: null }]).stage
+      assert.deepEqual([0, 3, 3.1, 7, 7.1, 14].map(sore), ['short', 'short', 'easy', 'easy', age > 14 ? 'no_hard' : 'easy', 'no_hard'], `sore, ${age} days`)
+      if (age > 28) assert.equal(sore(14.1), 'none')
       const after = (days) => stageAt([pain(3, age), { id: 'free', at: ago(days), pain: 0, area: null }])
       assert.deepEqual([0, 7, 7.1, 14].map((days) => after(days).stage), ['short', 'short', 'easy', 'easy'], `${age} days`)
       // Never sooner than the table either: 20 days after the pain it is still the easy week.
@@ -415,9 +418,13 @@ describe('time alone, and a check-in without pain', () => {
   })
 
   test('an early answer leaves the days as they are in the table', () => {
-    const seen = {}
-    for (let age = 1; age <= 40; age += 0.25) seen[stageAt([pain(3, age), { id: 'free', at: ago(age - 1), pain: 0, area: null }]).stage] ??= age
-    assert.deepEqual(seen, { short: 1, easy: 14.25, no_hard: 21.25, none: 35.25 })
+    const from = (level) => {
+      const seen = {}
+      for (let age = 1; age <= 40; age += 0.25) seen[stageAt([pain(level, age), { id: 'free', at: ago(age - 1), pain: 0, area: null }]).stage] ??= age
+      return seen
+    }
+    assert.deepEqual(from(2), { short: 1, easy: 7.25, no_hard: 14.25, none: 28.25 })
+    assert.deepEqual(from(3), { short: 1, easy: 14.25, no_hard: 21.25, none: 35.25 })
   })
 
   test('a check-in without pain moves it on by one step at once, and only one', () => {
@@ -425,16 +432,80 @@ describe('time alone, and a check-in without pain', () => {
       for (let age = 1; age <= 34; age += 1) {
         const alone = stageAt([pain(level, age)])
         const settled = stageAt([pain(level, age), { id: 'free', at: ago(age - 0.5), pain: 0, area: null }])
-        const step = index(settled) - index(alone)
         if (level === 1) assert.equal(settled.stage, age <= 21 ? 'no_hard' : 'none', `${age} days`)
         else if (level === 3) assert.deepEqual([alone.stage, settled.stage], ['rest', age - 0.5 > 14 && age > 21 ? 'no_hard' : age > 14 ? 'easy' : 'short'], `${age} days`)
-        else assert.ok(alone.stage === 'none' || alone.stage === 'no_hard' ? step === 0 : step === 1, `pain ${level} at ${age} days: ${alone.stage} to ${settled.stage}`)
+        else assert.deepEqual([alone.stage, settled.stage], ['rest', age > 28 ? 'none' : age > 14 ? 'no_hard' : age > 7 ? 'easy' : 'short'], `sore, ${age} days`)
         // Hard efforts wait their three weeks whatever a check-in says.
         if (age <= 21) assert.equal(settled.hard, false)
         // A check-in without pain from before the pain changes nothing.
         assert.equal(stageAt([pain(level, age), { id: 'old', at: ago(age + 1), pain: 0, area: null }]).stage, alone.stage)
       }
     }
+  })
+
+  test('sore pain asks how it is after a week of silence, and not while the runner says that it still hurts', () => {
+    const headline = (...checkIns) => stageAt(checkIns).safe.headline
+    assert.equal(headline(pain(2, 7)), 'Do not run until it has settled.')
+    assert.equal(headline(pain(2, 7.1)), 'Do not run yet. First tell us how your left knee is now.')
+    assert.equal(headline(pain(2, 9), pain(1, 1)), 'Do not run until it has settled.')
+    const { safe, pain: card } = stageAt([pain(2, 9)])
+    assert.match(safe.detail, /^You reported left knee pain 9 days ago\. Do not run until it has settled\. Then check in without pain\. If it still hurts, see a physiotherapist\. You have not told us since that day that it has gone\. If somebody has seen it already, go by what they told you\. /)
+    assert.equal(card.headline, 'How is your left knee now?')
+    // Unlike pain that stopped a run, sore pain can be over the same day.
+    assert.equal(stageAt([pain(2, 0.1), { id: 'free', at: ago(0), pain: 0, area: null }]).stage, 'short')
+  })
+
+  test('a pattern holds until a check-in without pain: one more report of pain does not take it back', () => {
+    const at = (...days) => days.map(([level, age]) => pain(level, age))
+    const free = (age) => ({ id: `free-${age}`, at: ago(age), pain: 0, area: null })
+    for (const before of [at([1, 30], [1, 27], [1, 24]), at([2, 30], [2, 27], [2, 24]), at([1, 23], [2, 20])]) {
+      assert.equal(stageAt(before).stage, 'rest')
+      for (const level of LEVELS) for (const age of [0, 1, 5]) assert.equal(stageAt([...before, pain(level, age)]).stage, 'rest')
+      assert.equal(stageAt([...before, pain(1, 1)]).pain.status, 'see_physio')
+      assert.equal(stageAt([...before, free(2)]).stage, 'short')
+    }
+    // Three reports with more than 3 weeks between the first and the last never were a pattern.
+    assert.equal(stageAt(at([1, 24], [1, 12], [1, 2])).stage, 'short')
+  })
+
+  test('the named pain is the newest of those that say the same, and today is too soon whichever is named', () => {
+    const { care } = stageAt([pain(1, 9), pain(1, 7), pain(1, 5), pain(1, 2)]).pain
+    assert.deepEqual([care.when, care.count], ['2 days ago', 4])
+    const both = stageAt([pain(3, 20), { ...pain(3, 0), area: 'hip' }])
+    assert.equal(both.pain.care.tooSoon, true)
+    const old = stageAt([pain(3, 20), ...[4, 2, 0].map((age) => ({ ...pain(1, age), area: 'hip' }))])
+    assert.deepEqual([old.pain.area, old.pain.care.tooSoon, old.pain.care.ask], ['knee', true, false])
+  })
+
+  test('a check-in without pain on the day itself is not denied two weeks later', () => {
+    const late = stageAt([pain(3, 20), { id: 'free', at: ago(20, 3_600_000), pain: 0, area: null }])
+    assert.equal(late.stage, 'rest')
+    assert.match(late.safe.detail, /You have not told us since that day that it has gone\./)
+  })
+
+  test('for 3,000 invented runners, reporting pain never gives a longer distance than saying nothing, today or later', () => {
+    const random = seeded(305)
+    const pick = (list) => list[Math.floor(random() * list.length)]
+    const report = (age, level) => ({ id: `r${random()}`, at: ago(age), pain: level, area: level ? pick(['knee', 'knee', 'calf', null]) : null, side: pick(['left', 'right', null]) })
+    const far = (checkIns, days) => {
+      const input = { runs, checkIns, profile: {}, nowIso: ago(-days) }
+      const safe = safeDistance(input)
+      const planned = simplePlan(input).days.map((day) => day.km ?? 0)
+      return { today: safe.rest || safe.wait ? 0 : (safe.shortKm ?? safe.limitKm ?? Infinity), stage: STAGES.indexOf(painPattern(input).care?.stage ?? 'none'), longest: Math.max(...planned) }
+    }
+    let changed = 0
+    for (let n = 0; n < 3000; n++) {
+      const past = Array.from({ length: Math.floor(random() * 7) }, () => report(0.1 + random() * 45, pick([0, 1, 1, 1, 2, 2, 3])))
+      const said = [...past, report(0, pick(LEVELS))]
+      for (const days of [0, pick([1, 4, 8, 15, 22, 36])]) {
+        const [quiet, told] = [far(past, days), far(said, days)]
+        const where = `runner ${n}, ${days} days on: ${JSON.stringify([quiet, told, said.map((c) => [c.at, c.pain, c.area])])}`
+        assert.ok(told.today <= quiet.today && told.stage <= quiet.stage, where)
+        assert.ok(told.longest <= quiet.longest + 1e-9, where)
+        changed += told.stage < quiet.stage
+      }
+    }
+    assert.ok(changed > 500, String(changed))
   })
 
   test('pain again starts the count again, and the most careful advice of two pains is the one given', () => {

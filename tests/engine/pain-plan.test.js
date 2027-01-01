@@ -15,7 +15,7 @@ const regular = ({ weeks = 8, perWeek = 3, distanceM = 8000, first = 2, ...more 
 
 describe('painPattern', () => {
   test('nothing reported', () => {
-    for (const checkIns of [[], null, [check(2, 0)], [check(36, 3), check(30, 0)], [check(29, 2)], [check(22, 1)], [null, {}, { at: 'x', pain: 3 }]]) {
+    for (const checkIns of [[], null, [check(2, 0)], [check(36, 3), check(30, 0)], [check(29, 2), check(25, 0)], [check(22, 1)], [null, {}, { at: 'x', pain: 3 }]]) {
       const answer = pattern(checkIns)
       assert.equal(answer.status, 'none')
       assert.equal(answer.count, 0)

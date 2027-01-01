@@ -87,8 +87,8 @@ describe('pain', () => {
     const big = [...runs, makeRun({ startAt: ago(2), distanceM: 20000 })]
     assert.doesNotMatch(safe({ runs: big, checkIns: [check(2, 2)] }).headline, /\d/)
   })
-  test('sore 8 days ago and never cleared: nothing long, fast or longer', () => {
-    const input = { runs, checkIns: [check(8, 2)], profile: { goalDistanceM: 21097.5 } }
+  test('sore 8 days ago and gone yesterday: nothing long, fast or longer', () => {
+    const input = { runs, checkIns: [check(8, 2), check(1, 0)], profile: { goalDistanceM: 21097.5 } }
     assert.equal(weekly(input).kind, 'ease_pain')
     assert.deepEqual(hardDays(plan(input)), [])
     assert.equal(safe(input).headline, 'You reported calf pain. Keep today short and easy: 5.4 km or less.')

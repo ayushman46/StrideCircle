@@ -1,7 +1,7 @@
 import { feelsLike } from './explain.js'
 import { formatDay, formatKm, formatKmExact } from './format.js'
 import { BUILD_MS, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
-import { askWords, clearedLately, freeWords, patternFrom, whoToSee } from './pain.js'
+import { askWords, clearedLately, freeWords, patternFrom, soreWords, whoToSee } from './pain.js'
 import { bestEffort } from './race.js'
 import { countWords, MARATHON_KM, safeFrom, shortKmOf, shortRunM } from './safe.js'
 import {
@@ -108,11 +108,8 @@ function chooseAction(state, profile) {
   const said = care ? `You reported ${care.told} ${care.when}.` : null
   if (stage === 'rest') {
     if (care.level === 3) return { kind: 'see_physio', headline: pattern.headline, detail: pattern.detail }
-    return {
-      kind: 'ease_pain',
-      headline: 'Do not run until it has settled.',
-      detail: `${said} Do not run until it has settled. Then check in without pain. If it keeps coming back, see ${whom}.`,
-    }
+    const { headline, text } = soreWords(care, whom)
+    return { kind: 'ease_pain', headline, detail: text }
   }
   const seen = care?.level === 3 ? ` If it has not gone, do not run, and see ${whom}.` : ` If it stays or gets worse, see ${whom}.`
   if (stage === 'short' && safe.status !== 'ok') {
@@ -292,7 +289,7 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
       note:
         care.level === 3
           ? `No runs planned. ${care.ask ? `${askWords(care)} If it still hurts, please see ${state.whom}.` : `Please see ${state.whom} first.`} ${freeWords(care)}`
-          : 'No runs planned. Do not run until the pain has settled. Then check in without pain.',
+          : `No runs planned. ${care.ask ? `${askWords(care)} ` : ''}Do not run until the pain has settled. Then check in without pain.`,
     }
   }
 

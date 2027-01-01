@@ -237,10 +237,10 @@ describe('why to stay below the limit', () => {
     // While pain asks for short or easy runs the headline says so, and the caution is free for the next reason.
     assert.equal(safe(back, { checkIns: [check(8, 1)] }).headline, 'You reported a little left knee pain. Keep today easy, and inside 5.5 km.')
     assert.equal(caveat(back, [check(8, 1)]), BACK)
-    assert.equal(safe(jump, { checkIns: [check(14, 2)] }).headline, 'You reported left knee pain. Keep today short and easy: 4.2 km or less.')
+    assert.equal(safe(jump, { checkIns: [check(14, 2), check(3, 0)] }).headline, 'You reported left knee pain. Keep today short and easy: 4.2 km or less.')
     // Once it only keeps hard efforts away, it is said here, before anything else.
     assert.equal(caveat(back, [check(14.1, 1)]), LATER('a little left knee pain', '14 days ago'))
-    assert.equal(caveat(jump, [check(21.5, 2)]), LATER('left knee pain', '21 days ago'))
+    assert.equal(caveat(jump, [check(21.5, 2), check(8, 0)]), LATER('left knee pain', '21 days ago'))
     assert.equal(caveat(back, [check(21.1, 1)]), BACK)
     assert.equal(caveat(jump, [], past), JUMP)
     assert.match(caveat(ten, [], past), /^You told us about a past injury\./)
@@ -371,8 +371,9 @@ describe('the week', () => {
     ['a niggle', { runs: regular(), checkIns: [check(1, 1)] }, 'ease_pain', /^Keep every run short and easy/, 'e4.8 - - e4.8 - - e4.8', /^Short, easy runs only/],
     ['a niggle, two runs a week', { runs: regular({ perWeek: 2 }), checkIns: [check(1, 1)] }, 'ease_pain', /./, 'e4.8 - - e4.8 - - -', /^Short/],
     ['a niggle after running today', { runs: [...regular(), ranToday], checkIns: [check(0, 1)] }, 'ease_pain', /./, '- e4.8 - - e4.8 - -', /^Short/],
-    ['sore ten days ago', { runs: regular(), checkIns: [check(10, 2)] }, 'ease_pain', /^Keep every run short and easy this week\.$/, 'e4.8 - - e4.8 - - e4.8', /^Short, easy runs only, because you reported left knee pain 10 days ago\.$/],
-    ['sore sixteen days ago', { runs: regular(), checkIns: [check(16, 2)] }, 'ease_pain', /^Keep every run easy this week\.$/, 'e6 - e6 - - e6 -', /^All easy this week, because you reported left knee pain 16 days ago\.$/],
+    ['sore ten days ago, and nothing since', { runs: regular(), checkIns: [check(10, 2)] }, 'ease_pain', /^Do not run yet\. First tell us how your left knee is now\.$/, '- - - - - - -', /^No runs planned\. First tell us how your left knee is now\. Do not run until the pain has settled\. Then check in without pain\.$/],
+    ['sore ten days ago, and gone', { runs: regular(), checkIns: [check(10, 2), check(1, 0)] }, 'ease_pain', /^Keep every run short and easy this week\.$/, 'e4.8 - - e4.8 - - e4.8', /^Short, easy runs only, because you reported left knee pain 10 days ago\.$/],
+    ['sore sixteen days ago, and gone', { runs: regular(), checkIns: [check(16, 2), check(5, 0)] }, 'ease_pain', /^Keep every run easy this week\.$/, 'e6 - e6 - - e6 -', /^All easy this week, because you reported left knee pain 16 days ago\.$/],
     ['sore, then a check-in without pain', { runs: regular(), checkIns: [check(2, 2), check(1, 0)] }, 'ease_pain', /^Keep every run short and easy this week\.$/, 'e4.8 - - e4.8 - - e4.8', /^Short, easy runs only/],
     ['pain that stopped a run, sixteen days ago', { runs: regular(), checkIns: [check(16, 3)] }, 'see_physio', /^How is your left knee now\?$/, '- - - - - - -', /^No runs planned\. First tell us how your left knee is now\. If it still hurts, please see a physiotherapist\. If the pain has gone, check in without pain\.$/],
     ['pain that stopped a run, sixteen days ago, and gone since', { runs: regular(), checkIns: [check(16, 3), check(14, 0)] }, 'ease_pain', /^Keep every run easy this week\.$/, 'e6 - e6 - - e6 -', /^All easy this week/],

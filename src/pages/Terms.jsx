@@ -27,6 +27,10 @@ const Terms = () => {
             finding of the study. One large study linked bigger jumps with more injuries. It did not prove that the
             jump was the cause, and staying under the limit does not guarantee that you will not get hurt.
           </li>
+          <li>
+            After you report that something is sore, made you stop, or keeps coming back, we give no distance until you
+            check in without pain. Days going by do not change that. If somebody has seen it, go by what they told you.
+          </li>
           <li>The reasons for a run are the ones your data supports. The real reason may be something we cannot see.</li>
           <li>The race range is an estimate. We show our misses next to our hits.</li>
           <li>Watches make mistakes, and our answers can repeat them.</li>

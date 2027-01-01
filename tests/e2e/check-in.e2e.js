@@ -133,6 +133,24 @@ test('pain that made me stop, and then silence: weeks later Today asks how it is
   await expect(heading(page)).toHaveText(/^You reported knee pain\.\sKeep today short and easy:\s[\d.]+\skm\sor\sless\.$/)
 })
 
+test('sore, and then silence: after a week Today asks how it is, and one answer opens the way back', async ({ page, brands, skip }) => {
+  await arrive(page, brands)
+  await page.goto('/check-in')
+  await report(page, 'Sore', 'Knee')
+  await skip(9 * DAY)
+  await page.goto('/today')
+  await expect(heading(page)).toHaveText('Do not run yet. First tell us how your knee is now.')
+  await page.getByRole('link', { name: 'Tell us how it is now' }).click()
+  await report(page, 'A little', 'Knee')
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  // Still some pain: no distance yet, and the way to answer stays.
+  await expect(heading(page)).toHaveText(SORE)
+  await page.getByRole('link', { name: 'Tell us how it is now' }).click()
+  await report(page, 'None')
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  await expect(heading(page)).toHaveText(/^You reported knee pain\.\sKeep today short and easy:\s[\d.]+\skm\sor\sless\.$/)
+})
+
 test('a check-in without pain keeps the distance and is not asked for twice', async ({ page, brands, skip }) => {
   await arrive(page, brands)
   await skip(HOUR / 4)

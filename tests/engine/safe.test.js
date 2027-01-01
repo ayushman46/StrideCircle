@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { safeDistance } from '../../shared/engine/index.js'
-import { ago, DAY, makeRun, NOW } from './helpers.js'
+import { ago, DAY, makeRun, NOW, seeded } from './helpers.js'
 
 const safe = (runs, more = {}) => safeDistance({ runs, profile: {}, checkIns: [], nowIso: NOW, ...more })
 const limitFor = (distanceM) => safe([makeRun({ distanceM })]).limitKm
@@ -88,8 +88,35 @@ describe('one step a week: a new longest run does not raise the limit again for 
     assert.deepEqual(limit(run(5, 10), run(2, 6)), [11, false])
   })
   test('as far as a run that has just left the 30 days is not a new longest', () => {
-    assert.deepEqual(limit(run(35, 20), run(20, 12), run(3, 13)), [14.3, false])
-    assert.deepEqual(limit(run(37.1, 20), run(20, 12), run(3, 13)), [13.2, true])
+    assert.deepEqual(limit(run(33, 20), run(20, 12), run(3, 13)), [14.3, false])
+    assert.deepEqual(limit(run(33.1, 20), run(20, 12), run(3, 13)), [13.2, true])
+  })
+  const later = (runs, days) => safeDistance({ runs, profile: {}, checkIns: [], nowIso: ago(-days) }).limitKm
+  test('the limit does not go down and up again while nobody runs', () => {
+    const dipped = [run(35, 20), run(20, 10), run(2, 13)]
+    assert.deepEqual([0, 3, 4.9, 5].map((days) => later(dipped, days)), [13, 13, 13, 14.3])
+    // Back from a break the first run has nothing before it, on the day and for the whole week.
+    const back = [run(36, 10), run(2, 12)]
+    assert.deepEqual([0, 1.5, 3, 5, 8].map((days) => later(back, days)), [13.2, 13.2, 13.2, 13.2, 13.2])
+  })
+  test('for 3,000 invented runners it is never more than the longest run plus 10%, never less than that run, and only goes up while nobody runs', () => {
+    const random = seeded(11)
+    let held = 0
+    for (let n = 0; n < 3000; n++) {
+      const runs = Array.from({ length: 1 + Math.floor(random() * 9) }, () => run(random() * 45, 3 + random() * 20, { pace: 340 }))
+      let before = null
+      for (let days = 0; days <= 8; days += 0.5) {
+        const answer = safeDistance({ runs, profile: {}, checkIns: [], nowIso: ago(-days) })
+        if (answer.limitKm === null) break
+        const tens = Math.round(answer.longestKm * 100)
+        assert.ok(answer.limitKm <= Math.floor((tens * 11) / 100) / 10 && answer.limitKm >= Math.floor(tens / 10) / 10, `runner ${n}, ${days} days`)
+        // A limit may fall only because the longest run itself has left the 30 days.
+        if (before?.longestRunId === answer.longestRunId) assert.ok(answer.limitKm >= before.limitKm, `runner ${n}, ${days} days: ${before.limitKm} to ${answer.limitKm}`)
+        held += answer.held
+        before = answer
+      }
+    }
+    assert.ok(held > 3000, String(held))
   })
   test('a first run ever, and the first run back from a break, have nothing before them', () => {
     assert.deepEqual(limit(run(1.5, 8)), [8.8, false])
@@ -218,13 +245,14 @@ describe('caution', () => {
     assert.equal(answer.limitKm, 11)
   })
   test('a little pain is said in the headline and changes no other word; old pain is said last, and only for hard efforts', () => {
+    const after = (days, freeDays) => ({ checkIns: [...pain(2, days).checkIns, { at: ago(freeDays), pain: 0, area: null }] })
     const little = safe(runs, pain(1, 3))
     assert.equal(little.headline, 'You reported a little knee pain. Keep today short and easy: 6.0 km or less.')
     assert.doesNotMatch(`${little.detail} ${little.caveat}`, /pain/i)
-    const old = safe(runs, pain(2, 22))
+    const old = safe(runs, after(22, 15))
     assert.equal(old.headline, 'Up to 11.0 km is a sensible limit today.')
     assert.match(old.caveat, /^You reported knee pain 22 days ago, so leave hard efforts for later\. /)
-    assert.doesNotMatch(safe(runs, pain(2, 29)).caveat, /pain/)
+    assert.doesNotMatch(safe(runs, after(29, 20)).caveat, /pain/)
   })
   test('pain is mentioned even without a limit', () => {
     const answer = safe([], pain(2, 1))

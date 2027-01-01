@@ -1,6 +1,6 @@
 import { formatDay, formatKm, formatKmExact, tensOfMetres } from './format.js'
 import { BUILD_MS, declaredLongest, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
-import { askWords, clearedLately, OVERDUE, patternFrom, unheard, whoToSee } from './pain.js'
+import { askWords, clearedLately, OVERDUE, patternFrom, soreWords, unheard, whoToSee } from './pain.js'
 import {
   credibleRuns, DAY_MS, DISTANCES, latestOffset, localDay, longestBetween, median, offsetOf, paceOf, positive, runId, toMs,
   wholePct,
@@ -39,7 +39,8 @@ const WEEK_MS = 7 * DAY_MS
  * the longest run already done, whichever is further. Once the longest run is 7 days old the full 10% is added again.
  * This is our own caution. The study compared a run with the longest of 30 days and says nothing about how fast that may grow.
  *
- * The longest from before is looked for in the 30 days that ended 7 days ago, so that it gives the limit of that day.
+ * The longest from before is looked for from 30 days before the longest run, which is what that run itself went past,
+ * up to 7 days ago. That start does not move, so the limit never goes down and up again while nobody runs.
  *   - No runs there (a new runner, or one back from a break): the first run of the week is what the others are measured
  *     by. A first run alone has nothing before it, so nothing is held and the plain guide stands.
  *   - A longest run the runner typed in counts like a run on the day they gave. On its own it holds nothing either.
@@ -48,11 +49,11 @@ const WEEK_MS = 7 * DAY_MS
  *   - Past a marathon the figure is a sum and no limit, so there is nothing to hold.
  * Null when nothing is held, or else the limit in km as shown, and in metres before it was rounded down.
  */
-function weekHold({ usable, declared, longestM, nowMs }) {
+function weekHold({ usable, declared, longestM, longestMs, nowMs }) {
   const weekAgo = nowMs - WEEK_MS
   const done = usable.map((r) => ({ ms: r.startMs, distanceM: r.distanceM }))
   if (declared) done.push({ ms: toMs(declared.at), distanceM: declared.distanceM })
-  const before = done.filter((d) => d.ms <= weekAgo && d.ms >= weekAgo - WINDOW_MS)
+  const before = done.filter((d) => d.ms <= weekAgo && d.ms >= longestMs - WINDOW_MS)
   const first = done.filter((d) => d.ms > weekAgo).reduce((a, b) => (a && a.ms <= b.ms ? a : b), null)
   const from = before.length ? Math.max(...before.map((d) => d.distanceM)) : (first?.distanceM ?? longestM)
   if (longestM <= from) return null
@@ -90,10 +91,7 @@ function painWords(care, whom) {
           // Reported today: a check-in without pain counts from tomorrow, and the words promise no more than that.
           text: `${said} Do not run until ${whom} has seen it, or until it has gone and you have checked in without pain${care.tooSoon ? ', tomorrow at the earliest' : ''}.${care.overdue ? `${unheard(care)} ${OVERDUE}` : ''}`,
         }
-      : {
-          headline: 'Do not run until it has settled.',
-          text: `${said} Do not run until it has settled. Then check in without pain. If it keeps coming back, see ${whom}.`,
-        }
+      : soreWords(care, whom)
   }
   const seen = care.level === 3 ? ` If it has not gone, do not run, and see ${whom}.` : ''
   return { headline: null, text: `${said}${seen}` }
@@ -151,7 +149,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   // Everything a runner can check is worked out from the longest run as shown: the limit, and how a plan compares.
   const shownTens = tensOfMetres(longestM)
   const shownM = shownTens * 10
-  const hold = weekHold({ usable, declared, longestM, nowMs })
+  const hold = weekHold({ usable, declared, longestM, longestMs: toMs(longestAt), nowMs })
   const limitKm = hold?.limitKm ?? limitFrom(shownTens)
   const limitText = formatKm(limitKm * 1000)
   const longestText = formatKmExact(shownM)

@@ -33,6 +33,7 @@ const HISTORIES = {
 }
 
 const told = (days, pain, area = 'knee', extra = {}) => ({ id: `c${days}-${pain}`, userId: 'user-1', runId: null, at: ago(days, -1_800_000), pain, area, side: 'left', effort: null, note: null, clearedAt: null, ...extra })
+const gone = (days) => ({ ...told(days, 0, null), side: null })
 const REPORTS = {
   nothing: [],
   'a little pain today': [told(0, 1)],
@@ -41,8 +42,11 @@ const REPORTS = {
   'sore yesterday': [told(1, 2, 'calf')],
   'sore 9 days ago': [told(9, 2, 'calf')],
   'sore 16 days ago': [told(16, 2, 'calf')],
+  'sore 9 days ago, gone since': [told(9, 2, 'calf'), gone(1)],
+  'sore 16 days ago, gone since': [told(16, 2, 'calf'), gone(5)],
   'made me stop today': [told(0, 3, 'shin')],
   'made me stop 16 days ago': [told(16, 3, 'shin')],
+  'made me stop 16 days ago, gone since': [told(16, 3, 'shin'), gone(2)],
   'pain on three days': [told(12, 1), told(7, 1), told(2, 1)],
   'no pain on the day of a stop': [told(0, 3, 'shin'), { ...told(0, 0, null), id: 'none', at: ago(0, -600_000), side: null }],
   'chest pain': [told(0, 0, 'chest', { side: null })],

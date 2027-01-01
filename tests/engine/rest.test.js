@@ -8,8 +8,8 @@ import { inventedRunner, seeded } from './helpers.js'
 const SAID = 'You reported [a-zA-Z ]*pain (?:today|yesterday|\\d+ days ago)\\.'
 const WHOM = '(a doctor or )?a physiotherapist'
 const KINDS = {
-  sore: new RegExp(`^${SAID} Do not run until it has settled\\. Then check in without pain\\. If it keeps coming back, see ${WHOM}\\.`),
-  seen: new RegExp(`^${SAID} Do not run until ${WHOM} has seen it, or until it has gone and you have checked in without pain(?:, tomorrow at the earliest)?\\.(?: You have not told us since that it has gone\\. If somebody has seen it already, go by what they told you\\.)?`),
+  sore: new RegExp(`^${SAID} Do not run until it has settled\\. Then check in without pain\\. (?:If it keeps coming back, see ${WHOM}\\.|If it still hurts, see ${WHOM}\\. You have not told us since that day that it has gone\\. If somebody has seen it already, go by what they told you\\.)`),
+  seen: new RegExp(`^${SAID} Do not run until ${WHOM} has seen it, or until it has gone and you have checked in without pain(?:, tomorrow at the earliest)?\\.(?: You have not told us since that day that it has gone\\. If somebody has seen it already, go by what they told you\\.)?`),
   // Not a reason to rest: pain that stopped a run, and a check-in without pain since.
   later: new RegExp(`^${SAID} If it has not gone, do not run, and see ${WHOM}\\.`),
 }

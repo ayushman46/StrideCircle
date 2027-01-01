@@ -186,6 +186,21 @@ describe('answers from a few months of runs', () => {
     assert.match((await browser.get('/today')).json.safe.headline, /^You reported right calf pain\. Keep today short and easy: /)
   })
 
+  it('a check-in without pain at the edge of the 150 days does not hide a pain from the same day just before them', async () => {
+    const app = createTestApp()
+    const { browser, id } = await setUp(app, 'edge', { days: 700, perWeek: 3, seed: 28, checks: 0 })
+    const back = (hours) => new Date(Date.parse(NOW) - 150 * DAY_MS - hours * 3_600_000).toISOString()
+    await app.store.addCheckIn({ userId: id, runId: null, at: back(1), pain: 3, area: 'calf', side: 'left', effort: null, note: null })
+    await app.store.addCheckIn({ userId: id, runId: null, at: back(-4), pain: 0, area: null, side: null, effort: null, note: null })
+    for (const hours of [0, 3, 5, 12, 30]) {
+      app.clock.now = later(hours / 24)
+      const { json } = await browser.get('/today')
+      assert.equal(json.safe.rest, true, `${hours} hours on`)
+      assert.ok((await browser.get('/plan')).json.plan.days.every((day) => day.kind === 'rest'), `${hours} hours on`)
+    }
+    await compare(app, browser, id, 'at the edge')
+  })
+
   it('read a few months of a ten-year history, where every page used to read all of it', async () => {
     const app = createTestApp()
     const { browser, id } = await setUp(app, 'heavy', RUNNERS['runs every day, for ten years'])
