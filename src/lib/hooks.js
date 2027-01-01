@@ -1,9 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
-import { canonicalFor } from './site.js'
-
-const SITE = 'Stride Circle'
-const FRONT = `${SITE}: a second opinion on how far to run today`
+import { canonicalFor, nameIn, titleFor } from './site.js'
 
 const never = () => () => {}
 
@@ -16,17 +13,19 @@ export const useInBrowser = () => useSyncExternalStore(never, () => true, () => 
 
 export function useTitle(title) {
   useEffect(() => {
-    document.title = title ? `${title} | ${SITE}` : FRONT
+    document.title = titleFor(title)
   }, [title])
 }
 
 /**
  * Tells a search engine the one full address of a public page, so a copy at another address does not count as a second
- * page. It is written here and not in index.html, because every address is served that same file. Built without
- * APP_BASE_URL there is no such link.
+ * page. It is written here and not in index.html, because nearly every address is served that same file. Plan check has
+ * a file of its own with the link already in it, which goes when this starts, so there is never a second one. Built
+ * without APP_BASE_URL there is no such link.
  */
 export function useCanonical(pathname) {
   useEffect(() => {
+    document.head.querySelector('link[rel="canonical"]')?.remove()
     const href = canonicalFor(import.meta.env.SITE_ORIGIN, pathname)
     if (!href) return
     const link = document.createElement('link')
@@ -37,7 +36,7 @@ export function useCanonical(pathname) {
   }, [pathname])
 }
 
-const nameNow = () => document.title.replace(` | ${SITE}`, '')
+const nameNow = () => nameIn(document.title)
 
 /**
  * The name of the page after a move inside the site, for a screen reader. A browser reads the title out when it loads

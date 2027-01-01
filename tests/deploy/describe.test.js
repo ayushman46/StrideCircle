@@ -7,7 +7,7 @@ import { after, describe, it } from 'node:test'
 import { createSite } from '../../server/serve.js'
 
 const distDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'describe-test-'))
-for (const page of ['app.html', 'front.html']) fs.writeFileSync(path.join(distDir, page), '<!doctype html><title>Stride Circle</title>')
+for (const page of ['app.html', 'front.html', 'plan-check.html']) fs.writeFileSync(path.join(distDir, page), '<!doctype html><title>Stride Circle</title>')
 after(() => fs.rmSync(distDir, { recursive: true, force: true }))
 
 const secrets = {
@@ -47,6 +47,7 @@ describe('what the server says when it starts', () => {
     const drawnDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'describe-test-'))
     after(() => fs.rmSync(drawnDir, { recursive: true, force: true }))
     fs.writeFileSync(path.join(drawnDir, 'app.html'), '<div id="root"></div>')
+    fs.writeFileSync(path.join(drawnDir, 'plan-check.html'), '<div id="root"></div>')
     fs.writeFileSync(path.join(drawnDir, 'front.html'), '<div id="root"><h1>Linking is not open</h1></div>')
     const lines = (await createSite({ env: { ...secrets, STORE: 'supabase' }, distDir: drawnDir })).describe()
     assert.match(lines.at(-1), /^The front page was built with STORE=sample, and this site runs with another STORE\./)

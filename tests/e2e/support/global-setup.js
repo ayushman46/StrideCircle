@@ -29,12 +29,13 @@ export default async function globalSetup() {
   const work = mkdtempSync(join(tmpdir(), 'stride-e2e-'))
   // Three builds, because the build is told what the site will be (vite.config.js, drawnFront):
   //   dist             a site that links watches: every page is drawn in the browser
-  //   dist-sample      a site with only the sample runner, as it is online now: the front page stands in the HTML
+  //   dist-sample      a site with only the sample runner, as it is online now: the front page stands in the HTML,
+  //                    and the build knows an address for the site, so pages have a canonical link
   //   dist-sample-dev  the same with React as it is for development, which says so whenever what it draws differs
   //                    from the HTML it takes over. React as it is for visitors keeps quiet about most of that.
   await Promise.all([
     buildAs(join(work, 'dist')),
-    buildAs(join(work, 'dist-sample'), { STORE: 'sample' }),
+    buildAs(join(work, 'dist-sample'), { STORE: 'sample', APP_BASE_URL: 'https://stride.example' }),
     buildAs(join(work, 'dist-sample-dev'), { STORE: 'sample', NODE_ENV: 'development' }),
   ])
   execFileSync('openssl', [

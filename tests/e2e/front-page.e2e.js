@@ -73,6 +73,35 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await plain.close()
     })
 
+    test(`${host}: a shared link to Plan check shows Plan check, and the page goes on with the same title and one address`, async ({ page }) => {
+      const canonical = () => page.locator('link[rel="canonical"]').evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+      for (const path of ['/plan-check', '/plan-check/']) {
+        const html = await htmlOf(page, path)
+        expect(isEmpty(html), path).toBe(true)
+        expect(html).toContain('<title>Plan check | Stride Circle</title>')
+        expect(html).toContain('<meta property="og:title" content="Check a plan before you run it" />')
+        expect(html).toContain('<meta property="og:url" content="https://stride.example/plan-check" />')
+      }
+      const picture = await page.request.get('/social-plan-check.png')
+      expect(picture.headers()['content-type']).toBe('image/png')
+      await page.goto('/plan-check')
+      await expect(heading(page)).toHaveText('Check a plan before you run it')
+      await expect(page).toHaveTitle('Plan check | Stride Circle')
+      expect(await canonical()).toEqual(['https://stride.example/plan-check'])
+      await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
+      await expect(page).toHaveTitle('Privacy | Stride Circle')
+      expect(await canonical()).toEqual(['https://stride.example/privacy'])
+      // A page that no search engine should list has no such link, also when the file came with one.
+      await page.goto('/plan-check')
+      await expect(heading(page)).toHaveText('Check a plan before you run it')
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/no-such-page')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+      await expect(page).toHaveTitle('Page not found | Stride Circle')
+      expect(await canonical()).toEqual([])
+    })
+
     test(`${host}: a number typed before the scripts are ready is kept, and the answer follows it`, async ({ page }) => {
       const release = await holdScripts(page)
       // As on a slow phone: the page's own script comes well after the first one. React used to draw the page anew when
