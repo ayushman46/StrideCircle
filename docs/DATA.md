@@ -63,7 +63,10 @@ day (0 to 6, from the start of the week) of the first run of the week, and a sho
 In that list are only the runs that no later run of the same week, or of the days before the plan, equals, so at most one for a day and
 often one or two. The guide and the 14-day break need them. The day numbers count from the start of the week, or back from the start of
 the plan, so together with those days they give dates. There is no time of day. The files themselves, their names, and the times and places in them are never kept: they are read in the page
-and are gone when it closes. Nothing of this is sent. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
+and are gone when it closes. Once a calendar reminder was downloaded, a random name for it (32 letters and digits) is kept too, so that the next
+file can replace it. Nothing of this is sent. The reminder itself is a file the browser makes: days and a time, "Weekly plan check", a link to
+`/plan-check` and that name. It has no distance and nothing about health. What a calendar does with it is between the runner and that
+calendar, and deleting the plan does not take it out of there. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
 data; "Delete everything" does not reach it, because the server does not know of it.
 
 ## Who receives it
