@@ -59,6 +59,8 @@ export function weekLine({ week, run }, unit) {
 
 export const WEEKLY =
   'Weekly totals are not checked: in the study of 5,205 runners behind this guide, jumps in the weekly total showed no such link.'
+/** What "the guide" is, beside every answer that uses the word. */
+export const GUIDE_IS = 'The guide for a run is the longest run of the 30 days before it, plus 10%.'
 export const GUIDE =
   'This is a guide from one large study of other runners. It found a link, not a cause, and your body may respond differently.'
 export const NOT_CHECKED = 'Not checked: speed work, hills, rest days, past injuries and pain.'

@@ -1,4 +1,5 @@
 import { glue, isPlanOver, planWords } from '../lib/words.js'
+import Announce from './Announce.jsx'
 import { GlyphInside, GlyphOver } from './icons.jsx'
 import KmField from './KmField.jsx'
 
@@ -14,7 +15,8 @@ export const PlanVerdict = ({ answer, invalid, waiting = false, painful = false,
   const words = answer?.planned ? planWords(answer, painful) : null
   const over = Boolean(words) && isPlanOver(answer.planned)
   return (
-      <div className="plan-result" aria-live="polite">
+    <>
+      <div className="plan-result">
         {words ? (
           <div className={over ? 'verdict over' : 'verdict'}>
             <span className="glyph small">{over ? <GlyphOver /> : <GlyphInside />}</span>
@@ -31,6 +33,8 @@ export const PlanVerdict = ({ answer, invalid, waiting = false, painful = false,
           !invalid && <p className="verdict idle">Type the distance from Runna, Garmin Coach or any other plan.</p>
         )}
       </div>
+      <Announce text={words ? [words.strong, words.rest].filter(Boolean).join(' ') : ''} />
+    </>
   )
 }
 

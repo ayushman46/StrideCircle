@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DAY_NAMES, MAX_CHARS } from '../../shared/engine/plan-read.js'
 import { BEYOND } from '../../shared/engine/safe.js'
+import Announce from '../components/Announce.jsx'
 import Choices from '../components/Choices.jsx'
 import PlanBars from '../components/PlanBars.jsx'
 import PlanFiles from '../components/PlanFiles.jsx'
@@ -11,7 +12,7 @@ import { localDay } from '../lib/dates.js'
 import { useTitle } from '../lib/hooks.js'
 import {
   AFTER_BREAK, beyondLine, buildCheck, changeLine, copyText, EXAMPLE_LONGEST, EXAMPLE_PLAN, FIT_NOTE, fitWords, flagLine, fromKm,
-  GUIDE, NOT_CHECKED, planWithChanges, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
+  GUIDE, GUIDE_IS, NOT_CHECKED, planWithChanges, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
 } from '../lib/plancheck.js'
 import { FILE_TYPES, planFromFile } from '../lib/planfile.js'
 import { addRead, dayNumber, fillFromRuns, planStart, startProblem, weekdayOf, withFiles, withoutFiles } from '../lib/planfill.js'
@@ -250,6 +251,11 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const weekRef = useRef(null)
   // The last whole day that stood in the box. While a day is being typed the box counts as empty.
   const lastDay = useRef(null)
+  const planRef = useRef(null)
+  // Where the week's box stood when a week was chosen. The cards above it go or come back then, and the questions the
+  // runner was about to answer would leave the window with them.
+  const weekTop = useRef(null)
+  const [deleted, setDeleted] = useState(false)
   const longestId = useId()
   const planId = useId()
 
@@ -275,6 +281,12 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
     () => buildRest(check, { from, past: answers.past, feeling, start: answers.start, startDay: answers.startDay, weekday }),
     [check, from, answers, feeling, weekday],
   )
+
+  useLayoutEffect(() => {
+    if (weekTop.current === null || !weekRef.current) return
+    window.scrollBy({ top: weekRef.current.getBoundingClientRect().top - weekTop.current, behavior: 'instant' })
+    weekTop.current = null
+  }, [from])
 
   const toKeep = { text, unit, dateOrder, beside, m, longest, noRecent, edits, from, ...answers, started: started ?? '' }
   useEffect(() => {
@@ -309,6 +321,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
     setFeeling(null)
     // A word changed in the weeks ahead does not undo what the runner told us. Another plan does, and so does a change
     // in the weeks behind: the answers would then stand beside other weeks.
+    setDeleted(false)
     const same = !example && isSamePlan(text, value)
     const behind = (of) => weeksBehind(buildCheck({ text: of, unit, dateOrder, beside, m }), from)
     if (!same) {
@@ -336,7 +349,11 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   // Under way, the answer to the plan as it was written would stand against the answer to the rest of it.
   const underway = from !== null
   const dropButton = (
-    <button type="button" className="link-button" onClick={drop}>
+    <button type="button" className="link-button" onClick={() => {
+        drop()
+        setDeleted(true)
+        planRef.current?.focus()
+      }}>
       Delete it from this browser
     </button>
   )
@@ -347,6 +364,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       from={from}
       feeling={feeling}
       onFrom={(week) => {
+        weekTop.current = weekRef.current?.getBoundingClientRect().top ?? null
         setPast(answersBefore(answers.past, from, week))
         setFrom(week)
         setFeeling(null)
@@ -424,6 +442,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
               </p>
               <button type="button" className="button tonal compact" onClick={() => {
                   answerRef.current?.focus()
+                  setDeleted(false)
                   setKept(keep(toKeep))
                 }}>
                 Keep this plan in this browser
@@ -464,6 +483,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             </p>
             <textarea
               id={planId}
+              ref={planRef}
               className="input"
               rows={8}
               maxLength={MAX_CHARS}
@@ -507,12 +527,16 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
                 onClick={() => {
                   newText('')
                   if (isExample) setTyped('')
+                  planRef.current?.focus()
                 }}
               >
                 Clear
               </button>
             )}
           </div>
+          <p className={deleted ? 'muted small' : 'visually-hidden'} role="status">
+            {deleted ? 'Deleted from this browser. The plan stays in the box until you leave this page.' : ''}
+          </p>
           {file?.error && (
             <p className="field-error" role="alert">
               {file.error}
@@ -623,6 +647,8 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       </div>
 
       <div className="column plan-result">
+        {/* Under way, PlanRest says its own answer. */}
+        <Announce text={underway || waitsFor === 'text' ? '' : result ? check.headline : WAITING[waitsFor][0]} />
         {underway && (result || waitsFor === 'longest') ? null : waitsFor === 'text' ? (
           <section className="card">
             <p className="eyebrow">What you get</p>
@@ -637,12 +663,13 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
           <section className="card answer">
             <div className="answer-head">
               <p className="eyebrow">{QUESTION}</p>
-              <h2 className="voice second" aria-live="polite">
+              <h2 className="voice second">
                 {glue(result ? check.headline : WAITING[waitsFor][0])}
               </h2>
             </div>
             <div className="answer-body">
               <p>{glue(result ? check.basis : WAITING[waitsFor][1])}</p>
+              {result && <p className="muted small">{glue(GUIDE_IS)}</p>}
               {check.weeksNote && <p>{glue(check.weeksNote)}</p>}
               {check.placed && <p className="muted small">This plan names no days for some weeks. We put the longest run of such a week last in the week.</p>}
             </div>

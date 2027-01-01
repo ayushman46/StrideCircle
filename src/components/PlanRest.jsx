@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { AFTER_BREAK, showDist } from '../lib/plancheck.js'
+import { AFTER_BREAK, GUIDE_IS, showDist } from '../lib/plancheck.js'
 import { startWords, weekWords } from '../lib/planfill.js'
 import { FEELINGS, HOW, NOT_NOW, spanOf, weeksAhead } from '../lib/planrest.js'
 import { glue } from '../lib/words.js'
@@ -54,9 +54,15 @@ const PastWeek = ({ item, found, unit, onAnswer }) => {
   )
 }
 
-const WAITS = {
-  weeks: 'Answer each question above. We do not take a week as done without your word.',
-  feeling: 'One more question above: how are you now?',
+/** What is still to be answered, by name: an empty box further up is easily missed. */
+function waitWords(rest, start, first) {
+  if (rest.waitsFor === 'feeling') return 'One more question above: how are you now?'
+  if (rest.waitsFor !== 'weeks') return ''
+  const week = rest.asked.find((item) => item.open)
+  const missing = rest.asksStart && (start.trim() === '' || rest.startBad)
+    ? `your longest run in the 30 days before week ${first}`
+    : week?.how === 'other' ? `your longest run in week ${week.week}` : week ? `how week ${week.week} went` : null
+  return `Answer each question above. ${missing ? `Still missing: ${missing}.` : ''}`.trim()
 }
 
 /**
@@ -76,7 +82,7 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, files
       <h2 className="title">Already started this plan?</h2>
       <p>Tell us how the last weeks really went. We check the weeks ahead against what you ran, not against what was planned.</p>
       <div className="field">
-        <label htmlFor={weekId}>The first week you have not started</label>
+        <label htmlFor={weekId}>Which week starts next?</label>
         <select
           id={weekId}
           ref={weekRef}
@@ -140,12 +146,15 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, files
           onChange={onFeeling}
         />
       )}
-      {from !== null && rest.waitsFor && <p className="muted small">{WAITS[rest.waitsFor]}</p>}
+      <p className="muted small rest-waits" role="status">
+        {from === null ? '' : waitWords(rest, start, first)}
+      </p>
 
       <div className="rest-answer" ref={answerRef} tabIndex={-1} aria-live="polite">
         {rest.headline && <h3 className="voice second">{glue(rest.headline)}</h3>}
         {rest.state === 'bad' && NOT_NOW.lines.map((line) => <p key={line}>{line}</p>)}
         {answered && <p>{glue(rest.basis)}</p>}
+        {answered && rest.state !== 'done' && <p className="muted small">{glue(GUIDE_IS)}</p>}
       </div>
       {answered && (
         <>

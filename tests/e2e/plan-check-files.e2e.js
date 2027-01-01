@@ -26,7 +26,7 @@ async function open(page, { plan = PLAN, from = '4' } = {}) {
   await page.goto('/plan-check')
   await expect(heading(page)).toHaveText('Check a plan before you run it')
   await page.getByLabel('Your plan').fill(plan)
-  await rest(page).getByLabel('The first week you have not started').selectOption(from)
+  await rest(page).getByLabel('Which week starts next?').selectOption(from)
   await panel(page).getByRole('button', { name: 'Fill in from run files' }).click()
 }
 const choose = (page, files) => panel(page).locator('input[type=file]').setInputFiles(files)
