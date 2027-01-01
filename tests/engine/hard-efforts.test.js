@@ -109,7 +109,8 @@ describe('who is offered a hard effort', () => {
 })
 
 describe('the guide is about how far, not how soon', () => {
-  const base = (first) => [first, ...[3.2, 5.5, 7.8, 10.1, 12.4, 14.7].map((days) => run(days, 14))]
+  // 30 km was run before, five weeks ago. Without that the limit would be held for the week (see safe.test.js).
+  const base = (first) => [first, run(35, 30), ...[3.2, 5.5, 7.8, 10.1, 12.4, 14.7].map((days) => run(days, 14))]
   const today = (runs, more = {}) => safeDistance({ runs, checkIns: [], profile: {}, nowIso: NOW, ...more })
 
   test('the day after the longest run, the limit is given as a sum and not as today\'s distance', () => {

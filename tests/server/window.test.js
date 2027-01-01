@@ -75,6 +75,13 @@ const RUNNERS = {
     days: 900, perWeek: 3, seed: 22, pain: [{ from: 540, to: 4, every: 19, area: 'calf', pain: 1 }, { from: 9, to: 1, every: 4, area: 'shin', pain: 3 }],
   },
   'was sore long ago and is not now': { days: 700, perWeek: 4, seed: 23, pain: [{ from: 400, to: 170, every: 10, area: 'hip', pain: 2 }] },
+  'stopped a run seven months ago and never said how it went': {
+    days: 700, perWeek: 3, seed: 26, checks: 0, pain: [{ from: 210, to: 210, every: 1, area: 'calf', pain: 3 }],
+  },
+  'stopped a run seven months ago and says so now that it has gone': {
+    days: 700, perWeek: 3, seed: 27, checks: 0,
+    pain: [{ from: 210, to: 210, every: 1, area: 'calf', pain: 3 }, { from: 3, to: 3, every: 1, area: null, pain: 0 }],
+  },
   'was much faster two years ago': {
     days: 1000, perWeek: 4, seed: 24, pace: (daysAgo) => (daysAgo > 600 ? 255 : 370),
     planted: [{ daysAgo: 700, km: 10, pace: 215, extra: { isRace: true, raceDistanceM: 10000, officialTimeSec: 2150 } }],
@@ -167,6 +174,16 @@ describe('answers from a few months of runs', () => {
     assert.equal((await browser.post('/checkins', { runId: run.id, pain: 2, area: 'calf', side: 'left', effort: 7 })).status, 201)
     assert.equal((await browser.put(`/runs/${third.id}`, { isRace: true, raceDistanceM: 5000, officialTimeSec: 1500 })).status, 200)
     await compare(app, browser, id, 'after changes')
+  })
+
+  it('still hold to pain that stopped a run more than 150 days ago, until the runner says that it has gone', async () => {
+    const app = createTestApp()
+    const { browser } = await setUp(app, 'never said', RUNNERS['stopped a run seven months ago and never said how it went'])
+    const before = (await browser.get('/today')).json
+    assert.equal(before.safe.rest, true)
+    assert.equal(before.safe.headline, 'Do not run yet. First tell us how your right calf is now.')
+    assert.equal((await browser.post('/checkins', { pain: 0 })).status, 201)
+    assert.match((await browser.get('/today')).json.safe.headline, /^You reported right calf pain\. Keep today short and easy: /)
   })
 
   it('read a few months of a ten-year history, where every page used to read all of it', async () => {

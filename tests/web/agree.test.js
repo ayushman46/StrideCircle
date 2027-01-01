@@ -170,12 +170,14 @@ describe('the finished pages agree with themselves', () => {
   })
 
   it('Today: an answer not to run shows no distance, no drawing and no box for a plan', () => {
-    for (const { name, safe, today } of states) {
+    for (const { name, safe, today, todayPage } of states) {
       if (!safe.rest) continue
       assert.equal(today.hasLane, false, `${name}: a drawing under "${today.headline}"`)
       assert.equal(today.tinted, null, `${name}: a tinted figure in "${today.headline}"`)
       assert.deepEqual(kms(today.headline), [], name)
       assert.equal(today.hasPlanBox, false, name)
+      // And there is a way to say how it is, except on the day itself, when an answer would not count yet.
+      if (safe.status !== 'stop') assert.equal(todayPage.includes('Tell us how it is now'), !/tomorrow/.test(safe.detail), name)
       assert.equal(drawerNames(today).includes('Guide for today'), false, `${name}: "Guide for today" under "${today.headline}"`)
     }
   })
@@ -195,7 +197,7 @@ describe('the finished pages agree with themselves', () => {
       const days = [...plan.matchAll(/<span class="plan-km">(.*?)<\/span>/g)].map(([, text]) => km(words(text)))
       assert.ok(days.every((day) => day <= MARATHON_KM), `${name}: the plan has ${Math.max(...days)} km`)
     }
-    assert.ok(past >= 8, `${past} states`)
+    assert.ok(past >= 7, `${past} states`)
   })
 
   it('Today with a distance typed: the ring, the box under the field and their words say the same of it', () => {

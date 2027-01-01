@@ -17,7 +17,7 @@ const PROFILE = {
 describe('today and the other answers', () => {
   it('returns the four parts of today and counts one visit a day', async () => {
     const app = createTestApp()
-    const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(5, { distanceM: 9000 }), daysAgo(8)] })
+    const browser = await signedIn(app, { runs: [daysAgo(1), daysAgo(3), daysAgo(7, { distanceM: 9000 }), daysAgo(8)] })
     const { json } = await browser.get('/today?plannedKm=12')
     assert.equal(json.safe.limitKm, 9.9)
     assert.equal(json.safe.planned.km, 12)

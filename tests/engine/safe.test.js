@@ -28,13 +28,102 @@ describe('the limit', () => {
     }
   })
   test('uses one longest run, not the total', () => {
-    const runs = [makeRun({ distanceM: 6000 }), makeRun({ id: 'long', distanceM: 9000 }), makeRun({ distanceM: 7000 })]
+    const runs = [makeRun({ distanceM: 6000 }), makeRun({ id: 'long', distanceM: 9000, startAt: ago(8) }), makeRun({ distanceM: 7000 })]
     const answer = safe(runs)
     assert.equal(answer.longestRunId, 'long')
     assert.equal(answer.longestKm, 9)
     assert.equal(answer.basis, 'runs')
     assert.equal(answer.status, 'ok')
     assert.match(answer.headline, /9\.9 km/)
+  })
+})
+
+describe('one step a week: a new longest run does not raise the limit again for 7 days', () => {
+  const run = (days, km, more = {}) => makeRun({ startAt: ago(days), distanceM: km * 1000, ...more })
+  const limit = (...runs) => [safe(runs).limitKm, safe(runs).held]
+  const told = (km, days) => ({ profile: { declaredLongestKm: km, declaredLongestAt: ago(days).slice(0, 10) } })
+
+  test('10, 11 and 12.1 km in six days: the limit stays at 12.1 km, and the answer says why in one sentence', () => {
+    const answer = safe([run(6, 10), run(4, 11), run(2, 12.1)])
+    assert.equal(answer.headline, 'Up to 12.1 km is a sensible limit today.')
+    assert.deepEqual([answer.limitKm, answer.held, answer.longestKm], [12.1, true, 12.1])
+    assert.ok(answer.detail.includes(
+      'We normally add 10% to that. A bigger jump was linked with more injuries in one large study. Your longest run went up in the last 7 days, so we keep the limit at 12.1 km for now: that is our own caution, not a finding of the study.',
+    ))
+    assert.deepEqual(answer.numbers.slice(2, 4), [{ label: 'Added on top', value: 'Nothing for now' }, { label: 'Guide for today', value: '12.1 km' }])
+  })
+  test('somebody who runs the whole limit every other day goes up by one step a week', () => {
+    const DAY = 86400000
+    const runs = [run(20, 10)]
+    const seen = []
+    for (let day = 19; day >= 0; day -= 2) {
+      const nowMs = Date.parse(ago(day))
+      const { limitKm } = safeDistance({ runs, profile: {}, checkIns: [], nowIso: new Date(nowMs).toISOString() })
+      runs.push(makeRun({ startAt: new Date(nowMs).toISOString(), distanceM: limitKm * 1000 }))
+      seen.push([nowMs, limitKm])
+    }
+    for (const [ms, km] of seen) {
+      const before = seen.filter(([other]) => other <= ms - 7 * DAY)
+      if (before.length) assert.ok(km <= before.at(-1)[1] * 1.1 + 1e-9, `${km} after ${before.at(-1)[1]}`)
+    }
+    assert.ok(seen.at(-1)[1] <= 13.3, JSON.stringify(seen))
+  })
+  test('the limit stays where it stood, or at the longest run when that is further', () => {
+    assert.deepEqual(limit(run(20, 10), run(2, 10.5)), [11, true])
+    assert.deepEqual(limit(run(20, 10), run(2, 11)), [11, true])
+    assert.deepEqual(limit(run(20, 10), run(2, 14)), [14, true])
+    // A few metres more than last time is no step, and costs nothing.
+    assert.deepEqual(limit(run(20, 10), run(2, 10.02)), [11, false])
+    assert.equal(safe([run(20, 10), run(2, 10.5)]).numbers[2].value, '0.5 km')
+  })
+  test('after exactly 7 days the full 10% is back', () => {
+    assert.deepEqual(limit(run(20, 10), run(7, 11)), [12.1, false])
+    assert.deepEqual(limit(run(20, 10), makeRun({ startAt: ago(7, 1), distanceM: 11000 })), [11, true])
+    // A newer, shorter run does not start the week again.
+    assert.deepEqual(limit(run(20, 10), run(7, 11), run(1, 11)), [12.1, false])
+  })
+  test('the same distance again, or a shorter one, holds nothing', () => {
+    assert.deepEqual(limit(run(20, 10), run(2, 10)), [11, false])
+    assert.deepEqual(limit(run(2, 10), run(4, 10)), [11, false])
+    assert.deepEqual(limit(run(5, 10), run(2, 6)), [11, false])
+  })
+  test('as far as a run that has just left the 30 days is not a new longest', () => {
+    assert.deepEqual(limit(run(35, 20), run(20, 12), run(3, 13)), [14.3, false])
+    assert.deepEqual(limit(run(37.1, 20), run(20, 12), run(3, 13)), [13.2, true])
+  })
+  test('a first run ever, and the first run back from a break, have nothing before them', () => {
+    assert.deepEqual(limit(run(1.5, 8)), [8.8, false])
+    assert.deepEqual(limit(run(90, 15), run(1.5, 8)), [8.8, false])
+    assert.deepEqual(limit(run(90, 15), run(5, 3), run(2, 5)), [5, true])
+  })
+  test('a longest run the runner typed in', () => {
+    // Alone it is the start, on whatever day it was.
+    for (const days of [1, 3, 11]) assert.deepEqual([safe([], told(10, days)).limitKm, safe([], told(10, days)).held], [11, false])
+    // It is a longest from before the week, and it is a new longest when recorded runs say so.
+    assert.deepEqual([safe([run(2, 11)], told(10, 11)).limitKm, safe([run(2, 11)], told(10, 11)).held], [11, true])
+    assert.deepEqual([safe([run(20, 10)], told(13, 3)).limitKm, safe([run(20, 10)], told(13, 3)).held], [13, true])
+  })
+  test('a race: no more than the race itself for a week', () => {
+    const race = run(2, 21.1, { isRace: true, raceDistanceM: 21097.5 })
+    assert.deepEqual(limit(run(20, 16), race), [21.1, true])
+    // The day after it, the answer still does not read as leave to do it again.
+    assert.equal(safe([run(20, 16), run(1, 21.1)]).headline, 'The limit for one run is 21.1 km. It does not tell you how soon.')
+  })
+  test('a typed plan is judged by the held limit', () => {
+    const at = (plannedKm) => {
+      const { headline, planned } = safe([run(20, 10), run(2, 11)], { plannedKm })
+      return [planned.level, headline]
+    }
+    assert.deepEqual(at(11), ['within', '11.0 km fits: it is inside the limit of 11.0 km.'])
+    assert.deepEqual(at(11.5), ['over', '11.5 km is a bit far today. Up to 11.0 km is a sensible limit.'])
+    assert.equal(at(14.4)[0], 'far_over')
+    // The run already done is never past the limit, whatever the rounding.
+    assert.deepEqual(safe([run(20, 10), run(2, 11.07)], { plannedKm: 11.07 }).headline, '11.07 km is right at the limit for now.')
+  })
+  test('past a marathon the figure is a sum, and there is no limit to hold', () => {
+    const answer = safe([run(20, 40), run(2, 50)])
+    assert.deepEqual([answer.limitKm, answer.held, answer.beyond], [55, false, true])
+    assert.deepEqual(limit(run(20, 36), run(2, 39)), [39.6, true])
   })
 })
 

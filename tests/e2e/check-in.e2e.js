@@ -106,6 +106,33 @@ test('pain that made me stop, then "None" the same day: today stays without runn
   await expect(page.getByText(/It knows your runs, not your health\./).filter({ visible: true })).toHaveCount(1)
 })
 
+test('pain that made me stop, and then silence: weeks later Today asks how it is, and has the way to say so', async ({ page, brands, skip }) => {
+  await arrive(page, brands)
+  await page.goto('/check-in')
+  await report(page, 'Made me stop', 'Knee')
+  await expect(heading(page)).toHaveText('Check-in saved')
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  // On the day itself an answer would not count yet, so none is asked for.
+  await expect(heading(page)).toHaveText(SEEN)
+  await expect(page.getByRole('link', { name: 'Tell us how it is now' })).toHaveCount(0)
+
+  await skip(20 * DAY)
+  await page.goto('/today')
+  await expect(heading(page)).toHaveText('Do not run yet. First tell us how your knee is now.')
+  await expect(page.getByText('13.2 km').filter({ visible: true })).toHaveCount(0)
+  await expect(page.getByRole('figure')).toHaveCount(0)
+  await page.goto('/plan')
+  await expect(page.getByRole('main')).toContainText('First tell us how your knee is now.')
+  await page.getByRole('link', { name: 'Tell us how it is now' }).click()
+  await expect(page).toHaveURL(/\/check-in$/)
+
+  await page.goto('/today')
+  await page.getByRole('link', { name: 'Tell us how it is now' }).click()
+  await report(page, 'None')
+  await page.getByRole('link', { name: 'Open Today' }).click()
+  await expect(heading(page)).toHaveText(/^You reported knee pain\.\sKeep today short and easy:\s[\d.]+\skm\sor\sless\.$/)
+})
+
 test('a check-in without pain keeps the distance and is not asked for twice', async ({ page, brands, skip }) => {
   await arrive(page, brands)
   await skip(HOUR / 4)

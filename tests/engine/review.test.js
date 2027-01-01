@@ -48,8 +48,9 @@ describe('recordings that cannot be this runner', () => {
     assert.notEqual(weekly({ runs }).kind, 'recover_from_jump')
   })
   test('a genuine long run, race or first ultra still counts', () => {
-    assert.equal(limitWith(makeRun({ startAt: ago(3), distanceM: 21100, pace: 380 })).limitKm, 23.2)
-    assert.equal(limitWith(makeRun({ startAt: ago(3), distanceM: 10000, pace: 240, isRace: true })).limitKm, 11)
+    // For the week after it the limit is the run itself, and then 10% more.
+    assert.deepEqual([3, 8].map((days) => limitWith(makeRun({ startAt: ago(days), distanceM: 21100, pace: 380 })).limitKm), [21.1, 23.2])
+    assert.deepEqual([3, 8].map((days) => limitWith(makeRun({ startAt: ago(days), distanceM: 10000, pace: 240, isRace: true })).limitKm), [10, 11])
     const ultra = [...steady(30000), makeRun({ startAt: ago(3), distanceM: 100000, pace: 420 })]
     assert.equal(safe({ runs: ultra }).limitKm, 110)
   })

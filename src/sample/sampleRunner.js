@@ -48,7 +48,8 @@ export const sampleRuns = [
   makeRun({ ago: 17, km: 9.2, pace: 360, hr: 149, feels: 14 }),
   makeRun({ ago: 22, km: 8.3, pace: 355, hr: 150, feels: 13 }),
   makeRun({ ago: 27, km: 7.4, pace: 351, hr: 152, feels: 15 }),
-  makeRun({ ago: 33, km: 8.4, pace: 358, hr: 150, feels: 12 }),
+  // As long as the newest long run, so that the example shows the plain 10%: a limit is held for a week after a new longest.
+  makeRun({ ago: 33, km: 10.6, pace: 358, hr: 150, feels: 12 }),
   // Three earlier hot days, so "heat" in the example rests on this runner's own hot runs and not on a rule of thumb.
   makeRun({ ago: 38, km: 8, pace: 374, hr: 153, feels: 28 }),
   makeRun({ ago: 44, km: 7.8, pace: 371, hr: 152, feels: 27 }),

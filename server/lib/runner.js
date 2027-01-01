@@ -14,6 +14,7 @@ export const HISTORY_DAYS = 150
 const COMPARED_DAYS = 123 // 122 in the engine, and a day so that no copy of a run is cut off at the edge
 const BACK_DAYS = 21 // a return from a break counts for three weeks
 const RUNS_BEFORE = 30 // the 12 starts and 10 distances a break is judged by, in up to three brands' copies
+const ANSWER_DAYS = 22 // for 21 days after an answer to pain the engine asks for care, and a day to spare
 const SPELL_GAP_MS = 21 * DAY_MS // pain in one area belongs to one spell while reports are no further apart
 const BEFORE_PAIN_DAYS = 38 // the week before a spell began, the 30 days each of those runs is compared with, and a day to spare
 
@@ -76,6 +77,19 @@ const painBegan = (checkIns, nowMs) => {
   return began
 }
 
+/**
+ * Whether a check-in without pain, more than three weeks old, already answered every pain from before these check-ins.
+ * Not one about an older run, which the engine leaves out: that one is dated at the start of its run.
+ */
+const isAnswered = (checkIns, runs, nowMs) => {
+  const starts = new Map(runs.map((run) => [run.id, Date.parse(run.startAt)]))
+  return checkIns.some((item) => {
+    const [at, startMs] = [Date.parse(item.at), starts.get(item.runId)]
+    if (item.pain !== 0 || item.area === CHEST || at > nowMs - ANSWER_DAYS * DAY_MS) return false
+    return item.runId == null || (startMs !== undefined && Math.abs(at - startMs) > SAME_START_MS)
+  })
+}
+
 /** Reads further back for as long as a spell of pain reaches the oldest check-ins read so far. */
 const withWholeSpell = async (store, userId, recent, { sinceIso, nowMs }) => {
   let checkIns = recent
@@ -110,6 +124,7 @@ export const stoppedExplanation = (stop) => ({
  * What the answers about today need: the last 150 days, not a runner's whole history. Before that it reads only
  * what a rule asks for: the last runs before a break, the runs around the day a lasting pain began, and any chest
  * check-in, which stops all running advice until the runner says a doctor cleared them, however long ago it was.
+ * Pain that stopped a run also lasts until a check-in without pain. Without one in these months all older check-ins are read.
  */
 export const loadRunner = async (store, user, nowIso) => {
   const nowMs = Date.parse(nowIso)
@@ -120,10 +135,11 @@ export const loadRunner = async (store, user, nowIso) => {
   ])
   const backFrom = isoMinusDays(nowIso, BACK_DAYS)
   const missing = RUNS_BEFORE - recent.filter((run) => run.startAt < backFrom).length
-  const [older, { checkIns, began }, chest] = await Promise.all([
+  const answered = isAnswered(recentCheckIns, recent, nowMs)
+  const [older, { checkIns, began }, held] = await Promise.all([
     missing > 0 ? store.listRuns(user.id, { beforeIso: sinceIso, limit: missing }) : [],
     withWholeSpell(store, user.id, recentCheckIns, { sinceIso, nowMs }),
-    store.listCheckIns(user.id, { beforeIso: sinceIso, area: CHEST }),
+    store.listCheckIns(user.id, answered ? { beforeIso: sinceIso, area: CHEST } : { beforeIso: sinceIso }),
   ])
   // Everything from here on is loaded. Fewer old runs than asked for means there are no more.
   const readFrom = missing <= 0 ? sinceIso : older.length < missing ? null : older.at(-1).startAt
@@ -132,7 +148,7 @@ export const loadRunner = async (store, user, nowIso) => {
     readFrom !== null && wantFrom !== null && wantFrom < readFrom
       ? await store.listRuns(user.id, { sinceIso: wantFrom, beforeIso: iso(Math.min(Date.parse(readFrom) + 1, began + COPY_MS)) })
       : []
-  return together(user, [...recent, ...older, ...around], unique([...checkIns, ...chest]))
+  return together(user, [...recent, ...older, ...around], unique([...checkIns, ...held]))
 }
 
 /**

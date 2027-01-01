@@ -1,7 +1,7 @@
 import { feelsLike } from './explain.js'
 import { formatDay, formatKm, formatKmExact } from './format.js'
 import { BUILD_MS, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
-import { clearedLately, freeWords, patternFrom, whoToSee } from './pain.js'
+import { askWords, clearedLately, freeWords, patternFrom, whoToSee } from './pain.js'
 import { bestEffort } from './race.js'
 import { countWords, MARATHON_KM, safeFrom, shortKmOf, shortRunM } from './safe.js'
 import {
@@ -209,7 +209,8 @@ function chooseAction(state, profile) {
 
   const goalKm = longRunGoalKm(profile?.goalDistanceM)
   const longestMs = toMs(safe.longestAt)
-  if (goalKm !== null && safe.longestKm < goalKm && longestMs !== null && nowMs - longestMs > 5 * DAY_MS) {
+  // Not while the limit is held because the longest run has only just gone up: that was this week's step.
+  if (goalKm !== null && !safe.held && safe.longestKm < goalKm && longestMs !== null && nowMs - longestMs > 5 * DAY_MS) {
     const toKm = Math.min(safe.limitKm, goalKm)
     return {
       kind: 'stretch_long_run',
@@ -290,7 +291,7 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
       days: week,
       note:
         care.level === 3
-          ? `No runs planned. Please see ${state.whom} first. ${freeWords(care)}`
+          ? `No runs planned. ${care.ask ? `${askWords(care)} If it still hurts, please see ${state.whom}.` : `Please see ${state.whom} first.`} ${freeWords(care)}`
           : 'No runs planned. Do not run until the pain has settled. Then check in without pain.',
     }
   }

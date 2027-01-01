@@ -34,7 +34,7 @@ describe('walks saved as runs', () => {
   test('a slow race, trail run or ultra is not a walk', () => {
     for (const more of [{ isRace: true }, { sport: 'trail' }, { distanceM: 50000 }]) {
       const { safe } = answers({ runs: [...runs, { ...hike, ...more }] })
-      assert.ok(safe.limitKm >= 22, JSON.stringify(more))
+      assert.ok(safe.limitKm >= 20, JSON.stringify(more))
     }
   })
   test('someone who always goes at walking pace keeps every recording, with a word of care', () => {

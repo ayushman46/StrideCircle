@@ -122,8 +122,18 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     the recording is held back and not called a ride: it sets no limit, gives no record and no race range, and each of
     those answers says so (`isUnsure` in `leftOut`, `heldBack` on the records, a sentence in `detail`). Five runs, or
     "This was a race" on the run, settle it. A ride slower than these lines, by somebody with few runs, still counts as a run.
-- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, beyond, shortKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
+- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, held, beyond, shortKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
   - Longest single run in the last 30 days (as shown: rounded down to 10 m), plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
+  - **One step a week** (`weekHold` in `safe.js`, `held: true`). When the longest run went up in the last 7 days the limit does not go
+    up with it again: it is 10% past the longest run of the 30 days that ended 7 days ago, or the longest run already done,
+    whichever is further. Without it the limit climbed with every run: 10, 11 and 12.1 km in six days gave 13.3 km. Now that gives
+    12.1 km, and 13.3 once the 12.1 km run is 7 days old. With no run in those earlier 30 days (a new runner, or one back from a
+    break) the first run of the week stands in for them; a first run alone holds nothing. A typed longest run counts on its own day.
+    A race counts like any run. Past a marathon there is no limit to hold. `detail` says "Your longest run went up in the
+    last 7 days, so we keep the limit at 12.1 km for now: that is our own caution, not a finding of the study."; the study
+    behind the 10% did not look at this. `planned.level` is 'over' for a plan past a held limit, and the week does not ask for a
+    longer run while it is held. Plan check does not hold: it compares each run with the 30 days before it, so a plan
+    whose long runs grow faster than this can be within its guide and past Today's limit in the same week.
   - `declaredLongestKm` counts only while `declaredLongestAt` is within 30 days, and only if longer than any imported run.
   - `status`: 'ok' | 'needs_input' (nothing to go on: ask) | 'returning' (older runs exist, none in 30 days: no limit, say start short).
   - `planned`: `{ km, jumpPct, level }`, level 'within' (<=10%), 'over' (10-30%), 'far_over' (>30-100%), 'double' (>100%).
@@ -202,16 +212,27 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     told you something different from this, go by what the doctor said.", and the week's `keep_going` says the same in
     place of "nothing in your data asks for a change".
   - **After pain.** One table decides what every answer says, so that Today, the week's tip, the plan and the pain card cannot
-    disagree. `care.stage` is where the most careful pain of the last 35 days stands. Days are counted from the last check-in
+    disagree. `care.stage` is where the most careful pain stands. Days are counted from the last check-in
     that reported it.
 
     | Pain | no runs (`rest`) | short and easy (`short`) | easy, nothing long (`easy`) | no hard efforts (`no_hard`) | as usual |
     | --- | --- | --- | --- | --- | --- |
     | 1, a little | never | days 0 to 7 | to day 14 | to day 21 | after |
     | 2, sore | days 0 to 7 | to day 14 | to day 21 | to day 28 | after |
-    | 3, made me stop, or any `see_physio` pattern | days 0 to 14 | to day 21 | to day 28 | to day 35 | after |
+    | 3, made me stop, or any `see_physio` pattern | until a check-in without pain | to day 14, and a week at least | to day 21, and a week at least | to day 35, and a week at least | after |
 
-    Time alone moves it on one stage at a time, never from no runs to as usual in a day. A check-in without pain, made after
+    **Time alone never ends pain at level 3.** The answer says "do not run until", and no number of days is what that waits for. Before,
+    it gave a distance on day 15 and a normal limit from day 29 without a word from the runner. It stays at `rest`, however old, until a
+    check-in without pain. When the pain is more than 14 days old (`care.overdue`) every answer adds "You have not told us since
+    that it has gone." and "If somebody has seen it already, go by what they told you.", and when nothing was said about that place
+    for 14 days (`care.ask`) the answers ask: "Do not run yet. First tell us how your left knee is now." on Today, "How is your left knee
+    now?" on the pain card. Today and Plan have a link to Check in beside every answer not to run ("Tell us how it is now"), on Today
+    not on the day of the pain, when an answer would not count yet. A later report of less pain in that place is no end to it: "a little"
+    is still pain, and the words stay "Please see a physiotherapist first.". After the check-in without pain the way back
+    takes at least a week for each stage, counted from that check-in, so one tap a month later does not turn "do not run" into an
+    ordinary week. `loadRunner` reads check-ins from before its 150 days when none in them has answered.
+
+    For sore and a little, time alone moves it on one stage at a time, never from no runs to as usual in a day. A check-in without pain, made after
     the pain (see below for which ones count), moves it on by one stage at once and only one; for a little pain it goes straight to `no_hard`. Nothing shortens
     the 21 days without hard efforts. Pain again starts the count again. Of two pains the earlier stage is the one given.
     `rest` says "Do not run until it has settled." (sore) or "Do not run today. Please see a physiotherapist first." (stopped a
@@ -252,8 +273,8 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
   - Pain in a named place says "a physiotherapist"; with any pain of the last 3 weeks in no named place, "a doctor or a physiotherapist".
   - `runsBefore: [{ runId, startAt, utcOffsetMin, distanceM, longestBeforeM, jumpPct }]`
   - `see_physio`: same area with pain >= 1 on 3+ separate days within 21 days, or 2+ days rising to >= 2, the 21 days counted
-    back from the last report so that a pattern does not come apart as its first day gets older; or pain 3 on any day in 14.
-  - `runsBefore`: runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
+    back from the last report so that a pattern does not come apart as its first day gets older; or pain 3 on any day. Both until a check-in without pain.
+  - `runsBefore` (empty when that place was last reported more than 35 days ago): runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
 - `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: medical_stop, see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
 - `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the safe limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active, see "After pain"; `{ status: 'stop', days: [], headline, detail }` after a yes to chest pain.
   - A hard effort (`test_effort`, a `quality` day) is offered only to a runner who already runs hard: two hard runs in the last
@@ -388,6 +409,7 @@ No page reads a runner's whole history except the records and the download. `ser
 | --- | --- | --- |
 | Today, Plan, Race, pain on Check in, saving ranges after a sync | Runs and check-ins of the last 150 days (`loadRunner`) | Safe distance looks back 30 days, the race range 90, and the last run is compared with the 120 days before it and may itself be four weeks old |
 | the same, for somebody back from a break | Also the 30 runs before those, when fewer than 30 of the loaded ones are older than 3 weeks | A break is judged by the last 12 starts and 10 distances before it. This is also the cheap check that older runs exist |
+| the same, with no check-in without pain in those months older than 22 days | Also every check-in before them | Pain that stopped a run lasts until a check-in without pain, however long ago it was. Such a runner has few check-ins |
 | the same, with pain that goes on | Also check-ins further back while a spell of pain reaches the oldest one read, and the runs of the 38 days before it began | `painPattern` names the runs from the week before the pain first appeared, however long ago |
 | One run | That run, the 123 days before it, the check-ins made on it (`loadRun`) | `explainRun` compares it with the 120 days before |
 | Last run on Today, when it is more than 27 days old | As for one run | The 150 days would not hold all it is compared with |

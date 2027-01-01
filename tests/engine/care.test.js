@@ -282,7 +282,8 @@ test('A step of a few hundred metres is not called a jump', () => {
     makeRun({ startAt: ago(3), distanceM: 2000, pace: 530 }), makeRun({ startAt: ago(1), distanceM: 2200, pace: 520 })]
   const runner = ask({ runs, checkIns: [] })
   const safe = safeDistance(runner)
-  assert.equal(safe.limitKm, 2.4)
+  // 10% past the longest run done. The limit itself went up once this week already.
+  assert.equal(safe.limitKm, 2.2)
   assert.doesNotMatch(`${all(safe)} ${all(weeklyAction(runner))} ${all(simplePlan(runner))}`, /big step|bigger step|longer than anything/)
   assert.notEqual(weeklyAction(runner).kind, 'recover_from_jump')
   const sore = painPattern({ ...runner, checkIns: [{ at: ago(0.5), pain: 1, area: 'calf' }] })

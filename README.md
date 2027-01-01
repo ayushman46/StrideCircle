@@ -27,7 +27,7 @@ The study shows a link, not a cause. Stride Circle uses it as a guide and says s
 
 | Question | Answer |
 | --- | --- |
-| **How far is safe today?** | The longest run of the past 30 days plus 10%. Type in the distance your plan asks for and see how big a jump it is |
+| **How far is safe today?** | The longest run of the past 30 days plus 10%, raised at most once in 7 days. Type in the distance your plan asks for and see how big a jump it is |
 | **Why did that run go that way?** | Compares a run with your own similar runs and names the likely reasons, such as hills, heat, effort, stops or short sleep. If the data does not explain it, it says that |
 | **What can I honestly race?** | A time range, not a single hopeful number. Each range is saved, so it can be compared with the real result later |
 
@@ -36,7 +36,8 @@ Around those three answers:
 - **Plan check:** paste a training plan from any app, book or coach. It shows which runs jump too far and the smallest change that
   would fit. It needs no account, and the plan never leaves your browser. [Open Plan check](https://stridecircle.vercel.app/plan-check)
 - **Honest records:** your fastest time without stopping, beside the time your watch shows when it hides pauses.
-- **Check-ins:** a quick note on pain and effort after a run. Pain makes every answer more careful. Chest pain, trouble breathing or
+- **Check-ins:** a quick note on pain and effort after a run. Pain makes every answer more careful, and pain that
+  stopped a run gets no distance until you check in without pain. Chest pain, trouble breathing or
   feeling faint stops all running advice until you say a doctor has cleared you.
 - **One thing to do this week,** and a simple plan for the next seven days.
 

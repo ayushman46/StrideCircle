@@ -58,7 +58,7 @@ describe('pain, and no run in the last 30 days', () => {
     )
   })
   test('pain that should be seen keeps its last sentence', () => {
-    const card = painPattern({ runs: away, checkIns: [pain(15, 3, 'achilles')], profile: {}, nowIso: NOW })
+    const card = painPattern({ runs: away, checkIns: [pain(13, 3, 'achilles'), none(10)], profile: {}, nowIso: NOW })
     assert.match(card.detail, /Wait until it has gone\. .* If it has not gone, do not run, and see a physiotherapist\.$/)
   })
   test('a longest run the runner typed in is a run to start from, in the card as on Today', () => {
@@ -148,7 +148,8 @@ describe('"short" while pain asks for short runs', () => {
     assert.match(answer.headline, /: 4\.8 km or less\.$/)
     const value = (label) => answer.numbers.find((row) => row.label === label)?.value
     assert.equal(value('Short for you today'), '4.8 km')
-    assert.equal(value('Guide once you are free of pain'), '17.6 km')
+    // 16 km was a new longest this week, so the limit is held there.
+    assert.equal(value('Guide once you are free of pain'), '16.0 km')
     assert.equal(value('Guide for today'), undefined)
     assert.deepEqual([4.8, 4.9].map((km) => safeDistance(input(km)).planned.short), [true, false])
     // Easy days and days to rest keep to the limit they had, or to none.

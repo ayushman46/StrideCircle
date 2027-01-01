@@ -9,8 +9,8 @@ const SAID = 'You reported [a-zA-Z ]*pain (?:today|yesterday|\\d+ days ago)\\.'
 const WHOM = '(a doctor or )?a physiotherapist'
 const KINDS = {
   sore: new RegExp(`^${SAID} Do not run until it has settled\\. Then check in without pain\\. If it keeps coming back, see ${WHOM}\\.`),
-  seen: new RegExp(`^${SAID} Do not run until ${WHOM} has seen it, or until it has gone and you have checked in without pain(?:, tomorrow at the earliest)?\\.`),
-  // Not a reason to rest: pain that stopped a run, more than two weeks ago, with no check-in since.
+  seen: new RegExp(`^${SAID} Do not run until ${WHOM} has seen it, or until it has gone and you have checked in without pain(?:, tomorrow at the earliest)?\\.(?: You have not told us since that it has gone\\. If somebody has seen it already, go by what they told you\\.)?`),
+  // Not a reason to rest: pain that stopped a run, and a check-in without pain since.
   later: new RegExp(`^${SAID} If it has not gone, do not run, and see ${WHOM}\\.`),
 }
 const PAIN = 'You reported left calf pain 2 days ago. Do not run until it has settled. Then check in without pain. If it keeps coming back, see a physiotherapist.'
@@ -132,7 +132,7 @@ describe('rest, for 2,000 invented runners', () => {
       if (!answer.rest || answer.limitKm === null) return
       const reason = reasonIn(answer)
       assert.equal(answer.detail.indexOf('Your longest run in the last 30 days was '), reason.length + 1)
-      assert.ok(answer.detail.indexOf('We add 10% to that.') > reason.length)
+      assert.ok(answer.detail.search(/We (?:normally )?add 10% to that\./) > reason.length)
     })
   })
   test('what follows is word for word the detail this runner would get without pain', () => {
@@ -141,7 +141,7 @@ describe('rest, for 2,000 invented runners', () => {
       // But for one clause: nobody is told to begin with a short, easy run in the breath after being told not to run.
       let plain = /^(?:Do not run|You reported)/.test(answer.headline) ? calm.detail.replace(', so begin with a short, easy run and build from there', '') : calm.detail
       // And the guide sentence, which a rest answer keeps with the working and not under "do not run".
-      if (answer.rest && answer.limitKm !== null) plain = plain.replace('one large study. ', `one large study. ${GUIDE} `)
+      if (answer.rest && answer.limitKm !== null) plain = plain.replace(/one large study\. (Your longest run went up .*? finding of the study\. )?/, `$&${GUIDE} `)
       assert.equal(answer.detail, reason ? `${reason} ${plain}` : plain)
     })
   })

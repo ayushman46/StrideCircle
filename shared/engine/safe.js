@@ -1,6 +1,6 @@
 import { formatDay, formatKm, formatKmExact, tensOfMetres } from './format.js'
 import { BUILD_MS, declaredLongest, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
-import { clearedLately, patternFrom, whoToSee } from './pain.js'
+import { askWords, clearedLately, OVERDUE, patternFrom, unheard, whoToSee } from './pain.js'
 import {
   credibleRuns, DAY_MS, DISTANCES, latestOffset, localDay, longestBetween, median, offsetOf, paceOf, positive, runId, toMs,
   wholePct,
@@ -30,6 +30,38 @@ export function limitFrom(shownTens) {
   return Math.floor((shownTens * 11) / 100) / 10
 }
 
+const WEEK_MS = 7 * DAY_MS
+
+/**
+ * One step a week. The 10% is added to the longest run, so somebody who runs the whole limit every other day would be
+ * given a longer one each time: 10, 11 and 12.1 km in six days, and then 13.3. So when the longest run has gone up in
+ * the last 7 days, the limit stays where it stood before that: 10% past the longest run from before those 7 days, or
+ * the longest run already done, whichever is further. Once the longest run is 7 days old the full 10% is added again.
+ * This is our own caution. The study compared a run with the longest of 30 days and says nothing about how fast that may grow.
+ *
+ * The longest from before is looked for in the 30 days that ended 7 days ago, so that it gives the limit of that day.
+ *   - No runs there (a new runner, or one back from a break): the first run of the week is what the others are measured
+ *     by. A first run alone has nothing before it, so nothing is held and the plain guide stands.
+ *   - A longest run the runner typed in counts like a run on the day they gave. On its own it holds nothing either.
+ *   - A race counts like any run. The day after a half marathon the limit is that half marathon and not 10% more.
+ *   - A usual distance that came out a few metres longer costs nothing: 10 km and then 10.02 km still gives 11 km.
+ *   - Past a marathon the figure is a sum and no limit, so there is nothing to hold.
+ * Null when nothing is held, or else the limit in km as shown, and in metres before it was rounded down.
+ */
+function weekHold({ usable, declared, longestM, nowMs }) {
+  const weekAgo = nowMs - WEEK_MS
+  const done = usable.map((r) => ({ ms: r.startMs, distanceM: r.distanceM }))
+  if (declared) done.push({ ms: toMs(declared.at), distanceM: declared.distanceM })
+  const before = done.filter((d) => d.ms <= weekAgo && d.ms >= weekAgo - WINDOW_MS)
+  const first = done.filter((d) => d.ms > weekAgo).reduce((a, b) => (a && a.ms <= b.ms ? a : b), null)
+  const from = before.length ? Math.max(...before.map((d) => d.distanceM)) : (first?.distanceM ?? longestM)
+  if (longestM <= from) return null
+  const [longestTens, fromTens] = [tensOfMetres(longestM), tensOfMetres(from)]
+  const limitKm = Math.max(Math.floor(longestTens / 10) / 10, limitFrom(fromTens))
+  if (limitKm >= limitFrom(longestTens) || limitKm > MARATHON_KM) return null
+  return { limitKm, allowedM: Math.max(longestTens * 10, fromTens * 11) }
+}
+
 export function planLevel(plannedM, longestM) {
   const ratio = plannedM / longestM
   if (ratio <= 1.1 + 1e-9) return 'within'
@@ -54,9 +86,9 @@ function painWords(care, whom) {
   if (care.stage === 'rest') {
     return care.level === 3
       ? {
-          headline: `Do not run today. Please see ${whom} first.`,
+          headline: care.ask ? `Do not run yet. ${askWords(care)}` : `Do not run today. Please see ${whom} first.`,
           // Reported today: a check-in without pain counts from tomorrow, and the words promise no more than that.
-          text: `${said} Do not run until ${whom} has seen it, or until it has gone and you have checked in without pain${care.tooSoon ? ', tomorrow at the earliest' : ''}.`,
+          text: `${said} Do not run until ${whom} has seen it, or until it has gone and you have checked in without pain${care.tooSoon ? ', tomorrow at the earliest' : ''}.${care.overdue ? `${unheard(care)} ${OVERDUE}` : ''}`,
         }
       : {
           headline: 'Do not run until it has settled.',
@@ -119,7 +151,8 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   // Everything a runner can check is worked out from the longest run as shown: the limit, and how a plan compares.
   const shownTens = tensOfMetres(longestM)
   const shownM = shownTens * 10
-  const limitKm = limitFrom(shownTens)
+  const hold = weekHold({ usable, declared, longestM, nowMs })
+  const limitKm = hold?.limitKm ?? limitFrom(shownTens)
   const limitText = formatKm(limitKm * 1000)
   const longestText = formatKmExact(shownM)
   const dayText = formatDay(longestAt, longestUtcOffsetMin)
@@ -129,6 +162,8 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
 
   const beyond = limitKm > MARATHON_KM
   const planned = plan(plannedKm, shownM)
+  // Inside 10% of the longest run, but past a limit that is held for the week.
+  if (planned && hold && planned.level === 'within' && planned.km * 1000 > hold.allowedM + 1e-6) planned.level = 'over'
   // A plan no longer than a marathon is still compared with the longest run. A longer one is not judged at all.
   if (planned && beyond && planned.km > MARATHON_KM) planned.beyond = true
   // Not while pain asks for short or easy runs: then that is what the runner should read.
@@ -144,7 +179,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   const numbers = [
     { label: 'Longest run in the last 30 days', value: longestText },
     { label: 'Date of that run', value: dayText },
-    { label: 'Added on top', value: '10%' },
+    { label: 'Added on top', value: hold ? addedText(limitKm, shownM) : '10%' },
     { label: beyond ? SUM_ROW : resting || shortKm !== null ? 'Guide once you are free of pain' : 'Guide for today', value: limitText },
   ]
   if (shortKm !== null) numbers.push({ label: 'Short for you today', value: formatKm(shortKm * 1000) })
@@ -173,12 +208,12 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     status: 'ok',
     headline: resting
       ? words.headline
-      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond }),
+      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond, held: hold !== null }),
     detail: restFirst(
       restText ?? (careful && care.level === 3 ? words.text : null),
       // Under "do not run", a sentence that says "a guide, your body may respond differently" reads as leave to run. It
       // belongs to the distance, so it goes with how the distance was worked out, which the page keeps in the drawer.
-      `Your longest run in the last 30 days was ${longestText} on ${dayText}. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${resting ? `${GUIDE_CAVEAT} ` : ''}${sure}${leftOutText(leftOut, nowMs, longestM)}`,
+      `Your longest run in the last 30 days was ${longestText} on ${dayText}. We ${hold ? 'normally ' : ''}add 10% to that. A bigger jump was linked with more injuries in one large study. ${hold ? `${holdText(limitText)} ` : ''}${resting ? `${GUIDE_CAVEAT} ` : ''}${sure}${leftOutText(leftOut, nowMs, longestM)}`,
     ),
     confidence,
     sure,
@@ -193,6 +228,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
       resting ? null : GUIDE_CAVEAT,
     ].filter(Boolean).join(' ') || null,
     limitKm,
+    held: hold !== null,
     beyond,
     shortKm,
     longestKm: shownTens / 100,
@@ -205,6 +241,15 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   }
 }
 
+/** Why the limit did not go up with the longest run. Ours, and said so: the study did not look at this. */
+const holdText = (limitText) =>
+  `Your longest run went up in the last 7 days, so we keep the limit at ${limitText} for now: that is our own caution, not a finding of the study.`
+
+function addedText(limitKm, shownM) {
+  const addedM = Math.round(limitKm * 1000) - shownM
+  return addedM > 0 ? formatKmExact(addedM) : 'Nothing for now'
+}
+
 // Past a marathon the same figure is a sum and no guide, so its row in the drawer says only what it is.
 const SUM_ROW = 'Longest run plus 10%'
 
@@ -215,6 +260,7 @@ const NO_ANSWER = {
   numbers: [],
   caveat: null,
   limitKm: null,
+  held: false,
   beyond: false,
   shortKm: null,
   longestKm: null,
@@ -334,7 +380,7 @@ export function shortRunM(recent, longestM) {
   return Math.min(longestM, median(recent.map((r) => r.distanceM)) ?? longestM) * SHORT_SHARE
 }
 
-function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond }) {
+function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond, held }) {
   // The pain comes first: a full limit in front of it reads as leave to run the whole of it.
   if (stage === 'short') {
     // The figure the plan uses for its short runs, not the limit: "well under 68.2 km" tells an ultra runner nothing.
@@ -357,11 +403,16 @@ function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, lo
     if (gap && !gap.back) return `Your last run was ${gap.days} days ago. Keep the first one short, and stay well under ${limitText}.`
     if (gap) return `You are just back from a break. Keep it short, and stay well under ${limitText}.`
     if (longestM < 1000) return `Start gently today. The longest recent run we know of is ${longestText}.`
+    if (justRan && held) return `The limit for one run is ${limitText}. It does not tell you how soon.`
     if (justRan) return `The 10% guide gives ${limitText} for one run. It does not tell you how soon.`
     if (beyond) return `Your longest run plus 10% is ${limitText}. This guide cannot say if that is safe.`
     return `Up to ${limitText} is a sensible limit today.`
   }
   const km = planText(planned.km)
+  // The limit is held, so "10% past your longest run" is not what it stands for this week.
+  if (planned.level === 'within' && held) {
+    return planned.km > limitKm + 1e-9 ? `${km} is right at the limit for now.` : `${km} fits: it is inside the limit of ${limitText}.`
+  }
   if (planned.level === 'within' && planned.km > limitKm + 1e-9) {
     return `${km} is right at the limit: no more than 10% past your longest recent run.`
   }
