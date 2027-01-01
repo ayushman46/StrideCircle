@@ -81,13 +81,13 @@ const painBegan = (checkIns, nowMs) => {
 /**
  * Whether a check-in without pain, more than three weeks old, already answered every pain from before these check-ins.
  * Not one about an older run, which the engine leaves out: that one is dated at the start of its run. And not one of the
- * first 24 hours, which can be from the day of a pain just before them: after pain to be seen that is too soon to count.
+ * first three weeks: a pain reported after it can make a pattern with the pains before it, and those are not read yet.
  */
 const isAnswered = (checkIns, runs, sinceIso, nowMs) => {
   const starts = new Map(runs.map((run) => [run.id, Date.parse(run.startAt)]))
   return checkIns.some((item) => {
     const [at, startMs] = [Date.parse(item.at), starts.get(item.runId)]
-    if (item.pain !== 0 || item.area === CHEST || at < Date.parse(sinceIso) + DAY_MS || at > nowMs - ANSWER_DAYS * DAY_MS) return false
+    if (item.pain !== 0 || item.area === CHEST || at < Date.parse(sinceIso) + ANSWER_DAYS * DAY_MS || at > nowMs - ANSWER_DAYS * DAY_MS) return false
     return item.runId == null || (startMs !== undefined && Math.abs(at - startMs) > SAME_START_MS)
   })
 }

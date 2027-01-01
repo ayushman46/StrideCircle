@@ -487,7 +487,9 @@ describe('time alone, and a check-in without pain', () => {
     const random = seeded(305)
     const pick = (list) => list[Math.floor(random() * list.length)]
     const report = (age, level) => ({ id: `r${random()}`, at: ago(age), pain: level, area: level ? pick(['knee', 'knee', 'calf', null]) : null, side: pick(['left', 'right', null]) })
-    const far = (checkIns, days) => {
+    // Steady, or just back from weeks off with runs longer than before: then the plan has a second reason to be careful.
+    const backAgain = [1, 3, 5].map((d) => run(d, 10)).concat(every(40, 100, 2.3, (d) => run(d, 8)))
+    const far = (checkIns, days, runs) => {
       const input = { runs, checkIns, profile: {}, nowIso: ago(-days) }
       const safe = safeDistance(input)
       const planned = simplePlan(input).days.map((day) => day.km ?? 0)
@@ -498,7 +500,8 @@ describe('time alone, and a check-in without pain', () => {
       const past = Array.from({ length: Math.floor(random() * 7) }, () => report(0.1 + random() * 45, pick([0, 1, 1, 1, 2, 2, 3])))
       const said = [...past, report(0, pick(LEVELS))]
       for (const days of [0, pick([1, 4, 8, 15, 22, 36])]) {
-        const [quiet, told] = [far(past, days), far(said, days)]
+        const history = n % 2 ? runs : backAgain
+        const [quiet, told] = [far(past, days, history), far(said, days, history)]
         const where = `runner ${n}, ${days} days on: ${JSON.stringify([quiet, told, said.map((c) => [c.at, c.pain, c.area])])}`
         assert.ok(told.today <= quiet.today && told.stage <= quiet.stage, where)
         assert.ok(told.longest <= quiet.longest + 1e-9, where)

@@ -186,6 +186,17 @@ describe('answers from a few months of runs', () => {
     assert.match((await browser.get('/today')).json.safe.headline, /^You reported right calf pain\. Keep today short and easy: /)
   })
 
+  it('an answer near the edge of the 150 days does not hide the pains before it, which make a pattern with a later one', async () => {
+    const app = createTestApp()
+    const { browser, id } = await setUp(app, 'pattern', { days: 700, perWeek: 3, seed: 28, checks: 0 })
+    for (const [daysAgo, pain] of [[161, 1], [155, 1], [147.5, 0], [146, 1]]) {
+      await app.store.addCheckIn({ userId: id, runId: null, at: later(-daysAgo), pain, area: pain ? 'knee' : null, side: null, effort: null, note: null })
+    }
+    const { json } = await browser.get('/today')
+    assert.equal(json.safe.headline, 'Do not run yet. First tell us how your knee is now.')
+    await compare(app, browser, id, 'a pattern across the edge')
+  })
+
   it('a check-in without pain at the edge of the 150 days does not hide a pain from the same day just before them', async () => {
     const app = createTestApp()
     const { browser, id } = await setUp(app, 'edge', { days: 700, perWeek: 3, seed: 28, checks: 0 })
