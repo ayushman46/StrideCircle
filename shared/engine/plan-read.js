@@ -2136,8 +2136,13 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
       const cells = cellsOf(lines[i], sign)
       return sign === '|' ? cells.slice(cells[0].text ? 0 : 1, cells.at(-1).text ? undefined : -1) : cells
     }
-    const width = row(index).length
+    const top = row(index)
+    const width = top.length
     if (width < 3) return null
+    const weekIn = ({ cells }) => Number((WEEK_CELL.exec(cells[0].text) ?? /^(\d{1,2})$/.exec(cells[0].text))?.[1] ?? NaN)
+    const hasHead = !/\d/.test(raw)
+    // A line of runs is none of its rows, so the lines under it need not be looked at.
+    if (!hasHead && Number.isNaN(weekIn({ cells: top }))) return null
     const block = []
     let end = index
     for (; end < lines.length; end++) {
@@ -2146,14 +2151,12 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
       if (Math.abs(cells.length - width) > (sign === '\t' ? 1 : 0)) break
       block.push({ i: end, cells })
     }
-    const hasHead = !/\d/.test(raw)
     const data = hasHead ? block.slice(1) : block
     if (data.length < 2) return null
     const isDated = hasHead && data.every(({ cells }) => dateCell(cells[0].text))
-    const units = data.every(({ cells }) => cells.slice(1).some((cell) => tokens(cell.text).some((tok) => tok.t === 'word' && UNITS[tok.w])))
-    const weekIn = ({ cells }) => Number((WEEK_CELL.exec(cells[0].text) ?? /^(\d{1,2})$/.exec(cells[0].text))?.[1] ?? NaN)
+    const hasUnits = () => data.every(({ cells }) => cells.slice(1).some((cell) => tokens(cell.text).some((tok) => tok.t === 'word' && UNITS[tok.w])))
     const named = data.every(({ cells }) => WEEK_CELL.test(cells[0].text))
-    const counts = (hasHead || units || named) && data.every((one, k) => weekIn(one) === weekIn(data[0]) + k)
+    const counts = data.every((one, k) => weekIn(one) === weekIn(data[0]) + k) && (hasHead || named || hasUnits())
     if (!isDated && !counts) return null
     // The last column is a total when it is one in every row.
     const km = (cell) => {
