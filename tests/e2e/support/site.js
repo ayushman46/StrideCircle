@@ -20,7 +20,7 @@ if (ON_DATABASE && !onPostgres) throw new Error('Start these with npm run test:p
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.json': 'application/json', '.txt': 'text/plain',
-  '.webmanifest': 'application/manifest+json',
+  '.webmanifest': 'application/manifest+json', '.xml': 'application/xml',
 }
 
 /** The headers the live site sends with its pages, read from the file that sets them. */
