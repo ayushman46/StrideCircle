@@ -119,14 +119,16 @@ export const nextLine = (run, unit) =>
 /**
  * buildRest(check, { from, past, feeling, start }) -> { asked, waitsFor, state, headline, basis, next, later, notes, words, changed, copied }
  *
- * `from` is the first week that was not started. `past[week]` is `{ how: 'done' | 'other' | 'none', typed, file }`, `file` when it came from run files (planfill.js). Only the weeks
+ * `from` is the first week that was not started. `past[week]` is `{ how: 'done' | 'other' | 'none', typed, file }`, `file` when it came from run files
+ * (planfill.js), with `days`: the first and the last day of that week with a run. `startDay` is the day of the last run before the plan when
+ * files gave `start`, and `weekday` the one the plan's weeks began on. A break is then counted in real days. Only the weeks
  * that can still count are asked about (`asked`), and none is taken as done without an answer. `start`, as typed, is the
  * longest run of the 30 days before the plan, asked for only while it can count (`asksStart`); 0 is none. It is not the
  * number at the top of the page: that one is about the past 30 days, which here lie inside the plan.
  * `state`: 'bad' (ill or in pain: no distance at all), 'back' (after a break: none either), 'done', 'same', 'notes' (nothing to change, but a
  * run the guide cannot put right) or 'changed'.
  */
-export function buildRest(check, { from, past = {}, feeling = null, start = '' }) {
+export function buildRest(check, { from, past = {}, feeling = null, start = '', startDay = null, weekday = 0 }) {
   const none = { asked: [], asksStart: false, startBad: false, waitsFor: null, state: null, headline: null, basis: null, next: [], later: [], notes: [], words: [], changed: '', copied: '' }
   if (feeling === 'bad') return { ...none, state: 'bad', headline: NOT_NOW.headline }
   if ((!check.result && check.waitsFor !== 'longest') || from === null) return { ...none, waitsFor: 'week' }
@@ -140,12 +142,16 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '' }
   const startBad = startOpen && start.trim() !== ''
   const asked = []
   const ran = {}
+  const days = {}
   for (const week of weeksAsked(check, from)) {
     const planned = Math.max(0, ...runs.filter((run) => run.week === week).map((run) => run.dist))
-    const { how = null, typed = '', file = false } = past[week] ?? {}
+    const { how = null, typed = '', file = false, days: realDays = null } = past[week] ?? {}
     const dist = how === 'other' ? parseDist(typed, OWN_LIMITS, unit) : null
     if (how === 'none') ran[week] = 0
-    else if (dist !== null) ran[week] = dist
+    else if (dist !== null) {
+      ran[week] = dist
+      if (file && realDays) days[week] = realDays
+    }
     asked.push({ week, planned: planned || null, how, typed, file, bad: how === 'other' && typed.trim() !== '' && dist === null, open: !how || (how === 'other' && dist === null) || (how === 'done' && !planned) })
   }
   Object.assign(none, { asked, asksStart, startBad })
@@ -155,7 +161,9 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '' }
 
   if (!runs.some((run) => run.week >= from)) return { ...none, state: 'done', headline: 'We could not read a distance in the weeks ahead.', basis: 'Add a distance to their lines on this page, and we check them.' }
   const unread = unreadRuns(check)
-  const result = checkPlan({ runs, longest, unit, from, ran, first, unread })
+  const before = longest === null ? null : startDay
+  const real = before !== null || Object.keys(days).length ? { days, before, weekday } : null
+  const result = checkPlan({ runs, longest, unit, from, ran, first, unread, real })
   if (result.back) return { ...none, state: 'back', ...BACK, words: [BREAK_RULE] }
   const { changes } = result.fit
   const notes = result.runs.map((run) => noteOf(run, unit)).filter(Boolean)
@@ -187,7 +195,7 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '' }
     notes,
     words,
     result,
-    changed: changes.length ? planWithChanges(check, { from, ran, first, unread, longest, result }) : '',
+    changed: changes.length ? planWithChanges(check, { from, ran, first, unread, real, longest, result }) : '',
     edits: editsAfter(check, changes),
   }
   return { ...out, copied: restText(out, check, from) }

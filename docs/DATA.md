@@ -58,7 +58,9 @@ Page scripts cannot read any of them. There are no tracking cookies.
 One thing can be kept in browser storage, and only when the runner presses "Keep this plan in this browser" on Plan check:
 `stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in, the day the plan
 started when the runner gave it, and how the past weeks went. Weeks filled in from run files are kept as one distance each, with a mark
-that it came from files. The files themselves, their names, and the times and places in them are never kept: they are read in the page
+that it came from files and two numbers from 0 to 6: the days of that week with its first and its last run. For the 30 days before the plan it
+is one distance and how many days before the plan the last run was. Those days are there to see a break of two weeks. With the day the
+plan started they give a date, but no time. The files themselves, their names, and the times and places in them are never kept: they are read in the page
 and are gone when it closes. Nothing of this is sent. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
 data; "Delete everything" does not reach it, because the server does not know of it.
 

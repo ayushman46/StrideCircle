@@ -347,3 +347,10 @@
     display: none;
   }
 }
+
+/* Three answers of a few words stand side by side only where the longest word of them fits. */
+@media (max-width: 24.99rem) {
+  .plan-check-page .plan-rest .choices.three.wordy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

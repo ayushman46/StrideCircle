@@ -200,7 +200,7 @@ function sayLike(old, dist, unit, was, wrote) {
  * days, the pictures and the coach's remarks stay as they are. Pasted back in, it has nothing past the guide but the
  * race. With `from` and `ran`, the weeks before `from` are left as they are (`rest` of planrest.js). What only the page knows (a week, a day or a race the runner put right there) is not in the text.
  */
-export function planWithChanges(check, { from = null, ran = {}, first = null, unread = [], longest = check.longest, result = check.result } = {}) {
+export function planWithChanges(check, { from = null, ran = {}, first = null, unread = [], real = null, longest = check.longest, result = check.result } = {}) {
   const { read, rows, unit } = check
   if (!result) return ''
   const placeOf = new Map(rows.filter((row) => row.at).map((row) => [row.id, row.at.join(':')]))
@@ -209,7 +209,7 @@ export function planWithChanges(check, { from = null, ran = {}, first = null, un
   const whole = from ? rows.filter((row) => row.dist !== null && !row.off) : result.runs
   let runs = whole
   for (let round = 0; round < 40; round++) {
-    const { runs: checked, fit } = round ? checkPlan({ runs, longest, unit, from, ran, first, unread }) : result
+    const { runs: checked, fit } = round ? checkPlan({ runs, longest, unit, from, ran, first, unread, real }) : result
     if (round && !fit.changes.length) break
     const least = new Map()
     for (const run of checked) {

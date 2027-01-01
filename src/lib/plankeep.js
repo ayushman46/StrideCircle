@@ -1,12 +1,15 @@
 // A plan kept in this browser, only when the runner asks for it. It never leaves the device. How the runner feels is
-// not kept, and of run files only the distances that were filled in. A browser that allows no storage gives null or false, and the page works as before.
+// not kept, and of run files only the distances that were filled in, with the first and
+// last day of each week that had a run, for the break (see whatWasRun). A browser that allows no storage gives null or false, and the page works as before.
 import { MAX_CHARS } from '../../shared/engine/plan-read.js'
 
 const KEY = 'stride-plan'
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const oneOf = (value, ...allowed) => (allowed.includes(value) ? value : null)
 
-const weekAnswer = ({ how, typed, file }) => ({ how: oneOf(how, 'done', 'other', 'none'), typed: typeof typed === 'string' ? typed : '', ...(file === true && { file }) })
+const isDay = (day, least, most) => Number.isInteger(day) && day >= least && day <= most
+const isDays = (days) => Array.isArray(days) && days.length === 2 && days.every((day) => isDay(day, 0, 6)) && days[0] <= days[1]
+const weekAnswer = ({ how, typed, file, days }) => ({ how: oneOf(how, 'done', 'other', 'none'), typed: typeof typed === 'string' ? typed : '', ...(file === true && { file, ...(isDays(days) && { days }) }) })
 const lineEdit = ({ dist, ...edit }) => (typeof dist === 'string' ? { ...edit, dist } : edit)
 
 /** What was kept, or null. Anything that is not as we wrote it counts as nothing. */
@@ -26,6 +29,7 @@ export function readKept() {
       edits: maps(kept.edits, lineEdit),
       start: typeof kept.start === 'string' ? kept.start : '',
       startBy: oneOf(kept.startBy, 'own', 'file') ?? (kept.start ? 'own' : null),
+      startDay: kept.startBy === 'file' && isDay(kept.startDay, -30, -1) ? kept.startDay : null,
       started: typeof kept.started === 'string' && /^\d{4}-\d\d-\d\d$/.test(kept.started) ? kept.started : '',
       from: Number.isInteger(kept.from) ? kept.from : null,
       past: maps(kept.past, weekAnswer),

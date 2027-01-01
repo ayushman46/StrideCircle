@@ -325,8 +325,11 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   (`src/components/PlanFiles.jsx`). `started` is the day the plan's first week began: asked for, or `starts` of `readPlan` when the plan
   has dates. Weeks are seven whole days from there, counted in calendar days, so a clock change moves nothing. A run belongs to the day
   it began on the runner's own clock; with no time zone in the file it is the clock of the device, and the page says so. A week gets its
-  longest single run, rounded down. A week with no run in the files gets no answer, never "No runs" and never "As planned". The
-  runner's own answers win over the files (`withFiles`), and what the files say stands beside them. The runs are only in the page's state.
+  longest single run, rounded down. A week with no run in the files gets no answer, never "No runs" and never "As planned".
+  An answer from files also carries the real days of the first and last run of its week (`days`, 0 to 6), and `whatWasRun` counts a
+  break of 14 days in those (`real`). A typed answer, or one the runner changed, has none, and stands on the plan's long run day. The
+  30 day window still uses the plan's day for both. The runner's own answers win over the files (`withFiles`), and what
+  the files say stands beside them. The runs are only in the page's state.
 - `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
   feels is never kept. With a kept plan, this part stands at the top of the page.
 - "Use these changes in my plan" puts the changed distances in the box, so "As planned" next week means the changed run.

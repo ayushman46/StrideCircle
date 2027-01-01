@@ -20,6 +20,8 @@ export function dayNumber(iso) {
   const ms = Date.UTC(year, month - 1, day)
   return ms >= Date.UTC(2000, 0, 1) && new Date(ms).toISOString().startsWith(iso) ? ms / DAY_MS : null
 }
+/** The weekday of a day, 0 for Monday, as in a plan. 0 when there is no day. */
+export const weekdayOf = (iso) => ((dayNumber(iso) ?? -3) + 3) % 7
 const isoOf = (number) => new Date(number * DAY_MS).toISOString().slice(0, 10)
 const dayWords = (number) => formatDay(isoOf(number), { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -59,9 +61,10 @@ export function addRead(before, read) {
  * fillFromRuns({ runs, check, from, started, today }) -> null without a day to count from, or
  *   { weeks, before, past, start, total, used, short, noZone }
  *
- * `weeks[week]` is `{ begins, ends, runs, dist, day, today }` for each week that is asked about, its days as numbers, `dist`
+ * `weeks[week]` is `{ begins, ends, runs, dist, day, since, until, today }` for each week that is asked about, its days as numbers, `dist`
  * (the longest single run) null when the files have none. `before` is the same for the 30 days before the plan, or null
- * when they no longer count. `past` and `start` are the answers that follow. `short` counts runs too short or too long
+ * when they no longer count. `since` and `until` are the days of the first and last run there. `past`, `start` and `startDay` are the answers
+ * that follow, with those days counted from the start of the week, or of the plan. `short` counts runs too short or too long
  * for an answer, and `noZone` the used runs whose day was read from the clock of this device.
  */
 export function fillFromRuns({ runs, check, from, started, today }) {
@@ -70,7 +73,7 @@ export function fillFromRuns({ runs, check, from, started, today }) {
   const { unit } = check
   const now = dayNumber(today)
   const { first } = spanOf(check)
-  const span = (begins, days) => ({ begins, ends: begins + days - 1, today: now, runs: 0, dist: null, day: null })
+  const span = (begins, days) => ({ begins, ends: begins + days - 1, today: now, runs: 0, dist: null, day: null, since: null, until: null })
   const weeks = Object.fromEntries(weeksAsked(check, from).map((week) => [week, span(begin + (week - first) * 7, 7)]))
   const before = countsStart(check, from) ? span(begin - DAYS_BEFORE, DAYS_BEFORE) : null
   const spans = [...Object.values(weeks), ...(before ? [before] : [])]
@@ -87,18 +90,20 @@ export function fillFromRuns({ runs, check, from, started, today }) {
     used++
     if (run.utcOffsetMin === null) noZone++
     place.runs++
+    place.since = Math.min(day, place.since ?? day)
+    place.until = Math.max(day, place.until ?? day)
     if (place.dist === null || dist > place.dist) Object.assign(place, { dist, day })
   }
-  const past = Object.fromEntries(Object.entries(weeks).filter(([, { dist }]) => dist !== null).map(([week, { dist }]) => [week, { how: 'other', typed: String(dist), file: true }]))
-  return { weeks, before, past, start: before?.dist != null ? String(before.dist) : null, total: runs.length, used, short, noZone }
+  const past = Object.fromEntries(Object.entries(weeks).filter(([, { dist }]) => dist !== null).map(([week, { dist, begins, since, until }]) => [week, { how: 'other', typed: String(dist), file: true, days: [since - begins, until - begins] }]))
+  return { weeks, before, past, start: before?.dist != null ? String(before.dist) : null, startDay: before?.dist != null ? before.until - begin : null, total: runs.length, used, short, noZone }
 }
 
 /** The answers as they stand: the runner's own first, then what the files say now, then what files said when it was kept. */
-export function withFiles({ past, start, startBy }, found) {
-  if (!found) return { past, start, startBy }
+export function withFiles({ past, start, startBy, startDay = null }, found) {
+  if (!found) return { past, start, startBy, startDay }
   const own = Object.fromEntries(Object.entries(past).filter(([, answer]) => !answer.file))
   const fills = startBy !== 'own' && found.start !== null
-  return { past: { ...past, ...found.past, ...own }, start: fills ? found.start : start, startBy: fills ? 'file' : startBy }
+  return { past: { ...past, ...found.past, ...own }, start: fills ? found.start : start, startBy: fills ? 'file' : startBy, startDay: fills ? found.startDay : startDay }
 }
 
 /** The runner's own answers alone. */
@@ -106,6 +111,7 @@ export const withoutFiles = ({ past, start, startBy }) => ({
   past: Object.fromEntries(Object.entries(past).filter(([, answer]) => !answer.file)),
   start: startBy === 'file' ? '' : start,
   startBy: startBy === 'file' ? null : startBy,
+  startDay: null,
 })
 
 const KEPT = 'Filled in from your files.'

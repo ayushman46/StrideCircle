@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readPlan } from '../../shared/engine/plan-read.js'
 import { buildCheck } from '../../src/lib/plancheck.js'
-import { addRead, dayNumber, dayOfRun, fillFromRuns, inUnit, planStart, readWords, skippedLines, startProblem, startWords, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
+import { addRead, dayNumber, dayOfRun, fillFromRuns, inUnit, planStart, readWords, skippedLines, startProblem, startWords, weekdayOf, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
+import { forget, keep, readKept } from '../../src/lib/plankeep.js'
+import { random } from '../providers/fuzz-lib.js'
 import { buildRest } from '../../src/lib/planrest.js'
 
 // Past weeks of a plan, filled in from runs that were read from files. Every plan and every run is invented.
@@ -92,7 +94,7 @@ describe('run files: what is never filled in', () => {
   })
 
   it('the runner’s own answer stands, and the files are shown beside it', () => {
-    const mine = { past: { 1: { how: 'done', typed: '' }, 2: { how: 'none', typed: '' } }, start: '', startBy: 'own' }
+    const mine = { past: { 1: { how: 'done', typed: '' }, 2: { how: 'none', typed: '' } }, start: '', startBy: 'own', startDay: null }
     const found = fill([run('2026-10-20T10:00:00Z', 7), run('2026-11-08T10:00:00Z', 9), run('2026-11-22T10:00:00Z', 12)])
     const answers = withFiles(mine, found)
     assert.deepEqual([answers.past[1].how, answers.past[2].how, answers.past[3].typed], ['done', 'none', '12'])
@@ -102,7 +104,7 @@ describe('run files: what is never filled in', () => {
   })
 
   it('answers kept from files stay when new files do not hold their week', () => {
-    const kept = { past: { 1: { how: 'other', typed: '8', file: true }, 3: { how: 'other', typed: '7', file: true } }, start: '9', startBy: 'file' }
+    const kept = { past: { 1: { how: 'other', typed: '8', file: true }, 3: { how: 'other', typed: '7', file: true } }, start: '9', startBy: 'file', startDay: -5 }
     const answers = withFiles(kept, fill([run('2026-11-22T10:00:00Z', 12)]))
     assert.deepEqual([answers.past[1].typed, answers.past[3].typed, answers.start, answers.startBy], ['8', '12', '9', 'file'])
     assert.deepEqual(withFiles(kept, null), kept)
@@ -200,5 +202,109 @@ describe('the day a plan starts, from the plan', () => {
     const check = checkOf('2026-12-02: 5 km\n2026-12-06: 10 km\n2026-12-09: 6 km\n2026-12-16: 11 km')
     const runs = [run('2026-12-06T09:00:00Z', 10), run('2026-12-09T09:00:00Z', 6), run('2026-12-15T09:00:00Z', 4)]
     assert.deepEqual(typed(fill(runs, { check, from: 3, started: planStart(check, '2026-12-31'), today: '2026-12-31' })), { 1: '10', 2: '6' })
+  })
+})
+
+describe('a break is counted in the days that were really run', () => {
+  const none = { how: 'none', typed: '' }
+  const START = '2026-11-02' // a Monday
+  const on = (days, km, started = START) => run(new Date((dayNumber(started) + days) * 86_400_000 + 36_000_000).toISOString(), km)
+  /** The plan under way, with "No runs" for each week the files have none for, and 0 for the days before it. */
+  const answer = (runs, { from, check = checkOf(), started = START, change = {}, feeling = 'fine' }) => {
+    const found = fill(runs, { check, from, started, today: '2027-03-01' })
+    const filled = withFiles({ past: {}, start: '', startBy: null }, found)
+    for (const week of Object.keys(found.weeks)) filled.past[week] ??= none
+    const answers = { ...filled, start: filled.start || '0', past: { ...filled.past, ...change } }
+    return { answers, rest: buildRest(check, { from, feeling, weekday: weekdayOf(started), ...answers }) }
+  }
+  const noDistance = (rest) => assert.deepEqual([rest.state, rest.next, rest.later, rest.notes, rest.changed, rest.copied], ['back', [], [], [], '', ''])
+
+  it('13, 14 and 15 days, with the long run early or late in its week', () => {
+    // The first run ahead is the Tuesday of week 4, day 22, or in the other plan its Saturday, day 26.
+    const late = checkOf(PLAN.replaceAll('Tue', 'Sat'))
+    for (const [check, from, day, gap] of [
+      [checkOf(), 4, 9, 13], [checkOf(), 4, 8, 14], [checkOf(), 4, 7, 15],
+      [late, 4, 13, 13], [late, 4, 12, 14], [late, 4, 11, 15],
+    ]) {
+      const { rest } = answer([on(day, 12)], { check, from })
+      if (gap >= 14) noDistance(rest)
+      else assert.ok(rest.next.length > 0 && rest.state !== 'back', `${gap} days`)
+    }
+  })
+
+  it('a shorter run later in the week ends the break', () => {
+    noDistance(answer([on(7, 12)], { from: 4 }).rest)
+    const { answers, rest } = answer([on(7, 12), on(10, 3)], { from: 4 })
+    assert.deepEqual([answers.past[2].typed, answers.past[2].days], ['12', [0, 3]])
+    assert.notEqual(rest.state, 'back')
+  })
+
+  it('one missed week between two weeks with runs is measured from the last run to the first', () => {
+    // Day 6, then days 15 and 20: 9 days apart, so the 20 km still counts. Then days 0 and 20: it does not.
+    const before = ([a, b]) => answer([on(a, 20), on(b, 3), on(20, 4)], { from: 4 }).rest.result.runs[0].before
+    assert.equal(before([6, 15]), 20)
+    assert.equal(before([0, 15]), 4)
+  })
+
+  it('the last run before the plan has its real day too', () => {
+    noDistance(answer([on(-10, 9)], { from: 2, check: checkOf(PLAN.replace('Week 2: Tue', 'Week 2: Mon')) }).rest)
+    assert.notEqual(answer([on(-5, 9)], { from: 2 }).rest.state, 'back')
+  })
+
+  it('an answer the runner changed stands on the day of the plan, as a typed one does', () => {
+    const typedAnswer = { how: 'other', typed: '11' }
+    noDistance(answer([on(7, 12)], { from: 4 }).rest)
+    const { rest } = answer([on(7, 12)], { from: 4, change: { 2: typedAnswer } })
+    assert.notEqual(rest.state, 'back')
+    assert.deepEqual(rest.next, buildRest(checkOf(), { from: 4, feeling: 'fine', start: '0', past: { 1: none, 2: typedAnswer, 3: none } }).next)
+  })
+
+  it('a kept plan gives the same answer when it is opened again, and holds no date or time of a run', () => {
+    const store = new Map()
+    globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) }
+    try {
+      for (const runs of [[on(7, 12)], [on(7, 12), on(10, 3)], [on(-20, 9), on(1, 8)], [on(-2, 9), on(3, 8), on(16, 7)]]) {
+        const { answers, rest } = answer(runs, { from: 4 })
+        keep({ text: PLAN, from: 4, started: START, ...answers })
+        const kept = readKept()
+        assert.deepEqual(buildRest(checkOf(), { ...kept, feeling: 'fine', weekday: weekdayOf(kept.started) }), rest)
+        assert.doesNotMatch([...store.values()].join(), /T\d\d:|2026-(?!11-02)/)
+      }
+      forget()
+    } finally { delete globalThis.localStorage }
+  })
+
+  it('a clock change does not make a break shorter or longer', () => {
+    for (const zone of ['Europe/Madrid', 'America/New_York']) for (const [started, year, month, day] of [['2026-10-19', 2026, 9, 19], ['2026-03-02', 2026, 2, 2], ['2026-03-23', 2026, 2, 23]]) inZone(zone, () => {
+      for (const [days, gap] of [[9, 13], [8, 14], [7, 15]]) for (const hour of [0, 23]) {
+        const { rest } = answer([run(new Date(year, month, day + days, hour, 30).toISOString(), 12, null)], { from: 4, started })
+        assert.equal(rest.state === 'back', gap >= 14, `${zone} ${started} ${gap} days`)
+      }
+    })
+  })
+
+  it('400 invented runners: “back” exactly when the real dates are 14 days or more apart', () => {
+    const rng = random(20270101)
+    const pick = (least, most) => least + Math.floor(rng.next() * (most - least + 1))
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    let backs = 0
+    for (let n = 0; n < 400; n++) {
+      const begin = dayNumber(START) + pick(0, 40)
+      const started = new Date(begin * 86_400_000).toISOString().slice(0, 10)
+      const from = pick(2, 8)
+      const [one, two] = [pick(0, 6), pick(0, 6)].sort()
+      const check = checkOf(Array.from({ length: 9 }, (_, i) => `Week ${i + 1}: ${names[one]} 5 km${two > one ? `, ${names[two]} ${10 + i} km` : ''}`).join('\n'))
+      const least = from - 1 < 5 ? -30 : (from - 6) * 7
+      const days = Array.from({ length: pick(0, 4) }, () => pick(least, (from - 1) * 7 - 1))
+      const { rest } = answer(days.map((day) => on(day, pick(1, 15), started)), { from, check, started })
+      // The date of the next planned run: the first of its weekdays on or after the day the week begins.
+      let next = begin + (from - 1) * 7
+      while (![one, two].includes((new Date(next * 86_400_000).getUTCDay() + 6) % 7)) next++
+      const isBreak = !days.length || next - (begin + Math.max(...days)) >= 14
+      if (isBreak) backs++
+      assert.equal(rest.state === 'back', isBreak, `${n}: week ${from} from ${started}, ${names[one]} ${names[two]}, ran ${days}`)
+      if (isBreak) noDistance(rest)
+    }
+    assert.ok(backs > 80 && backs < 320, `${backs} breaks`)
   })
 })
