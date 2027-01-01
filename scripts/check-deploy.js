@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { DATABASES, storeProblem, switchProblems } from '../server/lib/config.js'
+import { hostName } from '../shared/host.js'
 import { withDatabase } from '../server/store/postgres.js'
 
 const TIMEOUT_MS = 15_000
@@ -32,6 +33,7 @@ export const settingProblems = (env) => {
     // It opens the nightly job and /api/status, and wrong guesses are not counted, so it has to be long.
     if ((env.CRON_SECRET ?? '').length < 32) problems.push('CRON_SECRET is missing or shorter than 32 characters. Create one with: openssl rand -hex 32')
     if (!/^[^\s@]+@[^\s@]+$/.test(env.VITE_CONTACT_EMAIL ?? '')) problems.push('VITE_CONTACT_EMAIL is missing. Real runners need someone to write to.')
+    if (!hostName(env)) problems.push('HOSTED_BY is missing. Set it to the company that runs the site, for example Google Cloud: the privacy page has to name it.')
   }
   return problems
 }

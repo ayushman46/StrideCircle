@@ -117,7 +117,7 @@ describe('replacing TOKEN_ENCRYPTION_KEY', () => {
       assert.throws(() => readEncryptionKey({ TOKEN_ENCRYPTION_KEY: bad }), (error) => !error.message.includes(fresh))
     }
     const env = { STORE: 'supabase', SESSION_SECRET: 's'.repeat(40), APP_BASE_URL: 'https://run.example', SUPABASE_URL: 'https://db.example',
-      SUPABASE_SERVICE_ROLE_KEY: 'k', CRON_SECRET: CRON, VITE_CONTACT_EMAIL: 'help@run.example' }
+      SUPABASE_SERVICE_ROLE_KEY: 'k', CRON_SECRET: CRON, VITE_CONTACT_EMAIL: 'help@run.example', HOSTED_BY: 'Google Cloud' }
     assert.deepEqual(settingProblems({ ...env, TOKEN_ENCRYPTION_KEY: `${fresh},${old}` }), [])
     assert.equal(settingProblems({ ...env, TOKEN_ENCRYPTION_KEY: `${fresh},nonsense` }).length, 1)
     assert.equal(readConfig({ ...env, TOKEN_ENCRYPTION_KEY: `${fresh},${old}` }).replacingKey, true)

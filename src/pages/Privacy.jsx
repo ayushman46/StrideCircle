@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import Contact from '../components/Contact.jsx'
 import Words, { Part } from '../components/Words.jsx'
 import { useTitle } from '../lib/hooks.js'
+import { HOST } from '../lib/host.js'
 
 const Privacy = () => {
   useTitle('Privacy')
@@ -115,10 +116,10 @@ const Privacy = () => {
       <Part id="who-else" title="Who else handles your data">
         <ul>
           <li>
-            <strong>Neon</strong> stores the database.
+            <strong>Neon</strong> stores the database, in Singapore.
           </li>
           <li>
-            <strong>Vercel</strong> runs the website, and keeps short request logs that include your internet address and
+            <strong>{HOST}</strong> runs the website, and keeps request logs that include your internet address and
             the address of each page you ask for. While you link a watch, that page address carries a one-time code from
             the brand for a moment. The code works once, we use it at once, and it is no use to anyone afterwards.
           </li>
@@ -202,7 +203,7 @@ const Privacy = () => {
       <Part id="logs" title="Our own logs">
         <p>
           Logs help us fix faults. The lines we write ourselves never contain names, health values, watch keys or login
-          codes. The request logs that Vercel keeps are not ours to shape: they hold the one-time code described under{' '}
+          codes. The request logs of the company that runs the website are not ours to shape: they hold the one-time code described under{' '}
           <a href="#who-else">Who else handles your data</a>.
         </p>
       </Part>

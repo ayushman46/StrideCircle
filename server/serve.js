@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { settingProblems } from '../scripts/check-deploy.js'
+import { hostName, UNNAMED_HOST } from '../shared/host.js'
 import { createApp } from './app.js'
 import { isProduction, readSwitch } from './lib/config.js'
 import { parseCookies, SESSION_COOKIE } from './lib/session.js'
@@ -177,11 +178,13 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     // clientIp() in server/lib/guards.js believes x-real-ip only when VERCEL is set. Every request below gets
     // that header from us, whatever the visitor sent, so the limits always count the address found here.
     VERCEL: '1',
+    // That makes us look like Vercel, so the download needs the real name of the host, or none.
+    HOSTED_BY: hostName(given) ?? UNNAMED_HOST,
     // The built-in sync needs no shared secret. A random one keeps the address closed to everybody else.
     CRON_SECRET: given.CRON_SECRET || (nightly ? randomBytes(32).toString('hex') : ''),
   }
   const production = isProduction(env)
-  const problems = production ? settingProblems(env) : []
+  const problems = production ? settingProblems({ ...env, HOSTED_BY: given.HOSTED_BY, VERCEL: given.VERCEL }) : []
   if (problems.length) throw new Error(problems.join(' '))
   const app = createApp({ env, logger, ...appOptions })
   const { files, app: emptyPage, front, drawn } = await loadPages(distDir)

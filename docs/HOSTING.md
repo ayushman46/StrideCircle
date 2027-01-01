@@ -42,7 +42,7 @@ The host passes health data through. Neon keeps it. Read on 1 January 2027:
 - **Health data.** [Neon's terms](https://neon.com/terms-of-service) forbid card numbers and do not name health data. They rest on
   [an agreement with Databricks](https://www.databricks.com/legal/mcsa), its owner, which puts the care for health records on you. Health records under US HIPAA
   rules need [the Scale plan and a signed agreement](https://neon.com/docs/security/hipaa). A running site is normally outside those rules. Ask the lawyer to confirm.
-- **Region.** [Singapore is the nearest](https://neon.com/docs/introduction/regions). Runners' data then leaves India: say so on the privacy page.
+- **Region.** [Singapore is the nearest](https://neon.com/docs/introduction/regions). Runners' data then leaves India. The privacy page names Singapore.
 - **Price.** [Free](https://neon.com/docs/introduction/plans): 100 compute hours a month, 1 GB, 6 hours of history. Launch: $0.106 a compute hour and $0.35 a GB,
   no fixed fee, up to 7 days of history. The smallest size is a quarter of a unit, so a database that never sleeps costs about $19 a month,
   and one that sleeps most of the day a few dollars (our estimate). Take **Launch** for real runners, and set a spending limit.
@@ -71,6 +71,7 @@ Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
 | `PORT` | 8080 unless the host sets it |
 | `HOST` | Leave empty. `127.0.0.1` keeps it on this computer |
 | `VITE_CONTACT_EMAIL` | Needed while the image is built (`--build-arg`), because the page is built then |
+| `HOSTED_BY` | The company that runs the site, such as `Google Cloud`. The privacy page, the consent text and the download name it. Give it while the image is built (`--build-arg`): the image keeps it for the server too. Do not set another one when it starts, or the pages and the download name two companies. With `STORE=neon` the server does not start without it |
 | `STORE` while the image is built | Only for a site that shows the sample runner alone: `--build-arg STORE=sample` puts the front page into the HTML, so it is read before any script runs. Leave it out for a site with real runners. A site built one way and run the other still works, and says so when it starts |
 
 Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
@@ -106,7 +107,7 @@ You do these steps. Nothing here has been run yet.
 
 1. Create a project, turn on two-step sign-in, accept the data agreement, and set a budget alert.
 2. Build the image and put it in Artifact Registry in `asia-southeast1`:
-   `docker build --platform linux/amd64 --build-arg VITE_CONTACT_EMAIL=<address> -t <image> .`
+   `docker build --platform linux/amd64 --build-arg VITE_CONTACT_EMAIL=<address> --build-arg HOSTED_BY="Google Cloud" -t <image> .`
 3. Create the service in `asia-southeast1`: 1 processor, 1 GB (see [Memory](#memory-1-gb)), at most 2 instances, public, health check path `/health`.
 4. Put the secret settings in Secret Manager, not in plain settings. Set `TRUST_PROXY=1`. Leave `NIGHTLY_SYNC` empty: Cloud Run
    gives a quiet server no processor time, so its own clock cannot be trusted.
@@ -180,5 +181,5 @@ limits on today's database. Every version since runs on it. So:
 ## Moving over from Vercel
 
 - [ ] `APP_BASE_URL` is the new address, and each watch brand has the new return address.
-- [ ] The privacy page and [DATA.md](DATA.md) name the new host, its region and how long its logs are kept.
+- [ ] The image was built with `HOSTED_BY`, and the privacy page names the new host. [DATA.md](DATA.md) says how long its logs are kept.
 - [ ] Vercel holds no database or brand keys, and stays on `STORE=sample` or is taken down.
