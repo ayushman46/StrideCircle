@@ -167,7 +167,7 @@ const Privacy = () => {
         <p>
           One cookie keeps you logged in for 30 days after your last visit, and never more than 180 days after you signed
           in. While linking a watch is not open, the sample runner’s cookie lasts one day instead, and can also hold how
-          far your clock is from UTC, and a yes to chest pain, trouble breathing or feeling faint if you save one there. While you link a watch, a second one lasts 10 minutes and checks that the brand’s
+          far your clock is from UTC and the check-ins you save there, with pain and a yes to chest pain, but never their notes. While you link a watch, a second one lasts 10 minutes and checks that the brand’s
           reply is meant for you. If the site asks for an invite code, a third one remembers for an hour that you gave a
           valid one. There are no tracking cookies.
         </p>

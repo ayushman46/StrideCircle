@@ -49,7 +49,7 @@ Not collected at all: email address, password, phone number, date of birth, paym
 
 | Cookie | Holds | Lasts |
 | --- | --- | --- |
-| `sc_session` | The runner's random id, when the runner signed in, when the cookie was issued and when it ends. Signed | 30 days, renewed by visits, and never more than 180 days after signing in. One day with `STORE=sample`, where it also holds the visitor's time zone offset if the browser sent one, and any yes to chest pain, trouble breathing or feeling faint that the visitor saved, cleared or removed on the sample runner: its time, run, pain level and effort, and when it was cleared. Never its note. Signed, not encrypted |
+| `sc_session` | The runner's random id, when the runner signed in, when the cookie was issued and when it ends. Signed | 30 days, renewed by visits, and never more than 180 days after signing in. One day with `STORE=sample`, where it also holds the visitor's time zone offset if the browser sent one, and the newest check-ins that the visitor saved or removed on the sample runner: time, run, pain level, body area and side, effort, a yes to chest pain, trouble breathing or feeling faint, and when that was cleared. Never a note. Signed, not encrypted |
 | `sc_oauth` | One attempt to link a watch, including the consent time. Encrypted | 10 minutes |
 | `sc_invite` | A mark that this browser gave a valid invite code. Not the code itself. Encrypted. Only set while `INVITE_CODES` is in use | 1 hour |
 

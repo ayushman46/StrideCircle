@@ -504,8 +504,9 @@ counts as `DEMO_MODE=true`. `/api/me` says `sampleOnly: true`.
 - A request can reach a server instance that never saw the runner. Their session cookie is marked `sample`. From it that instance builds
   the same runner again, with the same user id and the same run ids: ids are a hash of the user id and the run's own number.
 - What a visitor adds stays on the instance that got it, and may be gone on the next request. That is never an error.
-  The one exception is a yes to chest pain, trouble breathing or feeling faint: it travels in the signed cookie, so every
-  instance gives the stop on every route. `stop` holds one short row per such check-in (its time, its run, its pain and effort,
+  The one exception is a check-in: it travels in the signed cookie, so no instance gives a distance to somebody who has just said
+  that it hurts, and every instance gives the stop after a yes to chest pain, trouble breathing or feeling faint. `said` holds the
+  newest 8 check-ins about anything else, with area and side. `stop` holds one short row per yes (its time, its run, its pain and effort,
   and when it was cleared) and `gone` those removed after clearing; each request puts the instance's copy in line with the
   cookie before it answers. The note of a check-in does not travel.
 - `POST /api/demo { utcOffsetMin }` builds the runner around the visitor's day, not the server's: just after midnight in India it is
