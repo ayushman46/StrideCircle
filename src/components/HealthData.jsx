@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { HOST } from '../lib/host.js'
 import Drawer from './Drawer.jsx'
 
 /**
@@ -11,10 +12,10 @@ const HealthData = () => (
       <h3 className="eyebrow">Who else handles it</h3>
       <ul className="plain-list">
         <li>
-          <strong>Neon</strong> keeps the database.
+          <strong>Neon</strong> keeps the database, in Singapore.
         </li>
         <li>
-          <strong>Vercel</strong> runs the website.
+          <strong>{HOST}</strong> runs the website.
         </li>
         <li>
           <strong>Open-Meteo</strong> gets a rounded place and dates, to look up the weather, and is not told who you

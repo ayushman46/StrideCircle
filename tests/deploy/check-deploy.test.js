@@ -17,6 +17,7 @@ const full = {
   TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
   CRON_SECRET: 'c'.repeat(32),
   VITE_CONTACT_EMAIL: 'hello@example.com',
+  VERCEL: '1',
 }
 const answering = (status) => async () => new Response('[]', { status })
 
@@ -53,6 +54,16 @@ test('settings left over from the old app are ignored: no problem, no warning, a
   assert.deepEqual(deployWarnings(watched({ ...sample, ...leftOver })), [])
   assert.ok(read.includes('STORE'))
   assert.deepEqual(read.filter((name) => Object.hasOwn(leftOver, name)), [])
+})
+
+test('a site with real runners has to know who runs it, for the privacy page', async () => {
+  const problems = async (env) => (await checkDeploy(env, { sql, fetcher: answering(200) })).join(' ')
+  const { VERCEL, ...elsewhere } = full
+  assert.match(await problems(elsewhere), /^HOSTED_BY is missing\./)
+  assert.match(await problems({ ...elsewhere, HOSTED_BY: '  ' }), /^HOSTED_BY is missing\./)
+  assert.equal(await problems({ ...elsewhere, HOSTED_BY: 'Google Cloud' }), '')
+  assert.equal(await problems({ ...elsewhere, VERCEL }), '')
+  assert.equal(await problems(sample), '')
 })
 
 test('memory is never allowed in production', async () => {

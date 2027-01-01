@@ -19,6 +19,7 @@ const secrets = {
   SUPABASE_SERVICE_ROLE_KEY: 'service-key-value',
   CRON_SECRET: randomBytes(32).toString('hex'),
   VITE_CONTACT_EMAIL: 'help@stride.example',
+  HOSTED_BY: 'Google Cloud',
   GROQ_API_KEY: 'groq-key-value', // left over from the old app: nothing reads it, and nothing may show it
   POLAR_CLIENT_ID: 'polar-id-value',
   POLAR_CLIENT_SECRET: 'polar-secret-value',
