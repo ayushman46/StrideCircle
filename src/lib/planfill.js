@@ -23,7 +23,7 @@ export function dayNumber(iso) {
 }
 /** The weekday of a day, 0 for Monday, as in a plan. 0 when there is no day. */
 export const weekdayOf = (iso) => ((dayNumber(iso) ?? -3) + 3) % 7
-const isoOf = (number) => new Date(number * DAY_MS).toISOString().slice(0, 10)
+export const isoOf = (number) => new Date(number * DAY_MS).toISOString().slice(0, 10)
 const dayWords = (number) => formatDay(isoOf(number), { weekday: 'long', day: 'numeric', month: 'long' })
 
 /** The day a run began on the runner's own clock: by the file when it says so, or else by the clock of this device. */
