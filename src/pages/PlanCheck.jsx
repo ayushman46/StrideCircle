@@ -80,7 +80,9 @@ const CopyButton = ({ label, text, done, rows = 8 }) => {
       </div>
       {copied === 'show' && (
         <div className="field">
-          <label htmlFor={id}>We could not copy it for you. Select this text and copy it.</label>
+          <label htmlFor={id}>
+            <span role="alert">We could not copy it for you. Select this text and copy it.</span>
+          </label>
           <textarea id={id} className="input" rows={rows} readOnly value={text} />
         </div>
       )}
@@ -191,6 +193,7 @@ const Row = ({ row, unit, known, edit, onEdit }) => {
                 maxLength={10}
                 value={edit.dist ?? (isRun ? String(row.dist) : '')}
                 aria-invalid={row.badEdit ? true : undefined}
+                aria-describedby={row.badEdit ? `${id}-error` : undefined}
                 onChange={(event) => change({ dist: event.target.value })}
               />
               {known && (
@@ -199,6 +202,11 @@ const Row = ({ row, unit, known, edit, onEdit }) => {
                 </span>
               )}
             </div>
+            {row.badEdit && (
+              <p className="field-error" id={`${id}-error`} role="alert">
+                We could not read that distance. Enter a number, such as 8 or 8.5.
+              </p>
+            )}
           </div>
           <label className="check">
             <input type="checkbox" checked={row.race} onChange={(event) => change({ race: event.target.checked })} />
@@ -365,6 +373,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const ill = rest.state === 'bad'
   // Under way, the answer to the plan as it was written would stand against the answer to the rest of it.
   const underway = from !== null
+  const restAnswers = underway && (result || waitsFor === 'longest')
   const notices = canStart && rest.state !== 'bad' ? [now.cleared && CLEARED, dayNotice({ check, from, started: now.started, today })].filter(Boolean) : []
   const dropButton = (
     <button type="button" className="link-button" onClick={() => {
@@ -439,10 +448,10 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       {rest.changed && <CopyButton key={rest.changed} label="Copy the plan with these changes" text={rest.changed} done="Copied. The weeks behind you are as they were." />}
       {rest.copied && <CopyButton key={rest.copied} label="Copy this answer" text={rest.copied} done="Copied. Paste it into a message to your coach." />}
       {rest.state !== 'done' && !isExample && (
-        <div className="keep" key={String(kept)}>
+        <div className="keep">
+          <p role="status">{kept ? 'This plan is kept in this browser. Come back after each week and tell us how it went.' : ''}</p>
           {kept ? (
             <>
-              <p role="status">This plan is kept in this browser. Come back after each week and tell us how it went.</p>
               {dropButton}
               <PlanReminder check={check} from={from} started={now.started} today={today} id={reminder} onId={setReminder} />
             </>
@@ -554,11 +563,9 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
               {file.error}
             </p>
           )}
-          {file?.note && (
-            <p className="muted small" role="status">
-              {file.note}
-            </p>
-          )}
+          <p className={file?.note ? 'muted small' : 'visually-hidden'} role="status">
+            {file?.note ?? ''}
+          </p>
           {isExample && <p className="example-note">An invented plan and an invented runner. Paste your own plan over it.</p>}
 
           {(check.read.needsM || m) && (
@@ -661,9 +668,9 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       </div>
 
       <div className="column plan-result">
-        {/* Under way, PlanRest says its own answer. */}
-        <Announce text={underway || waitsFor === 'text' ? '' : result ? check.headline : WAITING[waitsFor][0]} />
-        {underway && (result || waitsFor === 'longest') ? null : waitsFor === 'text' ? (
+        {/* Under way, PlanRest says its own answer. A question about the plan itself is still asked here. */}
+        <Announce text={restAnswers || waitsFor === 'text' ? '' : result ? check.headline : WAITING[waitsFor][0]} />
+        {restAnswers ? null : waitsFor === 'text' ? (
           <section className="card">
             <p className="eyebrow">What you get</p>
             <ul className="plain-list">
