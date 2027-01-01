@@ -115,7 +115,7 @@ const Privacy = () => {
       <Part id="who-else" title="Who else handles your data">
         <ul>
           <li>
-            <strong>Supabase</strong> stores the database.
+            <strong>Neon</strong> stores the database.
           </li>
           <li>
             <strong>Vercel</strong> runs the website, and keeps short request logs that include your internet address and

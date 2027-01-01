@@ -431,7 +431,7 @@ begin
     'sc_consents', 'sc_sleep', 'sc_visits', 'sc_provider_clients', 'sc_limits', 'sc_notices', 'sc_notice_reads'
   ] loop
     execute format('revoke all on table %I from public', t);
-    foreach r in array array['anon', 'authenticated'] loop
+    foreach r in array array['anon', 'anonymous', 'authenticated'] loop
       if exists (select 1 from pg_roles where rolname = r) then
         execute format('revoke all on table %I from %I', t, r);
       end if;
@@ -441,7 +441,7 @@ begin
     end if;
   end loop;
 
-  foreach r in array array['anon', 'authenticated'] loop
+  foreach r in array array['anon', 'anonymous', 'authenticated'] loop
     if exists (select 1 from pg_roles where rolname = r) then
       execute format('revoke all on sequence sc_consents_id_seq from %I', r);
     end if;
@@ -455,7 +455,7 @@ begin
     'sc_ranges_before(uuid, jsonb)', 'sc_race_runs(uuid)', 'sc_fastest_sec(double precision)', 'sc_accuracy()'
   ] loop
     execute format('revoke all on function %s from public', t);
-    foreach r in array array['anon', 'authenticated'] loop
+    foreach r in array array['anon', 'anonymous', 'authenticated'] loop
       if exists (select 1 from pg_roles where rolname = r) then
         execute format('revoke all on function %s from %I', t, r);
       end if;

@@ -1,12 +1,12 @@
 # Tests on a real Postgres
 
 `npm test` uses the memory store and a small fake of the Supabase client. This folder runs the same tests through the
-real database driver (`server/store/supabase.js`, supabase-js) against a real Postgres, with a strict stand-in for the
-Supabase API (PostgREST) in between.
+real database driver against a real Postgres, in two ways: straight to Postgres (`server/store/postgres.js`), as the site
+uses Neon, and with supabase-js through a strict stand-in for the Supabase API (PostgREST).
 
 ```
 POSTGRES_URL=postgres://postgres:secret@127.0.0.1:5432/postgres npm run test:postgres
-npm run test:postgres -- contract api        # only some parts: contract, api, browser
+npm run test:postgres -- contract api        # only some parts: contract, api, browser, supabase
 ```
 
 - `POSTGRES_URL` must be on this machine (127.0.0.1 or localhost). Anything else is refused: the run creates and drops
@@ -19,7 +19,7 @@ npm run test:postgres -- contract api        # only some parts: contract, api, b
 | File | What it is |
 | --- | --- |
 | `run.js` | The command |
-| `stand-in.js` | The Supabase API: one request is one transaction under the role in the key, JSON made by Postgres |
+| `stand-in.js` | Makes and drops the databases, and the Supabase API: one request is one transaction under the role in the key, JSON made by Postgres |
 | `wire.js` | A Postgres client in one file, so no driver package is needed (clear, md5 and SCRAM sign-in) |
 | `client.js` | Gives a test the database driver on a fresh database (`POSTGRES_TEST_API`) |
 | `clock.sql` | Test only: lets a test's clock stand in for `now()` in the script's defaults and functions |
@@ -52,5 +52,6 @@ Assumed, not confirmed:
 Not modelled, and refused with code `STANDIN` so that it is noticed: embedding, `count`, the `Range` header, JSON
 paths, other operators.
 
+What only a real Neon project shows: its certificate and pooler, waking from sleep, and the compute limit.
 What only a real Supabase project shows: its gateway limits, real keys, timeouts, a paused project, and the reload of
 the API's list of tables and functions after the script.

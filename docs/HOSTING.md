@@ -9,16 +9,17 @@ Read them again before you sign up. This is a working note, not legal advice.
 
 ## Recommendation
 
-**Google Cloud Run in Mumbai, with Supabase Pro in Mumbai as the database.**
+**Google Cloud Run in Singapore, with Neon in Singapore as the database.**
 
 - Google's data agreement says in its own definition that it covers special categories of data. No higher plan is needed.
-- Both are in Mumbai, near the first runners and near each other.
-- At this size the site should fit in the free allowance. Supabase Pro is the real cost, at $25 a month.
+- Neon has no region in India. Singapore is its nearest. Keep the site next to its database: one page asks it several questions, and each
+  would cross the sea from Mumbai.
+- At this size the site should fit in the free allowance. Neon charges for the hours it is awake (below).
 - Fitbit already needs a Google Cloud project, so it is one account fewer.
 
 The price of this choice: your own domain needs a load balancer, about $18 a month. Until then, use the `run.app` address Google gives you.
 
-If you would rather have a flat price and an always-on server, take **AWS Lightsail in Mumbai**, after AWS confirms in writing that
+If you would rather have a flat price and an always-on server, take **AWS Lightsail in Singapore**, after AWS confirms in writing that
 health data from a fitness app is fine. **Render is out**: its terms forbid it on ordinary plans.
 
 ## Comparison
@@ -32,25 +33,25 @@ health data from a fitness app is fine. **Render is out**: its terms forbid it o
 | **Near Europe** | Belgium, Netherlands, Frankfurt and more | Frankfurt and more | Frankfurt, London. Amsterdam, Paris and Stockholm close in 2027 | Frankfurt |
 | **Nightly sync** | [Cloud Scheduler](https://cloud.google.com/scheduler/pricing), 3 jobs free, [in Mumbai too](https://docs.cloud.google.com/scheduler/docs/locations) | Built in: `NIGHTLY_SYNC=true` | Built in, if the machine never sleeps | [Cron job](https://render.com/docs/cronjobs), from $1 a month, or built in |
 
-**Running it inside Supabase** does not work today. Its functions get [2 seconds of processor time](https://supabase.com/docs/guides/functions/limits)
-per worker and show web pages only on a custom domain, and the server would have to be rewritten.
-
 **AWS App Runner**, often recommended for this, [no longer takes new customers](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html).
 
 ### The database matters more than the host
 
-The host passes health data through. Supabase keeps it.
+The host passes health data through. Neon keeps it. Read on 1 January 2027:
 
-- Its [data agreement](https://supabase.com/legal/dpa) counts health data as sensitive data and allows it if you
-  told the runner and got explicit consent.
-- Health records under US HIPAA rules need a separate agreement, sold on the [Team plan, from $599 a month](https://supabase.com/pricing).
-  Those rules are about US care providers, insurers and their suppliers. A running site is normally outside them. Ask the lawyer to confirm.
-- Its [terms](https://supabase.com/terms) say not to put personal information in the free tier where the law requires a data agreement.
-  So real runners need **Pro, $25 a month**, which also adds daily backups and never pauses.
-- [Mumbai, Singapore, Frankfurt, Ireland and London](https://supabase.com/docs/guides/platform/regions) are all offered. The region cannot be changed later.
+- **Health data.** [Neon's terms](https://neon.com/terms-of-service) forbid card numbers and do not name health data. They rest on
+  [an agreement with Databricks](https://www.databricks.com/legal/mcsa), its owner, which puts the care for health records on you. Health records under US HIPAA
+  rules need [the Scale plan and a signed agreement](https://neon.com/docs/security/hipaa). A running site is normally outside those rules. Ask the lawyer to confirm.
+- **Region.** [Singapore is the nearest](https://neon.com/docs/introduction/regions). Runners' data then leaves India: say so on the privacy page.
+- **Price.** [Free](https://neon.com/docs/introduction/plans): 100 compute hours a month, 1 GB, 6 hours of history. Launch: $0.106 a compute hour and $0.35 a GB,
+  no fixed fee, up to 7 days of history. The smallest size is a quarter of a unit, so a database that never sleeps costs about $19 a month,
+  and one that sleeps most of the day a few dollars (our estimate). Take **Launch** for real runners, and set a spending limit.
+- **Sleep.** It sleeps after 5 quiet minutes and wakes with the next question, which then takes a little longer. Asking `/api/status` every
+  15 minutes keeps it awake a third of the time: about 60 compute hours a month.
 
 ### Not confirmed
 
+- The text of Neon's data processing agreement: it is behind a signing page. Read it before real runners arrive.
 - That a new Google Cloud account accepts the data agreement by itself. Look for it in the console and accept it if asked.
 - What AWS says when asked directly about health data.
 - Whether Lightsail passes the visitor's address on in `X-Forwarded-For`, and how long it waits before it ends a container.
@@ -75,7 +76,7 @@ Everything in [LAUNCH.md](LAUNCH.md) still applies. These are extra:
 Settings that are on or off (`NIGHTLY_SYNC`, `DEMO_MODE`) take `true`, `1`, `yes` or `on`, and `false`, `0`, `no`, `off` or nothing, in capitals or not.
 Anything else stops the server at the start and names the setting, so a typing mistake never quietly means off.
 
-`CRON_SECRET` is always needed with `STORE=supabase`, unless `NIGHTLY_SYNC` is on. Keep it secret: whoever has it can start a sync.
+`CRON_SECRET` is always needed with `STORE=neon`, unless `NIGHTLY_SYNC` is on. Keep it secret: whoever has it can start a sync.
 
 `TRUST_PROXY` is one of these:
 
@@ -104,9 +105,9 @@ If the number is too high, visitors can invent addresses and get past the limits
 You do these steps. Nothing here has been run yet.
 
 1. Create a project, turn on two-step sign-in, accept the data agreement, and set a budget alert.
-2. Build the image and put it in Artifact Registry in `asia-south1`:
+2. Build the image and put it in Artifact Registry in `asia-southeast1`:
    `docker build --platform linux/amd64 --build-arg VITE_CONTACT_EMAIL=<address> -t <image> .`
-3. Create the service in `asia-south1`: 1 processor, 1 GB (see [Memory](#memory-1-gb)), at most 2 instances, public, health check path `/health`.
+3. Create the service in `asia-southeast1`: 1 processor, 1 GB (see [Memory](#memory-1-gb)), at most 2 instances, public, health check path `/health`.
 4. Put the secret settings in Secret Manager, not in plain settings. Set `TRUST_PROXY=1`. Leave `NIGHTLY_SYNC` empty: Cloud Run
    gives a quiet server no processor time, so its own clock cannot be trusted.
 5. In Cloud Scheduler, add one job: `GET https://<site>/api/cron/sync` at `30 1 * * *`, UTC, with the header
@@ -117,7 +118,7 @@ You do these steps. Nothing here has been run yet.
 7. Check the proxy setting, as below.
 
 For your own domain, use a load balancer. Google calls the simpler domain setting
-[not ready for production](https://docs.cloud.google.com/run/docs/mapping-custom-domains), and it is not offered in Mumbai. The load balancer
+[not ready for production](https://docs.cloud.google.com/run/docs/mapping-custom-domains). The load balancer
 [adds two addresses](https://docs.cloud.google.com/load-balancing/docs/https), so start with `TRUST_PROXY=2` and check again. Then turn the `run.app`
 address off, or visitors can go around the load balancer and invent addresses.
 
@@ -174,10 +175,10 @@ limits on today's database. Every version since runs on it. So:
 - If it did change, read what it removes. Additions (a new column, table or function) never hurt an older version.
 - A release that removes something from the database comes one release after the code stopped using it. A test holds the list of
   removals, so a new one cannot slip in unseen.
-- Take a backup in Supabase before running a changed script. Restoring one loses what runners did since.
+- Take a snapshot in Neon before running a changed script. Restoring one loses what runners did since.
 
 ## Moving over from Vercel
 
 - [ ] `APP_BASE_URL` is the new address, and each watch brand has the new return address.
 - [ ] The privacy page and [DATA.md](DATA.md) name the new host, its region and how long its logs are kept.
-- [ ] Vercel holds no Supabase or brand keys, and stays on `STORE=sample` or is taken down.
+- [ ] Vercel holds no database or brand keys, and stays on `STORE=sample` or is taken down.

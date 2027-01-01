@@ -1,7 +1,8 @@
-// npm run test:postgres [contract] [api] [browser]
+// npm run test:postgres [contract] [api] [browser] [supabase]
 //
 // Runs the tests that normally use the memory store on a real Postgres, through the database driver:
-// the store contract, the API suites and the browser suite. POSTGRES_URL says where Postgres is
+// the store contract, the API suites and the browser suite, straight to Postgres as on Neon. `supabase` runs the
+// contract and the API suites once more through a stand-in for the Supabase API. POSTGRES_URL says where Postgres is
 // (default postgres://postgres@127.0.0.1:5432/postgres) and must be on this machine. It needs a role that may
 // create databases and roles. Everything it makes is named stride_t_* or stride_template_* and is removed at the end.
 import { spawn } from 'node:child_process'
@@ -38,8 +39,9 @@ const run = (command, args, env) => new Promise((resolve) => {
 })
 
 async function main() {
-  const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ['contract', 'api', 'browser']
-  const postgres = readAddress(process.env.POSTGRES_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres')
+  const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ['contract', 'api', 'browser', 'supabase']
+  const address = process.env.POSTGRES_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres'
+  const postgres = readAddress(address)
   const admin = await Conn.connect(postgres)
   const ask = async (sql) => (await admin.query(sql)).at(-1)?.rows ?? []
   console.log(`Postgres ${(await ask('show server_version'))[0].server_version} at ${postgres.host}:${postgres.port}`)
@@ -63,7 +65,8 @@ async function main() {
       await ask(`drop database if exists "${datname}" with (force)`)
     }
     await dropTemplates()
-    for (const role of madeRoles) await ask(`drop role if exists ${role}`)
+    // Another database on this Postgres may use a role by now. It stays then.
+    for (const role of madeRoles) await ask(`drop role if exists ${role}`).catch((error) => console.log(`The role ${role} was left: ${error.message}`))
     admin.end()
   }
   process.once('SIGINT', () => cleanUp().finally(() => process.exit(130)))
@@ -84,13 +87,15 @@ async function main() {
       inside.end()
     }
     api = await startStandIn({ postgres })
-    const env = { POSTGRES_TEST_API: api.url }
+    const env = { POSTGRES_TEST_API: api.url, POSTGRES_TEST_URL: address, POSTGRES_TEST_WAY: 'direct' }
+    const contract = ['tests/server/store.test.js', 'tests/server/postgres.test.js']
     const steps = {
-      contract: () => run(process.execPath, ['--test', 'tests/server/store.test.js'], env),
+      contract: () => run(process.execPath, ['--test', ...contract], env),
       api: () => run(process.execPath, ['--test', '--test-concurrency=2', ...API_SUITES], env),
       browser: () => run(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '--config', 'tests/e2e/playwright.config.js'], {
-        E2E_STORE: 'supabase', E2E_SUPABASE_URL: api.url,
+        ...env, E2E_STORE: 'postgres',
       }),
+      supabase: () => run(process.execPath, ['--test', '--test-concurrency=2', contract[0], ...API_SUITES], { ...env, POSTGRES_TEST_WAY: 'api' }),
     }
     for (const step of wanted) {
       if (!steps[step]) throw new Error(`Unknown part "${step}". Choose from: ${Object.keys(steps).join(', ')}.`)

@@ -5,7 +5,8 @@
  */
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { switchProblems } from '../server/lib/config.js'
+import { DATABASES, storeProblem, switchProblems } from '../server/lib/config.js'
+import { withDatabase } from '../server/store/postgres.js'
 
 const TIMEOUT_MS = 15_000
 
@@ -18,13 +19,14 @@ export const tablesIn = (sql) =>
 
 export const settingProblems = (env) => {
   const problems = []
-  if (!['supabase', 'sample'].includes(env.STORE)) problems.push('STORE must be "supabase", or "sample" to show only the sample runner.')
+  if (env.STORE !== 'sample' && !DATABASES[env.STORE]) problems.push('STORE must be "neon" or "supabase", or "sample" to show only the sample runner.')
   if ((env.SESSION_SECRET ?? '').length < 32) problems.push('SESSION_SECRET is missing or shorter than 32 characters.')
   const address = URL.canParse(env.APP_BASE_URL ?? '') ? new URL(env.APP_BASE_URL) : null
   if (address?.protocol !== 'https:') problems.push('APP_BASE_URL must be the https address of the site.')
   problems.push(...switchProblems(env))
-  if (env.STORE === 'supabase') {
-    for (const name of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) if (!env[name]) problems.push(`${name} is missing.`)
+  if (DATABASES[env.STORE]) {
+    const problem = storeProblem(env)
+    if (problem) problems.push(problem)
     const keys = (env.TOKEN_ENCRYPTION_KEY ?? '').split(',') // "<new>,<old>" while one replaces the other
     if (keys.length > 2 || !keys.every((key) => isBase64Of32Bytes(key.trim()))) problems.push('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64.')
     // It opens the nightly job and /api/status, and wrong guesses are not counted, so it has to be long.
@@ -42,6 +44,30 @@ export const addedColumnsIn = (sql) =>
 
 // A function as new as those columns. It only calculates: it reads no table, so asking changes and shows nothing.
 export const PROBE = { name: 'sc_fastest_sec', query: 'p_m=5000' }
+
+/** The same questions for Neon, asked of Postgres itself. `lend` gives a connection. */
+export const neonProblems = async (env, sql, lend) => {
+  const run = 'Run npm run db:setup.'
+  try {
+    return await lend(env, async (ask) => {
+      const held = new Set((await ask(
+        "select table_name || '.' || column_name as place from information_schema.columns where table_schema = 'public' " +
+        "union all select distinct table_name || '.' from information_schema.columns where table_schema = 'public' " +
+        "union all select proname || '()' from pg_proc where pronamespace = 'public'::regnamespace",
+      )).map((row) => row.place))
+      const missing = tablesIn(sql).filter((table) => !held.has(`${table}.`)).map((table) => `Table ${table} is missing. ${run}`)
+      if (missing.length) return missing
+      const older = (what) => `${what} is missing. The database is from an older version. ${run}`
+      return [
+        ...addedColumnsIn(sql).filter(([table, column]) => !held.has(`${table}.${column}`)).map((place) => older(`Column ${place.join('.')}`)),
+        ...(held.has(`${PROBE.name}()`) ? [] : [older(`Function ${PROBE.name}`)]),
+      ]
+    })
+  } catch (error) {
+    // 28xxx: the name or the password. The message of the driver can hold the address, so it is not shown.
+    return [/^28/.test(error.code ?? '') ? 'Neon refused the name or password in DATABASE_URL.' : 'Neon cannot be reached at DATABASE_URL. Check that the project exists.']
+  }
+}
 
 export const databaseProblems = async (env, sql, fetcher = fetch) => {
   const key = env.SUPABASE_SERVICE_ROLE_KEY
@@ -101,15 +127,15 @@ const addressProblems = async (env, fetcher = fetch) => {
 export const deployWarnings = (env) => {
   const hosts = env.VERCEL_ENV === 'production' && env.STORE === 'sample' ? addressMismatch(env) : null
   return hosts
-    ? [`APP_BASE_URL names ${hosts.ours}, but Vercel serves this site at ${hosts.theirs}. The sample runner works all the same. Correct APP_BASE_URL before STORE is set to supabase.`]
+    ? [`APP_BASE_URL names ${hosts.ours}, but Vercel serves this site at ${hosts.theirs}. The sample runner works all the same. Correct APP_BASE_URL before real runners can link a watch.`]
     : []
 }
 
-export const checkDeploy = async (env, { sql, fetcher } = {}) => {
+export const checkDeploy = async (env, { sql, fetcher, lend = withDatabase } = {}) => {
   if (env.VERCEL_ENV !== 'production') return []
   const problems = settingProblems(env)
-  if (problems.length || env.STORE !== 'supabase') return problems
-  return (await Promise.all([addressProblems(env, fetcher), databaseProblems(env, sql, fetcher)])).flat()
+  if (problems.length || !DATABASES[env.STORE]) return problems
+  return (await Promise.all([addressProblems(env, fetcher), env.STORE === 'neon' ? neonProblems(env, sql, lend) : databaseProblems(env, sql, fetcher)])).flat()
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
