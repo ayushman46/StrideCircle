@@ -175,14 +175,15 @@ test('keyboard: in a low window the bar never covers what has the focus in a che
   await expect(page.locator('.past, .aside').first()).toBeVisible()
   for (let i = 0; i < 40; i += 1) {
     await page.keyboard.press('Tab')
-    const under = await page.evaluate(() => {
+    const under = () => page.evaluate(() => {
       const node = document.activeElement
       if (!node.closest('main')) return null
       const box = (node.closest('.choice') ?? node).getBoundingClientRect()
       const bar = document.querySelector('.tabs ul').getBoundingClientRect()
-      return box.bottom > bar.top + 1 ? `${node.tagName} ${node.labels?.[0]?.innerText ?? node.innerText}` : null
+      return box.bottom > bar.top + 1 ? `${node.tagName} ${node.labels?.[0]?.innerText ?? node.innerText}: ends at ${Math.round(box.bottom)}, the bar begins at ${Math.round(bar.top)}, scrolled ${Math.round(scrollY)}` : null
     })
-    expect.soft(under).toBeNull()
+    // A browser may take a moment to scroll there. Where it ends up is what counts.
+    await expect.soft.poll(under, { timeout: 2000 }).toBeNull()
   }
 })
 
