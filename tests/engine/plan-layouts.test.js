@@ -163,6 +163,14 @@ describe('a distance that is not a run of this runner is never read as one', () 
     'how much more, and how far away': [['Sun 15 km, 2 km further than last time', 'w1 Sun 15km'], ['Sun 2 km longer than last week', 'w1 Sun -'], [under('Add 2 km each week'), ...WEEK, 'w1 -'], ['Sun 15 km, parking 2 km away', 'w1 Sun 15km'], ['Sun 15 km, sum 31 km, +3 km from last week', 'w1 Sun 15km']],
     'laps, twice, and there and back': [['Sun 3 laps of the lake (4 km each)', 'w1 Sun -'], ['Tue & Thu 7 km each', 'w1 Tue 7km', 'w1 Thu 7km'], ['Sun 7 km twice', 'w1 Sun -'], ['Sun 7 km (x2)', 'w1 Sun -'], ['Sun 7 km out, 7 km back', 'w1 Sun -']],
     'one of two': [['Sat 13 km or Sun 15 km', 'w1 Sat -', 'w1 Sun -'], ['Sun 13 km, or 15 km', 'w1 Sun 15km'], ['Sun 13 km - 15 km', 'w1 Sun 15km'], ['Sun 17 km, cut to 13 km', 'w1 Sun -']],
+    'laps and their sum': [['Sat 3 loops = 12 km', 'w1 Sat 12km'], ['Sat 4 rounds of 2 km = 8 km', 'w1 Sat 8km'], ['Sun 2 laps of 5 km, total 10 km', 'w1 Sun 10km'], ['Sun 2 loops, 6 km loop', 'w1 Sun -'], ['Sun 12 km (2 laps)', 'w1 Sun 12km']],
+    'a distance that is added to another': [['Week 1: Sun 15 km\nWeek 2: Sun +2 km', 'w1 Sun 15km', 'w2 Sun -'], ['Sun 14 km, +2 km jog', 'w1 Sun 14km', 'w1 Sun -'], ['Sun 14 km + 2 km', 'w1 Sun 14km', 'w1 Sun 2km'], ['Sun 20 km +300 m', 'w1 Sun 20km']],
+    'two routes': [['Two routes every week, one short and one long.\nSun: 9 km and 17 km', 'w1 -', 'w1 Sun -'], ['Sun: two routes, 9 km and 15 km', 'w1 Sun -']],
+    'a column for each person, or for another sport': [['Day\tNina\tOmar\nTue\t6 km\t9 km\nThu\trest\t11 km', 'w1 Tue -', 'w1 Thu -'], ['Runner\tTue\tSun\nNina\t6 km\t13 km\nOmar\t9 km\t21 km', 'w1 Tue -', 'w1 Sun -', 'w2 Tue -', 'w2 Sun -'], ['Day\tSwim\tRun\nTue\t1 km\t6 km\nSun\t\t14 km', 'w1 Tue -', 'w1 Sun 14km']],
+    'a distance that is spoken of': [[under('The 13 miles end at the station, trains home every half hour.'), ...WEEK, 'w1 -'], [under('Well done on the 14 km last Sunday!'), ...WEEK, 'w1 Sun -'], [under('Remember the 32 km you did in December.'), ...WEEK, 'w1 -'], [under('Entry for the spring half (21.1 km) closes on Friday!'), ...WEEK, 'w1 -'], ['Week 1\nSun 14 km\nParkrun is free for all levels', 'w1 Sun 14km', 'w1 -']],
+    'a limit for days that are optional': [['Mon-Wed travelling, run if you can, 5 km max\nThu 8 km', 'w1 Mon -', 'w1 Tue -', 'w1 Wed -', 'w1 Thu 8km'], ['Sun 14 km max', 'w1 Sun 14km']],
+    'sentences with the day after its run': [['6 km easy on Tuesday, 8 km on Thursday, and 15 km on Sunday. Take Monday and Friday off. Next week we will go up to 17 km.', 'w1 Tue 6km', 'w1 Thu 8km', 'w1 Sun 15km', 'w1 -']],
+    'a number for each row under a head we do not know': [['Nr\tLong\n1\t10 km\n2\t11 km', 'w1 -', 'w1 10km', 'w2 11km']],
     'the long run in brackets with no unit': [['Week 1: 35 km (long run 14)', 'w1 14km']],
     'weeks that were lost or run together': [['Week 1 - 14\nWeek 2 - 16', 'w1 14km', 'w2 16km'], ['W1 14, W2 16', 'w1 14km', 'w2 16km'], ['Week 1 => 6 + 8 + 14', 'w1 6km', 'w1 8km', 'w1 14km'], ['Tue6kmThu8km', 'w1 Tue 6km', 'w1 Thu 8km'], ['Tue 7 km. On Sundays I run 15 km.', ...WEEK], ['terça 7 km, quinta 9 km', 'w1 Tue 7km', 'w1 Thu 9km']],
   }
@@ -171,6 +179,65 @@ describe('a distance that is not a run of this runner is never read as one', () 
       for (const [text, ...expected] of all) assert.deepEqual(show(text), expected, text)
     })
   }
+
+  const KEPT = {
+    'one plan under headings that name a group or a level': [['Beginner plan\nWeek 1: Tue 5 km, Sun 8 km\nWeek 2: Tue 5 km, Sun 9 km', 4], ['Group run Tuesday\nTue 5 km\nThu 6 km\nLong run group\nSun 9 km\nGroup run Tuesday\nTue 6 km\nLong run group\nSun 10 km', 5],
+      ['Intermediate: weeks 1 to 4\nWeek 1: Tue 5 km, Sun 8 km\nAdvanced: weeks 5 to 8\nWeek 5: Tue 8 km, Sun 12 km', 4], ['Beginner phase\nWeek 1: Sun 8 km\nWeek 2: Sun 9 km\nIntermediate phase\nWeek 1: Sun 10 km\nWeek 2: Sun 11 km', 4], ['Month 1\nBeginner\nWeek 1: Sun 8 km\nMonth 2\nIntermediate\nWeek 1: Sun 10 km', 2],
+      ['Level 1\nWeek 1: Sun 8 km\nLevel 2\nWeek 2: Sun 10 km', 2], ['Club session\nTue 5 km\nSun 8 km\nRunners\' notes\nTue 6 km\nSun 9 km', 4], ['Week\tDay\tLevel\tKm\n1\tTue\tEasy\t5\n1\tSun\tHard\t9', 2], ['Week 1\nTuesday\n10 km club run\nSunday\n14 km\nWeek 2\nTuesday\n10 km with the group\nSunday\n15 km', 4]],
+    'a line with no day under runs that have theirs': ['Long run with Tom 14 km', 'Weekend long run 14 km', 'Group run 14 km', '14 km is the long run', 'Long run on the 14 km loop', 'Long run in the forest: 14 km'].map((line) => [`Week 1\nTue 6 km\n${line}`, 2]),
+    'words that only look like a remark': [['Sun same route 14 km', 1], ['Thu similar session 10 km, first 2 km easy', 1], ['Fri extra 5 km', 1], ['Sun if possible 14 km', 1], ['Sun 14 km twice round the lake', 1], ['Sun 14 km away from traffic', 1], ['Mon 5 km; if tired rest; Wed 8 km; Sun 14 km', 3], ['Mon 5 km. If sore, rest. Sun 14 km', 2], ['Sun 14 km each side of the river', 1], ['Date\tShort\tLong\n4 Jan\t6 km\t\n10 Jan\t\t14 km', 2]],
+  }
+  for (const [name, all] of Object.entries(KEPT)) {
+    test(`is still read: ${name}`, () => {
+      for (const [text, count] of all) assert.equal(readPlan(text).rows.filter((row) => row.dist !== null).length, count, text)
+      assert.equal(readPlan('Thu similar session 10 km, first 2 km easy').rows[0].dist, 10)
+    })
+  }
+
+  test('columns held apart by wide gaps keep their weeks and days', () => {
+    assert.deepEqual(show('Week    Long run    Focus\n1       12 km       Easy effort\n2       14 km       Hills'), ['w1 12km', 'w2 14km'])
+    assert.deepEqual(show('           Tue      Thu      Sun\nWeek 1     6 km     8 km     14 km\nWeek 2     6 km     9 km     16 km'), ['w1 Tue 6km', 'w1 Thu 8km', 'w1 Sun 14km', 'w2 Tue 6km', 'w2 Thu 9km', 'w2 Sun 16km'])
+    assert.deepEqual(show('Race week\nTue 6 km\nSun 10 km'), ['w1 Tue 6km', 'w1 Sun 10km'])
+    assert.deepEqual(show('Tue - 4 miles easy, 5 miles if you feel great'), ['w1 Tue 5mi'])
+  })
+
+  test('a good run is not lost for the words beside it', () => {
+    // Plans put together from words that runners add, in seven layouts. What they say is known.
+    const random = seeded(63)
+    const pick = (list) => list[Math.floor(random() * list.length)]
+    const HEADS = ['', 'Beginner plan', 'Level 2', 'Intermediate', 'Group training plan', 'Marathon group', '10K group', 'Plan B', 'Group 1', 'Beginners welcome', 'Marathon', 'Half Marathon', 'Level: Beginner', 'Group: Tuesday group', 'From 10K to half marathon', 'Beginner to intermediate', 'Coach Anna, group B']
+    const WEEKS = ['', '', '(beginner)', '- base', '- group week', '(advanced)', '- level 1', '- recovery', '- 3 runs', '(intermediate)', '- Group B', '- first week']
+    const BEFORE = ['easy ', 'long run ', 'Group run: ', 'same pace, ', 'extra easy ', 'beginner run ', 'club run ', 'with the group ', 'Park loop ', 'Team run ', 'first ', 'last long run ', 'the longest run ', 'add-on ', 'about ', 'up to ', 'between work: ', 'level 2 ', 'zone 2 ', 'E ', 'A ', 'B ', '(optional) ', 'same route ', 'similar session ', 'if possible ', 'extra ']
+    const AFTER = [' with the group', ' (group run)', ' with beginners', ' beginner pace', ' (advanced: add hills)', ' all levels', ' (Level 2)', ' group B', ' (group A)', ' same route', ' same as last week', ' like last week', ' if you can', ', if not rest', ', if tired then walk', ' or rest', ' unless sore', ' instead of hills', ' from home', ' past the lake', ' beyond the bridge', ' is your longest yet', ' (2 laps)',
+      ' each side of the river', ', 2 laps of the park', ' out and back', ' + strides', ', increase the pace at the end', ', longer than last week', ', 2 km longer than last week', ', last 2 km faster', ', first 2 km easy', ' (HM pace)', ' with Anna and Ben', ' (Anna)', ' moved from Friday', ', less if tired', ' less is more', ', no more', ' for beginners', ' twice round the lake', ' away from traffic']
+    const LINES = ['', '', 'Any questions, ask the group.', 'If tired, skip a run.', 'Same as last week but slower.', 'Beginners can walk.', 'Advanced runners add strides.', 'All levels welcome', 'Last week was great.', 'Next week we go further.', 'Marathon runners meet later', 'Extra rest is fine.', 'Parkrun is free for all levels']
+    const said = (run) => `${run.before}${run.km} km${run.after}`
+    const SHAPES = [
+      (w, week, head) => `Week ${w} ${head}\n${week.map((run) => `${DAYS[run.day]} ${said(run)}`).join('\n')}`,
+      (w, week, head) => `Week ${w} ${head}\n${week.map((run) => `- ${DAYS[run.day]} - ${said(run)}`).join('\n')}`,
+      (w, week) => `Week ${w}: ${week.map((run) => `${DAYS[run.day]} ${said(run)}`).join('; ')}`,
+      (w, week, head) => `Week ${w} ${head}\n${week.map((run) => `${DAYS[run.day]}\n${said(run)}`).join('\n')}`,
+      (w, week) => `${w === 1 ? `Week\t${DAYS.join('\t')}\n` : ''}${w}\t${DAYS.map((_, d) => week.filter((run) => run.day === d).map(said)[0] ?? 'Rest').join('\t')}`,
+      (w, week) => `${w === 1 ? 'Week\tDay\tDistance\tNotes\n' : ''}${week.map((run) => `${w}\t${DAYS[run.day]}\t${run.km} km\t${(run.before + run.after).trim()}`).join('\n')}`,
+    ]
+    let read = 0
+    let wrong = 0
+    let all = 0
+    for (let n = 0; n < 1500; n++) {
+      const weeks = Array.from({ length: 2 }, (_, w) => [1, 3, 6].map((day, k) => ({ day, km: 6 + w + 4 * k, before: random() < 0.2 ? pick(BEFORE) : '', after: random() < 0.3 ? pick(AFTER) : '' })))
+      const shape = pick(SHAPES)
+      const head = pick(WEEKS)
+      const text = [pick(HEADS), ...weeks.map((week, w) => shape(w + 1, week, head)), shape === SHAPES[4] || shape === SHAPES[5] ? '' : pick(LINES)].filter(Boolean).join('\n')
+      const known = weeks.flatMap((week, w) => week.map((run) => `w${w + 1} ${DAYS[run.day]} ${run.km}km`))
+      const got = readPlan(text).rows.filter((row) => row.dist !== null).map((row) => brief({ ...row, race: false }))
+      all += known.length
+      read += known.filter((run) => got.includes(run)).length
+      wrong += got.filter((run) => !known.includes(run)).length
+    }
+    assert.equal(wrong, 0)
+    // Refused are a few that say two things, such as "A 6 km (group B)" or "with the group 6 km or rest".
+    assert.ok(read > 0.98 * all, `${read} of ${all}`)
+  })
 
   test('each of those words is no slower than the rest', () => {
     for (const piece of ['if missed, 5 ', '. If 5 km, 6 ', 'A 5 km / B ', 'Group 1 5 km ', 'Ola 5 km, ', 'same as 5 km ', 'make it 5 km ', 'Next week: 5 km\n', 'HALF GROUP\nWeek 1: 5 km\n', 'Week 1 - 5\n', 'W1 5 ', 'Sat 5 km or ', '5 km to ', 'twice ', '(x2) 5 km ', 'a, b, c\n', '1, 5, 6\n']) {
