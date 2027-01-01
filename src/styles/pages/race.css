@@ -63,3 +63,28 @@
 .race-page.after-error > .sources {
   margin-inline: var(--space-1);
 }
+
+/* ------------------------------------------------------------------ the range reads as a range */
+
+/* Both ends are figures as strong as each other: neither one is the answer. Label over figure, fast left, slow right. */
+.race-page .answer .range-ends {
+  align-items: end;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.race-page .answer .range-ends > span {
+  display: grid;
+}
+
+.race-page .answer .range-ends > span:last-child {
+  text-align: right;
+}
+
+.race-page .answer .range-ends b {
+  font-size: var(--text-2xl);
+  line-height: var(--lh-2xl);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
+}

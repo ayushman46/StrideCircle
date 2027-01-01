@@ -49,11 +49,11 @@ Not collected at all: email address, password, phone number, date of birth, paym
 
 | Cookie | Holds | Lasts |
 | --- | --- | --- |
-| `sc_session` | The runner's random id, when the runner signed in, when the cookie was issued and when it ends. Signed | 30 days, renewed by visits, and never more than 180 days after signing in. One day with `STORE=sample`, where it also holds the visitor's time zone offset if the browser sent one, and the newest check-ins that the visitor saved or removed on the sample runner: time, run, pain level, body area and side, effort, a yes to chest pain, trouble breathing or feeling faint, and when that was cleared. Never a note. Signed, not encrypted |
-| `sc_oauth` | One attempt to link a watch, including the consent time. Encrypted | 10 minutes |
+| `__Host-sc_session` | The runner's random id, when the runner signed in, when the cookie was issued and when it ends. Signed | 30 days, renewed by visits, and never more than 180 days after signing in. One day with `STORE=sample`, where it also holds the visitor's time zone offset if the browser sent one, and the newest check-ins that the visitor saved or removed on the sample runner: time, run, pain level, body area and side, effort, a yes to chest pain, trouble breathing or feeling faint, and when that was cleared. Never a note. Signed, not encrypted |
+| `__Host-sc_oauth` | One attempt to link a watch, including the consent time. Encrypted | 10 minutes |
 | `sc_invite` | A mark that this browser gave a valid invite code. Not the code itself. Encrypted. Only set while `INVITE_CODES` is in use | 1 hour |
 
-Page scripts cannot read any of them. There are no tracking cookies.
+Page scripts cannot read any of them. There are no tracking cookies. Without https, on a developer's computer, the first two are called `sc_session` and `sc_oauth`.
 
 One thing can be kept in browser storage, and only when the runner presses "Keep this plan in this browser" on Plan check:
 `stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in with its unit, the day the plan

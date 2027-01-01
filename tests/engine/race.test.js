@@ -92,7 +92,65 @@ describe('raceRange', () => {
     const formula = 3000 * 4.2195 ** 1.06
     const long = makeRun({ startAt: ago(9), distanceM: 32000, pace: 380 })
     assert.ok(race([run], 42195).midSec > formula * 1.07)
-    assert.ok(race([run, long], 42195).midSec < formula * 1.03)
+    // A long run brings the slow end in, but the study found the formula too quick for most marathons all the same.
+    assert.ok(race([run, long], 42195).highSec < race([run], 42195).highSec)
+    assert.ok(race([run, long], 42195).midSec > formula * 1.05)
+  })
+
+  // Twelve weeks at about `weekKm` a week with one 30 km run, and a race three weeks ago.
+  const marathonRunner = (weekKm, raceM = 21097.5, officialTimeSec = 6300) => [
+    ...Array.from({ length: 36 }, (_, i) => makeRun({ startAt: ago(1 + i * 2.33), distanceM: ((weekKm * 12 - 30 - raceM / 1000) / 36) * 1000, pace: 340 })),
+    makeRun({ startAt: ago(14), distanceM: 30000, pace: 360 }),
+    makeRun({ startAt: ago(21), distanceM: raceM, isRace: true, raceDistanceM: raceM, officialTimeSec }),
+  ]
+  test('a marathon from a half is never "high", and is less sure on few kilometres a week or from a shorter race', () => {
+    const usual = race(marathonRunner(64), 42195)
+    assert.equal(usual.confidence, 'medium')
+    assert.match(usual.sure, /because a marathon is hard to judge from a shorter distance\.$/)
+    assert.match(usual.caveat, /Most people run a marathon slower than a shorter race suggests/)
+    const few = race(marathonRunner(30), 42195)
+    assert.equal(few.confidence, 'low')
+    assert.match(few.sure, /and you have run about 3[01] km a week lately\.$/)
+    assert.ok(few.midSec > usual.midSec * 1.03)
+    const short = race(marathonRunner(64, 10000, 2850), 42195)
+    assert.equal(short.confidence, 'low')
+    assert.ok(width(short) > width(usual))
+    // A marathon from a marathon has nothing to be stretched.
+    const same = race(marathonRunner(64, 42195, 13800), 42195)
+    assert.deepEqual([same.midSec, same.confidence], [13800, 'high'])
+    assert.doesNotMatch(same.caveat, /shorter race suggests/)
+  })
+  test('with fewer than four weeks of runs it says that it cannot tell the weekly distance', () => {
+    const runs = [
+      makeRun({ startAt: ago(5), distanceM: 30000, pace: 360 }),
+      makeRun({ startAt: ago(12), distanceM: 21097.5, isRace: true, raceDistanceM: 21097.5, officialTimeSec: 6300 }),
+    ]
+    const answer = race(runs, 42195)
+    assert.equal(answer.confidence, 'low')
+    assert.match(answer.sure, /we cannot tell yet how far you run in a week/)
+  })
+  test('the marathon range from a half holds about 8 in 10 of the results in the study', () => {
+    // Vickers and Vertosick 2016, Table 4: how far the formula with 1.07 was off, in minutes (minus is too fast), at each
+    // percentage of 156 runners. Read as a share of about 207 minutes, our estimate of the middle of its predictions.
+    const table = [[5, -36.28], [10, -30.4], [25, -19.78], [33, -16.83], [50, -10.15], [67, -5.13], [75, -2.8], [90, 2.88], [95, 5.2]]
+    const formula = 6300 * 2 ** 1.07
+    const below = (sec) => {
+      const off = (-(sec / formula - 1)) * 207
+      const next = table.findIndex(([, minutes]) => minutes >= off)
+      if (next === -1) return 95 // Past the last row: counted as no more than that row, so the share is never too high.
+      assert.ok(next > 0, `${off} minutes is outside the table`)
+      const [[p0, m0], [p1, m1]] = [table[next - 1], table[next]]
+      return p0 + ((off - m0) / (m1 - m0)) * (p1 - p0)
+    }
+    const { lowSec, midSec, highSec } = race(marathonRunner(64), 42195)
+    const inside = below(lowSec) - below(highSec)
+    assert.ok(inside >= 75 && inside <= 88, `${inside.toFixed(1)}% inside`)
+    assert.ok(Math.abs(below(midSec) - 50) <= 5, `the middle is at ${below(midSec).toFixed(1)}%`)
+  })
+  test('shorter races are worked out as before', () => {
+    const answer = race(marathonRunner(30, 10000, 2850), 21097.5)
+    assert.equal(answer.midSec, Math.round(2850 * 2.10975 ** 1.06))
+    assert.equal(answer.confidence, 'high')
   })
   test('a treadmill effort is trusted less', () => {
     const indoors = race([{ ...recent5k, sport: 'treadmill' }], 5000)

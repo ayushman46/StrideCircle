@@ -33,3 +33,94 @@
 .today-page .sync-row .link-button {
   font-size: var(--text-lg);
 }
+
+/* The figure is the answer: the largest thing on the page, in even numerals, inside the sentence that carries it. */
+.today-page .answer .voice mark {
+  font-size: 1.3em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
+}
+
+/*
+  The distance, its lane and the plan box are one group. The reason and how sure we are come second, under a hairline.
+  Only beside a lane: a stop and "Do not run" keep their words straight under the answer, with nothing between.
+*/
+.today-page .answer > .lane ~ .answer-body {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+/*
+  One card on the page: the answer. The week's tip and the last run stand on the paper beside it, each under a
+  hairline. A notice about pain keeps its own ground, so it is never quieter than what surrounds it.
+*/
+.today-page .aside > .card {
+  padding: var(--space-5) var(--space-1) 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.today-page .aside > .card:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.today-page .aside > .card .eyebrow {
+  color: var(--accent-ink);
+  font-weight: var(--weight-strong);
+}
+
+/* The check-in opens on the paper here, so what it pins and what it covers are the paper's colour. */
+.today-page .aside > .card .checkin-save {
+  background: var(--ground);
+  box-shadow: 0 0 0 2px var(--ground);
+}
+
+.today-page .aside > .card .checkin > fieldset:first-child {
+  background: var(--ground);
+}
+
+@media (min-width: 65rem) {
+  .today-page .aside {
+    gap: var(--space-6);
+  }
+
+  .today-page .aside > .card {
+    padding-top: var(--space-6);
+  }
+
+  .today-page .aside > .card:first-child {
+    padding-top: var(--space-2);
+  }
+}
+
+/* Straight under a notice, its box is already the break: no hairline as well. */
+.today-page .aside > .notice + .card {
+  padding-top: var(--space-2);
+  border-top: 0;
+}
+
+/* The check-in under the last run: the chosen answer carries a tick as well as its colour, as on the check-in page. */
+.today-page .checkin .choices:not(.five) .choice span {
+  gap: var(--space-2);
+}
+
+.today-page .checkin .choices:not(.five) .choice input:checked + span::before {
+  content: '';
+  flex: none;
+  width: 0.35em;
+  height: 0.7em;
+  margin-top: -0.15em;
+  border: solid currentcolor;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+
+@media (forced-colors: none) {
+  .today-page .checkin .choices.five .choice input:checked + span {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+}

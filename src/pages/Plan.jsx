@@ -6,6 +6,7 @@ import PainAnswer from '../components/PainAnswer.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
 import Stale from '../components/Stale.jsx'
+import { localDay } from '../lib/dates.js'
 import { formatDay, formatKm } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { usePlan } from '../lib/queries.js'
@@ -13,6 +14,16 @@ import { glue } from '../lib/words.js'
 import '../styles/pages/plan.css'
 
 const KIND = { rest: 'Rest', easy: 'Easy run', long: 'Longer run', quality: 'Faster run' }
+
+/** "6.5 km" with the figure strong and the unit quiet. The words stay the same. */
+const Km = ({ km }) => {
+  const [figure, ...unit] = formatKm(km * 1000).split(' ')
+  return (
+    <span className="plan-km">
+      <b>{figure}</b> {unit.join(' ')}
+    </span>
+  )
+}
 
 // The first sentence of the note is what the week comes to. Sentences end at a full stop followed by a capital.
 function split(note) {
@@ -40,7 +51,7 @@ const Week = ({ note, resting }) => {
     )
   }
   return (
-    <section className="card">
+    <section className="card plan-week">
       <p className="eyebrow">This week</p>
       <h2 className="title">{first}</h2>
       {more && <p>{more}</p>}
@@ -90,6 +101,7 @@ const Plan = () => {
   }
 
   const resting = days.every((day) => !(day.km > 0))
+  const today = localDay(new Date())
 
   return (
     <div className="page wide plan-page">
@@ -106,12 +118,17 @@ const Plan = () => {
           {resting && <RestScene />}
           <ol className="plan-days">
             {days.map((day, index) => (
-              <li className={day.kind === 'rest' ? 'plan-day rest' : 'plan-day'} key={day.dateIso}>
+              <li
+                className={`plan-day ${day.kind in KIND ? day.kind : 'easy'}${day.dateIso === today ? ' today' : ''}`}
+                aria-current={day.dateIso === today ? 'date' : undefined}
+                key={day.dateIso}
+              >
                 <span className={day.kind === 'rest' ? 'glyph night' : 'glyph'}>
                   {day.kind === 'rest' ? <GlyphMoon /> : <GlyphRun />}
                 </span>
                 <div className="plan-what">
                   <span className="plan-date">
+                    {day.dateIso === today && <span className="plan-today">Today, </span>}
                     {formatDay(day.dateIso, { weekday: 'short', day: 'numeric', month: 'short' })}
                   </span>
                   <b>{KIND[day.kind] ?? day.kind}</b>
@@ -120,7 +137,7 @@ const Plan = () => {
                     <span className="plan-hint">{day.note}</span>
                   )}
                 </div>
-                {day.km > 0 && <span className="plan-km">{formatKm(day.km * 1000)}</span>}
+                {day.km > 0 && <Km km={day.km} />}
               </li>
             ))}
           </ol>

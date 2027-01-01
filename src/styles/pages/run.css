@@ -166,3 +166,65 @@
     flex: 1 1 100%;
   }
 }
+
+/* ------------------------------------------------------------------ the figures of the run, before anything else */
+
+.run-page .run-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-7);
+  padding: var(--space-4) var(--space-1);
+  border-block: 1px solid var(--line);
+}
+
+.run-page .run-figures > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.run-page .run-figures dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.run-page .run-figures dd {
+  font-size: var(--text-2xl);
+  line-height: var(--lh-2xl);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
+}
+
+.run-page .run-figures .unit {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-body);
+  letter-spacing: 0;
+}
+
+.run-page .clock dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The fastest kilometre is the ink mark and the slowest the hollow one, so neither is told by colour alone. */
+.run-page .split-mark.fast {
+  fill: var(--ink);
+}
+
+.run-page .split-mark.slow {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+@media (forced-colors: active) {
+  .run-page .split-mark.fast {
+    fill: CanvasText;
+  }
+
+  .run-page .split-mark.slow {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+}

@@ -55,27 +55,118 @@
   font-weight: var(--weight-medium);
 }
 
-.plan-page .plan-km {
-  font-size: var(--text-lg);
-  line-height: 1.5rem;
+.plan-page .plan-day.long .plan-what > b,
+.plan-page .plan-day.quality .plan-what > b {
   font-weight: var(--weight-strong);
-  white-space: nowrap;
-  margin-left: auto;
 }
 
-/* ------------------------------------------------------------------ desk: the week on the left, what it comes to beside it */
+/* Today: a tint across the row and the word itself. The hairlines around it step aside. */
+.plan-page .plan-day.today {
+  margin-inline: calc(var(--space-3) * -1);
+  padding: var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.plan-page .plan-day.today + .plan-day {
+  border-top-color: transparent;
+}
+
+.plan-page .plan-day.today .plan-date {
+  color: var(--accent-ink);
+}
+
+.plan-page .plan-today {
+  font-weight: var(--weight-strong);
+}
+
+/* How far: figures in one column, right edges and digits lined up down the week, the unit smaller and quieter. */
+.plan-page .plan-km {
+  min-width: 4.5rem;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-xl);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.plan-page .plan-km b {
+  color: var(--ink);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
+}
+
+.plan-page .plan-day.today .plan-km {
+  color: var(--accent-ink);
+}
+
+/* Rest today: on the tint its words are as dark as any other day's. */
+.plan-page .plan-day.today.rest b {
+  color: var(--ink);
+}
+
+/* The line under it may say "Do not run.": full ink, never a quieter colour than on any other row. */
+.plan-page .plan-day.today .plan-hint {
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ what the week comes to */
+
+/* Words on the page, not one more card: the days under it are the thing to look at, and today stays in view. */
+.plan-page .plan-week {
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ desk: what the week comes to on the left, the days beside it */
 
 @media (min-width: 65rem) {
-  /* What the week comes to is read first and stands second: the days take the free place beside it. */
+  /* Read first and standing first. Two columns of like weight: the sentence stays beside the days as they scroll. */
   .plan-page.wide {
-    grid-auto-flow: row dense;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    column-gap: var(--space-8);
   }
 
   .plan-page.wide > .column {
-    grid-column: 1;
+    grid-column: 2;
   }
 
   .plan-page.wide > .column.aside {
-    grid-column: 2;
+    grid-column: 1;
+    position: sticky;
+    top: var(--space-6);
+  }
+
+  .plan-page .plan-week {
+    gap: var(--space-3);
+    padding-top: var(--space-5);
+  }
+
+  .plan-page .aside .plan-week .title {
+    font-family: var(--font-voice);
+    font-size: var(--text-2xl);
+    line-height: var(--lh-2xl);
+    font-weight: var(--weight-body);
+  }
+}
+
+@container beside-rail (max-width: 36rem) {
+  .has-tabs .plan-page.wide > .column.aside {
+    position: static;
+  }
+}
+
+/* Where the system chooses the colours a card gets an edge. These are words on the page: no box around them. */
+@media (forced-colors: active) {
+  .plan-page .plan-week {
+    border: 0;
+    outline: 0;
   }
 }

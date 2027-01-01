@@ -133,7 +133,7 @@ describe('linking', () => {
     const app = createTestApp({ env: { NODE_ENV: 'production' } })
     const browser = createBrowser(app)
     const { headers } = await browser.get('/connect/coros/start?adult=1&storage=1')
-    assert.match(headers['set-cookie'], /; Path=\/api\/connect; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/)
+    assert.match(headers['set-cookie'], /^__Host-sc_oauth=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/)
   })
 
   it('logs why a brand could not be reached, by code', async () => {

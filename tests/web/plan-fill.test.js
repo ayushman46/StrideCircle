@@ -181,6 +181,13 @@ describe('run files: what was read', () => {
     const skipped = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, why: 'This is not a run.' }))
     assert.deepEqual(skippedLines([...skipped, { name: 'x.zip', why: 'Zip.' }]), [{ why: 'This is not a run.', names: 'a, b, c and 2 more' }, { why: 'Zip.', names: 'x.zip' }])
   })
+
+  it('names the files of a very large zip without a wait', () => {
+    const many = Array.from({ length: 65_000 }, (_, i) => ({ name: `${i}.txt`, why: 'This is not a run.' }))
+    const begun = performance.now()
+    assert.deepEqual(skippedLines(many), [{ why: 'This is not a run.', names: '0.txt, 1.txt, 2.txt and 64997 more' }])
+    assert.ok(performance.now() - begun < 500, 'it grows with the square of the files')
+  })
 })
 
 describe('the day a plan starts, from a column of dates', () => {

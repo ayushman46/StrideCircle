@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { addressGroup } from '../../server/lib/guards.js'
-import { OAUTH_COOKIE } from '../../server/lib/session.js'
+import { oauthCookieName } from '../../server/lib/session.js'
 import { StoreError } from '../../server/store/errors.js'
 import { createServiceClient, createSupabaseStore } from '../../server/store/supabase.js'
 import { createBrowser, createTestApp, send, signedIn } from './helpers/app.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
+
+const OAUTH_COOKIE = oauthCookieName(false)
 
 /** Server instances of one site: the same settings and the same database, nothing else in common. */
 const createInstances = (count, env = {}) => {

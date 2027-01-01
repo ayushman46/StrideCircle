@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { createSupabaseStore } from '../../server/store/supabase.js'
-import { OAUTH_COOKIE } from '../../server/lib/session.js'
+import { oauthCookieName } from '../../server/lib/session.js'
 import { BASE, createBrowser, createTestApp, NOW, providerError, signedIn } from './helpers/app.js'
 import { makeRun } from './helpers/data.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
+
+const OAUTH_COOKIE = oauthCookieName(false)
 
 describe('linking a watch', () => {
   it('refuses to start without both consents, and calls no brand', async () => {
@@ -132,7 +134,7 @@ describe('linking a watch', () => {
     const app = createTestApp()
     const response = await createBrowser(app).get('/connect/coros/start?adult=1&storage=1')
     const cookie = response.headers['set-cookie']
-    assert.match(cookie, /^sc_oauth=v1\..*; Path=\/api\/connect; HttpOnly; SameSite=Lax; Max-Age=600$/)
+    assert.match(cookie, /^sc_oauth=v1\..*; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600$/)
     assert.doesNotMatch(cookie, /verifier-value/)
   })
 

@@ -328,10 +328,10 @@ describe('the finished pages agree with themselves', () => {
       assert.match(text, /Stop running and get medical help now\./)
       assert.equal(page.title, 'Your plan says how far. Is that too far today?')
       assert.doesNotMatch(page.html, /<figure|class="card answer"|class="examples"/)
-      assert.doesNotMatch(text, /\d[\d.]* km\b|\d:\d\d|°C|How far is safe today\?|honestly race|Why did yesterday/)
+      assert.doesNotMatch(text, /\d[\d.]* km\b|\d:\d\d|°C|How far today\?|honestly race|Why did yesterday/)
       // The same page for the same runner without the stop has all of it.
       const open = words((await front({}, { ...me, stop: null })).html)
-      assert.match(open, /How far is safe today\?.*Why did yesterday.*What time can you honestly race\?/s)
+      assert.match(open, /How far today\?.*Why did yesterday.*What time can you honestly race\?/s)
     })
   })
 

@@ -190,4 +190,140 @@
       display: block;
     }
   }
+
+  /* Ink on white: black words, grey rules. Caution is said in words, so it needs no colour on paper. */
+  :root {
+    --ground: #fff;
+    --surface: #fff;
+    --ink: #000;
+    --muted: #333;
+    --line: #999;
+    --control: #555;
+    --caution: #000;
+    --caution-soft: #fff;
+    --accent-ink: #000;
+  }
+
+  body {
+    color: #000;
+  }
+
+  /* A sentence is not left with one line alone at the top or foot of a sheet. */
+  p,
+  li {
+    orphans: 3;
+    widows: 3;
+  }
+
+  /*
+    A long page of words. The list of parts is for pressing, so it is left out. The parts follow one another with no
+    forced sheet between them, a heading stays with its first lines, and a short point is not cut in two.
+  */
+  main .words-page .contents-fold,
+  main .words-page .contents-side {
+    display: none;
+  }
+
+  main .words-page .part {
+    display: block;
+    padding-block: var(--space-4);
+    break-inside: auto;
+  }
+
+  main .words-page .part > * + * {
+    margin-top: var(--space-3);
+  }
+
+  main .words-page .part > *,
+  main .words-page .page-intro .lead {
+    max-width: var(--page);
+  }
+
+  main .words-page .part p,
+  main .words-page .part li {
+    break-inside: avoid;
+  }
+
+  main .words-page .part li::before {
+    background: #000;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  main .words-page .part a {
+    color: inherit;
+    font-weight: inherit;
+    text-decoration: none;
+  }
+
+  main .words-page .draft-note {
+    border: 1px solid #000;
+    border-left-width: var(--space-1);
+  }
+
+  /*
+    The answer with its numbers can be taller than what is left of a sheet. Pushed whole to the next sheet it leaves
+    the first one nearly empty, and a ruled box cut in two leaves a tall empty frame. So on paper the answer is not a
+    box: it stands first, under the name of the page, and goes over the sheet between its pieces, never through one.
+  */
+  main .card.answer {
+    padding: 0;
+    border: 0;
+    break-inside: auto;
+  }
+
+  main .card.answer > * {
+    break-inside: avoid;
+  }
+
+  /* The numbers behind it keep the hairline above them, at the width of the words. */
+  main .card.answer > .numbers {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  /*
+    A checked plan, to take to a coach. The answer, the weeks, the changes and the cautions come first, in that
+    order. The question about a plan under way is for pressing: without an answer under it, it is left out. The long
+    list of how each line was read goes over as many sheets as it needs, row by row, and is not a box either.
+  */
+  main .plan-check-page .plan-rest:not(:has(.rest-answer > *)) {
+    display: none;
+  }
+
+  /* A past week whose question is not printed leaves no empty rule behind. */
+  main .plan-check-page .plan-rest .past-week:not(:has(> .hint)) {
+    display: none;
+  }
+
+  main .plan-check-page .plan-result > .card:has(> .read-rows),
+  main .plan-check-page .card.plan-rest {
+    padding: 0;
+    border: 0;
+    break-inside: auto;
+  }
+
+  main .plan-check-page .card.plan-rest > *:not(.past-week) {
+    break-inside: avoid;
+  }
+
+  /* A week past the guide is told by its bold name and its hatching, and a caution by a rule, not by clay. */
+  main .plan-check-page .found.clay {
+    border: 1px solid var(--ink);
+  }
+
+  /* A card that is a title over a button ("When a doctor has cleared you") is a title over nothing on paper. */
+  main .card:has(> .run-again):not(:has(> :not(.title, .run-again))) {
+    display: none;
+  }
+
+  /*
+    A long list in a card, every run or every check-in, is taller than a sheet. It goes over the sheet between its
+    rows, and each part is a closed box, so the list starts on the sheet where its page starts.
+  */
+  main .card:has(> .rows) {
+    break-inside: auto;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
 }

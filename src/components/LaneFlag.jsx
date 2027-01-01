@@ -1,7 +1,8 @@
 import { useRef } from 'react'
 import { useWidth } from '../lib/measure.js'
 
-const HEIGHT = 26
+// In rem, so the flag grows with the reader's text size. It grows upwards, away from the lane: see .lane-flag in drawings.css.
+const HEIGHT = 1.625
 const PAD = 12
 // The width of one character of the label, before it has been measured.
 const ROUGH = 6.3
@@ -18,10 +19,12 @@ const LaneFlag = ({ at, stage, label, value }) => {
   const x = stage ? Math.min(Math.max(at * stage, plate / 2), stage - plate / 2) : `${(at * 100).toFixed(2)}%`
   return (
     <svg className="lane-flag" x={x} y="0">
-      <rect x={-plate / 2} y="0" width={plate} height={HEIGHT} rx={HEIGHT / 2} />
-      <text ref={words} x="0" y="17.5" textAnchor="middle">
-        {label} <tspan>{value}</tspan>
-      </text>
+      <g>
+        <rect x={-plate / 2} y="0" width={plate} height={`${HEIGHT}rem`} rx={`${HEIGHT / 2}rem`} />
+        <text ref={words} x="0" y="1.09375rem" textAnchor="middle">
+          {label} <tspan>{value}</tspan>
+        </text>
+      </g>
     </svg>
   )
 }

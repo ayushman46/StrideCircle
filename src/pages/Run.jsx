@@ -159,21 +159,46 @@ const Facts = ({ run }) => {
   )
 }
 
-const Clock = ({ run }) => (
-  <section className="card">
-    <h2 className="title">Clock time and watch time</h2>
-    <dl className="clock">
+/**
+ * The figures a runner asks for first. Each time is named for what it is: the watch leaves out the stops, so with
+ * a stop both times stand side by side, and the pace says which of them it comes from.
+ */
+const Figures = ({ run }) => {
+  const [km, unit] = formatKm(run.distanceM).split(' ')
+  const differ = formatClock(run.elapsedSec) !== formatClock(run.timerSec)
+  return (
+    <dl className="run-figures">
+      <div>
+        <dt>Distance</dt>
+        <dd>
+          {km} <span className="unit">{unit}</span>
+        </dd>
+      </div>
       <div>
         <dt>Start to finish</dt>
         <dd>{formatClock(run.elapsedSec)}</dd>
       </div>
-      {formatClock(run.elapsedSec) !== formatClock(run.timerSec) && (
+      {differ && (
         <div>
           <dt>On your watch</dt>
           <dd>{formatClock(run.timerSec)}</dd>
         </div>
       )}
+      {run.distanceM >= 100 && run.timerSec > 0 && (
+        <div>
+          <dt>{differ ? 'Pace on your watch' : 'Pace'}</dt>
+          <dd>
+            {formatClock(Math.round(run.timerSec / (run.distanceM / 1000)))} <span className="unit">per km</span>
+          </dd>
+        </div>
+      )}
     </dl>
+  )
+}
+
+const Clock = ({ run }) => (
+  <section className="card">
+    <h2 className="title">Clock time and watch time</h2>
     <StopLane timerSec={run.timerSec} elapsedSec={run.elapsedSec} />
     <p className="small">
       {run.pausedSec == null
@@ -384,6 +409,7 @@ const Run = () => {
             {top?.kind === 'heat' && <HeatScene numbers={top.numbers} />}
           </Answer>
         )}
+        <Figures run={run} />
         {splits.length > 1 && (
           <section className="card">
             <h2 className="title">Kilometre by kilometre</h2>

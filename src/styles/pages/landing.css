@@ -10,7 +10,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
-  padding-top: var(--space-5);
+  padding-top: var(--space-2);
 }
 
 .landing-page .hero-copy,
@@ -21,8 +21,30 @@
   align-content: start;
 }
 
-.landing-page .hero-next > .small {
-  margin-top: calc(var(--space-2) * -1);
+/* What comes after the answer is quiet: two sentences, close together. */
+.landing-page .hero-next {
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.landing-page .hero-next .unknown {
+  visibility: hidden;
+}
+
+/* The ways in, straight under the lead at every width: a plan of the visitor's own, then the sample runner, then the price. */
+.landing-page .hero-ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.landing-page .way-note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
 }
 
 /*
@@ -73,8 +95,56 @@
 
 /* Hold the place of the examples while it is not known who is looking: see Landing.jsx. */
 .landing-page .hero-tool.unknown,
+.landing-page .plan-example.unknown,
 .landing-page .examples.unknown {
   visibility: hidden;
+}
+
+/* The worked plan: the text as somebody would paste it, then what the check says. On the page itself, not in a card. */
+.landing-page .plan-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5) var(--space-9);
+  align-items: start;
+}
+
+.landing-page .plan-given,
+.landing-page .plan-found {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.landing-page .plan-given .example-note {
+  padding-inline: 0;
+}
+
+.landing-page .plan-lines {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+/* Clay and a line under it: the one run the words beside it are about. */
+.landing-page .plan-lines b {
+  color: var(--caution);
+  font-weight: var(--weight-strong);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+.landing-page .closing-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
 /* The sun, rising behind the top corner of the page. Decoration: it sits under everything and takes no room. */
@@ -104,8 +174,28 @@
   gap: var(--stack);
 }
 
+/* Two lists on the page itself, under hairlines: the answers above are the cards, these are the small print. */
+.landing-page .pairing {
+  gap: var(--space-7);
+}
+
+.landing-page .pairing > .card {
+  padding: var(--space-7) 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* The line that opens the examples is their title: it says whose answers these are. */
 .landing-page .examples > .example-note {
   grid-column: 1 / -1;
+  padding-inline: 0;
+  color: var(--ink);
+  font-size: var(--text-xl);
+  line-height: var(--lh-xl);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
 }
 
 /* Two example cards side by side are as tall as each other, with the numbers row at the foot of both. */
@@ -117,6 +207,17 @@
 
 .landing-page .answer .numbers {
   margin-top: auto;
+}
+
+/* On a phone the parts of the first answer stand a little closer, so the lane and what it says of the plan are seen at once. */
+@media (max-width: 44.99rem) {
+  .landing-page .closing-ways > * {
+    flex: 1 1 100%;
+  }
+
+  .landing-page .hero .answer {
+    gap: var(--space-4);
+  }
 }
 
 .landing-page .answer .numbers > summary {
@@ -166,6 +267,21 @@
 }
 
 @media (min-width: 45rem) {
+  /* Side by side, and one under the other when very large text leaves no room for both. */
+  .landing-page .hero-ways {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .landing-page .hero-ways > .way-note {
+    flex: 1 1 100%;
+  }
+
+  .landing-page .plan-example {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .landing-page .examples,
   .landing-page .pairing {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -173,21 +289,20 @@
 
   /* One card in two halves: the second has less to say, and as a card of its own it would stand mostly empty. */
   .landing-page .pairing {
-    gap: 0;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-1);
+    gap: 0 var(--space-9);
+    padding-top: var(--space-8);
+    border-top: 1px solid var(--line);
   }
 
   .landing-page .pairing > .card {
-    background: none;
-    box-shadow: none;
+    padding: 0;
+    border-top: 0;
   }
 
   .landing-page .pairing > .card + .card::before {
     content: '';
     position: absolute;
-    inset: var(--card-pad) auto var(--card-pad) 0;
+    inset: 0 auto 0 calc(var(--space-9) / -2);
     width: 1px;
     background: var(--line);
   }
@@ -226,7 +341,7 @@
   */
   .landing-page .hero {
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto 1fr;
     gap: var(--space-6) var(--space-9);
     align-items: start;
     padding-block: var(--space-8) var(--space-4);
@@ -236,8 +351,21 @@
     padding-top: var(--space-6);
   }
 
+  /* Placed by name: the tool stands beside all of it, and what follows the tool on a phone goes under the buttons. */
+  .landing-page .hero-copy {
+    grid-area: 1 / 1;
+  }
+
   .landing-page .hero-tool {
-    grid-area: 1 / 2 / span 2;
+    grid-area: 1 / 2 / span 3;
+  }
+
+  .landing-page .hero-ways {
+    grid-area: 2 / 1;
+  }
+
+  .landing-page .hero-next {
+    grid-area: 3 / 1;
   }
 
   .landing-page .hero-sun {
@@ -258,18 +386,4 @@
     outline: 1px solid CanvasText;
     outline-offset: -1px;
   }
-}
-
-/* The way to the plan check: one quiet sentence before the buttons, for somebody who came with a plan of their own. */
-.landing-page .plan-check-way {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-}
-
-.landing-page .plan-check-way a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  font-weight: var(--weight-strong);
 }

@@ -17,11 +17,13 @@ export async function startDoor({ hosts, securePort }) {
   const server = createServer((req, res) => {
     const url = URL.canParse(req.url) ? new URL(req.url) : null
     if (url?.protocol !== 'http:' || url.hostname !== '127.0.0.1') return res.writeHead(502).end()
+    const headers = { ...req.headers, ...(req.headers.cookie && { cookie: req.headers.cookie.replace(/(^|; )door-/g, '$1__Host-') }) }
     const out = request({
-      host: '127.0.0.1', port: url.port, path: `${url.pathname}${url.search}`, method: req.method, headers: req.headers,
+      host: '127.0.0.1', port: url.port, path: `${url.pathname}${url.search}`, method: req.method, headers,
     }, (back) => {
-      // Chromium and Firefox take a Secure cookie from this machine's own address over plain http. WebKit does not.
-      const cookies = back.headers['set-cookie']?.map((cookie) => cookie.replace(/; Secure(?=;|$)/i, ''))
+      // Chromium and Firefox take a Secure cookie from this machine's own address over plain http. WebKit does not. A
+      // name with __Host- needs Secure, so it has another name inside the browser.
+      const cookies = back.headers['set-cookie']?.map((cookie) => cookie.replace(/; Secure(?=;|$)/i, '').replace(/^__Host-/, 'door-'))
       res.writeHead(back.statusCode, cookies ? { ...back.headers, 'set-cookie': cookies } : back.headers)
       back.pipe(res)
     })

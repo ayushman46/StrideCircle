@@ -17,6 +17,7 @@ import { useFocusOnChange, useTitle } from '../lib/hooks.js'
 import { useMe, useRace } from '../lib/queries.js'
 import '../styles/pages/race.css'
 
+const MARATHON_M = 42195
 const QUESTION = 'What time can you honestly race?'
 
 const History = ({ history }) => {
@@ -142,7 +143,11 @@ const Race = () => {
   const add = (
     <section className="card">
       <h2 className="title">{ready ? 'Have a newer race time?' : 'Add a race time'}</h2>
-      <p>A real race from the past 90 days makes the range tighter. A parkrun counts.</p>
+      <p>
+        {distanceM === MARATHON_M
+          ? 'For a marathon, a half marathon or longer from the past 90 days says most. A parkrun is too short for this.'
+          : 'A real race from the past 90 days usually makes the range tighter. A parkrun counts.'}
+      </p>
       <div className="slot" ref={box} tabIndex={-1}>
         <div role="status">
           {saves > 0 && !editing && !query.isFetching && <p className="notice">{savedText(ready)}</p>}
@@ -175,8 +180,9 @@ const Race = () => {
       {/* The words of an answer that is about to be replaced fade. The choice of distance in it does not. */}
       <div className="column" aria-busy={query.isPlaceholderData}>
         <Answer question={QUESTION} answer={race} highlight={ready && `${formatClock(race.lowSec)} to ${formatClock(race.highSec)}`}>
-          {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
+          {/* The choice first, then the range it gives: how sure we are then follows the range in the document too. */}
           {!stopped && distance}
+          {ready && <RangeLane lowSec={race.lowSec} midSec={race.midSec} highSec={race.highSec} />}
         </Answer>
         {/* The sentence only. Reading out the whole answer on every choice would be too much. */}
         <p className="visually-hidden" role="status">

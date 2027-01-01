@@ -27,6 +27,22 @@ const HARD_BEATS = 15
 const PER_DAY_OFF = 0.002 // fitness starts to fade after about 10 days without running
 const MAX_OFF = 0.12
 
+// A marathon from a shorter effort. In Vickers and Vertosick 2016 (BMC Sports Sci Med Rehabil 8:26) the formula with 1.07 was
+// 10:09 too fast for the middle runner of 156 (Table 4), about 5% of the time it gave, and 8 in 10 ended between 2:53 quicker
+// and 30:24 slower than it said. It held up to a half marathon, so shorter races keep 1.06. docs/ARCHITECTURE.md says what is ours here.
+const MARATHON_M = 42195
+const LONG_M = 30000 // an effort this long has shown most of what a marathon asks
+const MARATHON_EXPONENT = 1.07
+const MARATHON_SLOWER = 0.05 // at the 64 km (40 miles) a week that the middle marathon runner of the study ran
+const PER_WEEKLY_KM = 0.00135 // the less a week, the slower
+const STUDY_WEEK_KM = 64
+const LOW_WEEK_KM = 48 // three in four marathon runners of the study ran this much or more
+const UNKNOWN_WEEK_KM = 48 // the middle of all runners in the study
+const LEAST_SLOWER = 0.02
+const MOST_SLOWER = 0.12
+const MARATHON_FAST = 0.015 // on top of the spread, which from a half marathon is then 6.5% at the fast end
+const MARATHON_SLOW = 0.03 // and 8% at the slow end: more people finish far behind the sum than far ahead of it
+
 const RACE_CAVEAT = 'This assumes a flat course, cool weather and a steady start. Hills, heat or a fast start will cost time.'
 
 /**
@@ -47,7 +63,8 @@ export function bestEffort({ usable, profile, nowMs, target }) {
   const gap = recentBreak(usable, nowMs)
   const usual = usualBySport(usable, nowMs)
   const races = all.filter((e) => e.kind !== 'effort')
-  const from = { target, nowMs, lacking, gap, races, usual, racedLow: null }
+  const weekKm = weeklyKm(usable, nowMs)
+  const from = { target, nowMs, lacking, weekKm, gap, races, usual, racedLow: null }
   // A race is the real thing. Where there is one, a training run's room cannot put the fast end before the race's own.
   if (races.length) from.racedLow = Math.max(...races.map((race) => rangeFrom(race, from).low))
   for (const e of candidates) Object.assign(e, rangeFrom(e, from))
@@ -61,7 +78,7 @@ export function bestEffort({ usable, profile, nowMs, target }) {
     midSec,
     highSec: Math.max(midSec + 1, Math.round(earliest('high').high)),
   }
-  return { best, candidates, ends, longestM, found: all.length, hadStops }
+  return { best, candidates, ends, longestM, weekKm, found: all.length, hadStops }
 }
 
 /** A recent run that was long enough for an estimate, but had no unbroken stretch that was. */
@@ -70,24 +87,40 @@ function stoppedOnTheWay({ run, startMs, distanceM }, target, nowMs) {
   return list(run.efforts).some((e) => positive(e.watchSec) !== null && positive(e.nonstopSec) === null)
 }
 
+/** Kilometres a week over the last 90 days, or since the first run in them. Null with less than 4 weeks to go by. */
+function weeklyKm(usable, nowMs) {
+  const recent = usable.filter((r) => r.startMs >= nowMs - WINDOW_DAYS * DAY_MS)
+  const weeks = recent.length ? (nowMs - recent[0].startMs) / (7 * DAY_MS) : 0
+  return weeks >= 4 ? recent.reduce((sum, r) => sum + r.distanceM, 0) / 1000 / weeks : null
+}
+
+/** How far a race is on the way from 30 km, where the usual formula still does, to a marathon: 0 to 1. Always 0 for a long effort. */
+function marathonShare(effortM, target) {
+  if (effortM >= LONG_M) return 0
+  return Math.min(1, Math.max(0, Math.log(target / LONG_M) / Math.log(MARATHON_M / LONG_M)))
+}
+
 /** What one effort says about `target` on a cool, flat course: the fastest, most likely and slowest time, as it stands today. */
-function rangeFrom(e, { target, nowMs, lacking, gap, races, usual, racedLow }) {
+function rangeFrom(e, { target, nowMs, lacking, weekKm, gap, races, usual, racedLow }) {
   const predicted = e.sec * (target / e.distanceM) ** EXPONENT
   const doublings = Math.abs(Math.log2(target / e.distanceM))
   const ageDays = Math.max(0, (nowMs - e.ms) / DAY_MS)
   const indoors = e.run?.sport === 'treadmill'
   const { room, isKnown } = roomToGoFaster(e, races, usual)
 
-  // The usual formula is too quick for most marathons, and more so without long runs.
-  const fade = target >= 30000 && e.distanceM < 30000 ? 0.02 + 0.1 * lacking : 0
+  // The usual formula is too quick for most marathons, and more so without long runs or on few kilometres a week.
+  const marathon = marathonShare(e.distanceM, target)
+  const missed = MARATHON_SLOWER + PER_WEEKLY_KM * (STUDY_WEEK_KM - (weekKm ?? UNKNOWN_WEEK_KM))
+  const slowed = (target / e.distanceM) ** (MARATHON_EXPONENT - EXPONENT) * (1 + Math.min(MOST_SLOWER, Math.max(LEAST_SLOWER, missed))) - 1
+  const fade = target >= LONG_M && e.distanceM < LONG_M ? Math.max(0.02 + 0.1 * lacking, marathon * slowed) : 0
   const centre = predicted * (1 + fade)
   // How far the formula and the day can be off, either way.
   const spread = BASE + PER_DOUBLING * doublings + (indoors ? TREADMILL : 0)
   const aged = PER_30_DAYS * (ageDays / 30)
-  const slower = spread + aged + (target >= 10000 - 1 ? 0.05 * lacking : 0)
+  const slower = spread + MARATHON_SLOW * marathon + aged + (target >= 10000 - 1 ? 0.05 * lacking : 0)
   // An old race may be more or less than this runner can do today. An old training run only widens the slow side: its
   // fast end rests on the usual pace of the last 90 days, and the oldest run would otherwise set it.
-  const quicker = spread + (e.kind === 'effort' ? 0 : aged)
+  const quicker = spread + MARATHON_FAST * marathon + (e.kind === 'effort' ? 0 : aged)
   const daysOff = gap && (!gap.back || e.ms < gap.back.startMs) ? gap.days : 0
   const lost = Math.min(MAX_OFF, Math.max(0, daysOff - 10) * PER_DAY_OFF)
   const kinder = lostToConditions(e.run)
@@ -182,7 +215,7 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const unbroken = bestEffort({ usable, profile, nowMs, target })
   const { found, hadStops } = unbroken
   // No unbroken stretch long enough, but runs with stops in them: the whole time of one of those, on the clock.
-  const { best, ends, longestM } = unbroken.best || !hadStops ? unbroken : clockRange({ usable, profile, nowMs, target })
+  const { best, ends, longestM, weekKm } = unbroken.best || !hadStops ? unbroken : clockRange({ usable, profile, nowMs, target })
 
   if (!best) {
     // Runs are timed over the distances in DISTANCES, so the shortest of those that would do is the one to ask for.
@@ -217,6 +250,9 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const looksEasy = room >= EASY_ROOM
   const { lowSec, midSec, highSec } = ends
 
+  // Checked against real runners, a marathon worked out from a shorter race misses by more than any other distance does.
+  const isStretched = target >= MARATHON_M * 0.99 && best.distanceM < LONG_M
+  const isFar = doublings > 1.25
   const shortOnDistance = target >= 10000 - 1 && longestM < target / 2
   const lastRunMs = Math.max(best.ms, usable.length ? usable[usable.length - 1].startMs : 0)
   const isAway = lastRunMs < nowMs - WINDOW_MS
@@ -225,14 +261,17 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const doubts = []
   if (looksEasy) doubts.push(isKnown ? 'we have not seen you run hard lately' : 'we cannot tell yet how hard that run was for you')
   if (shortOnDistance) doubts.push('your longest recent run is under half the race distance')
+  if (isStretched) doubts.push(`a marathon is hard to judge from a ${isFar ? 'much ' : ''}shorter distance`)
   if (isAway) doubts.push('we have no runs from the last 30 days')
   else if (daysOff) doubts.push('you have had a break since then')
   if (isClock) doubts.push('it counts the time you were stopped')
   else if (!looksEasy && !isRace) doubts.push('it comes from a training run')
   if (indoors) doubts.push('it was on a treadmill')
-  if (doublings > 1.25) doubts.push('the race is a very different distance')
+  if (isStretched && !isAway && weekKm === null) doubts.push('we cannot tell yet how far you run in a week')
+  else if (isStretched && !isAway && weekKm < LOW_WEEK_KM) doubts.push(`you have run about ${Math.round(weekKm)} km a week lately`)
+  if (isFar && !isStretched) doubts.push('the race is a very different distance')
   if (ageDays > 45) doubts.push('that effort is more than 45 days old')
-  const confidence = looksEasy || isClock ? 'low' : (['high', 'medium'][doubts.length] ?? 'low')
+  const confidence = looksEasy || isClock || (isStretched && isFar) ? 'low' : (['high', 'medium'][doubts.length] ?? 'low')
   // A doubt that begins with "it" goes in front, so that "it" is read as the estimate and not as the run named before it.
   const told = doubts.slice(0, 2).sort((a, b) => Number(b.startsWith('it ')) - Number(a.startsWith('it ')))
   const sure = {
@@ -264,6 +303,9 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
     caveats.push(
       `Your longest recent run is ${formatKm(longestM)}, less than half the race distance, so the last part may be harder than this suggests.`,
     )
+  }
+  if (isStretched) {
+    caveats.push('Most people run a marathon slower than a shorter race suggests, more so on fewer kilometres a week, so we added time for that.')
   }
   // A wide range already names the result that would narrow it, in `detail`.
   if (looksEasy) caveats.push(`Most people race faster than they train, so we left room at the fast end.${wide ? '' : ' A race result will narrow this.'}`)
@@ -346,9 +388,10 @@ function clockRange({ usable, profile, nowMs, target }) {
   // The same sum as for every other effort, with no room at the fast end: this is not a run to be beaten by racing.
   const longestM = longestRecent({ usable, profile, nowMs })
   const lacking = Math.min(1, Math.max(0, 1 - longestM / (target * 0.7)))
-  Object.assign(best, rangeFrom(best, { target, nowMs, lacking, gap: recentBreak(usable, nowMs), races: [], usual: null, racedLow: null }))
+  const weekKm = weeklyKm(usable, nowMs)
+  Object.assign(best, rangeFrom(best, { target, nowMs, lacking, weekKm, gap: recentBreak(usable, nowMs), races: [], usual: null, racedLow: null }))
   const midSec = Math.round(best.mid)
-  return { best, ends: { lowSec: Math.min(midSec - 1, Math.round(best.low)), midSec, highSec: Math.max(midSec + 1, Math.round(best.high)) }, longestM }
+  return { best, ends: { lowSec: Math.min(midSec - 1, Math.round(best.low)), midSec, highSec: Math.max(midSec + 1, Math.round(best.high)) }, longestM, weekKm }
 }
 
 function needsInput(distanceM, headline, detail) {

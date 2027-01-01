@@ -11,22 +11,26 @@ import { PLAN_ERROR, PLAN_LABEL, PlanVerdict } from '../components/PlanInput.jsx
 import RangeLane from '../components/RangeLane.jsx'
 import SampleButton from '../components/SampleButton.jsx'
 import StopNotice from '../components/StopNotice.jsx'
+import { Arrow } from '../components/icons.jsx'
 import { HeatScene } from '../components/Scenes.jsx'
 import Unconfirmed from '../components/Unconfirmed.jsx'
 import { wantsInvite } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
-import { parseKm } from '../lib/format.js'
+import { formatKmExact, OWN_LIMITS, readTyped } from '../lib/format.js'
 import { useInBrowser, useTitle } from '../lib/hooks.js'
 import { ownAnswer, ownProblem } from '../lib/own.js'
-import { readPlan } from '../lib/plan.js'
+import { PLAN_EXAMPLE } from '../lib/planexample.js'
 import { useMe, useProviders, useStop } from '../lib/queries.js'
-import { flagLabel, isPlanOver } from '../lib/words.js'
+import { flagLabel, glue, isPlanOver } from '../lib/words.js'
 import { sampleFor, undated } from '../sample/sampleRunner.js'
 import '../styles/pages/landing.css'
 
 const START_KM = '14'
+// In place of an answer, while the longest run cannot be read: the made-up runner's limit must not pass for the visitor's own.
+const NO_ANSWER = { headline: 'Type your longest run to see how far today.' }
 // The engine's own caution about the guide. On this page it stands in view, not in the drawer with the numbers.
 const GUIDE = 'This is a guide, not a guarantee. It comes from one large study of other runners, and your body may respond differently.'
+const STUDY = 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12421110'
 
 // Worked out here by the same engine that answers real runners, from fixed made-up runs that end yesterday.
 function buildExample() {
@@ -87,19 +91,20 @@ const Way = ({ to, look }) => {
   return <Link className={look} to="/connect">Link your watch</Link>
 }
 
-// Which button leads depends on the account, which arrives a moment later. Until then the usual pair holds the space
+// The buttons beside or instead of "Check your plan". Which one leads depends on the account, which arrives a moment later. Until then the usual pair holds the space
 // without being seen or pressed, so nothing jumps and no button changes under a thumb.
-// While linking is not open, a sentence that says so stands where that button would be: a button would lead nowhere.
+// While linking is not open there is no button for it, because it would lead nowhere. The page says so in words.
 // While the page is only HTML, before React has taken it over, a button could not answer a press yet: it waits unseen
-// as well ("early"), and the words beside it stay.
-const Start = ({ account, on = 'page' }) => {
+// as well ("early"), and the words beside it stay. `quiet` is for a place where "Check your plan" leads.
+const Start = ({ account, on = 'page', quiet = false }) => {
   const { data: me, isPending: waiting, error, refetch } = account
   const early = !useInBrowser()
+  const lead = quiet ? LOOKS[on].other : LOOKS[on].main
   if (!waiting && !me) {
     return (
       <div className="actions">
         <FormError error={error} />
-        <button type="button" className={LOOKS[on].main} onClick={() => refetch()}>
+        <button type="button" className={lead} onClick={() => refetch()}>
           Try again
         </button>
       </div>
@@ -108,14 +113,8 @@ const Start = ({ account, on = 'page' }) => {
   const { main, other } = waysIn(waiting ? { demoAvailable: true } : me)
   return (
     <div className={waiting ? 'actions waiting' : early ? 'actions early' : 'actions'}>
-      <Way to={main} look={LOOKS[on].main} />
-      {other === 'link' ? (
-        on === 'page' && (
-          <p className="not-open muted small">Linking a watch is not open yet. The sample runner shows every answer.</p>
-        )
-      ) : (
-        other && <Way to={other} look={LOOKS[on].other} />
-      )}
+      <Way to={main} look={lead} />
+      {other && other !== 'link' && <Way to={other} look={LOOKS[on].other} />}
     </div>
   )
 }
@@ -135,7 +134,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
   const say = inBrowser ? (answer) => answer : undated
   const { safe, why, race } = say(example)
   // Both boxes start with the made-up runner's numbers. A longest run the visitor types makes the answer theirs. It
-  // lives in this page only: it is not stored, and no request carries it. Emptying the box brings the example back.
+  // lives in this page only: it is not stored, and no request carries it. While the box is empty or cannot be read there is no answer.
   const [typed, setTyped] = useState(startPlan)
   const [longest, setLongest] = useState(() => startLongest ?? String(safe.longestKm))
   const [isTheirs, setIsTheirs] = useState(startLongest !== undefined)
@@ -149,24 +148,29 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
   // only given to a visitor without a session, and starts with that answer (assumeStranger).
   const unknown = account.isPending
   const { linkingOpen } = waysIn(me)
+  // The sentence that stands in for a button to link a watch: as in Start, and unseen until the account is known.
+  const notOpen = (unknown || me) && waysIn(unknown ? { demoAvailable: true } : me).other === 'link'
 
-  const plannedKm = parseKm(typed)
-  const { invalid } = readPlan({ typed, settled: typed, safe: null })
+  const plan = readTyped(typed)
+  const plannedKm = plan.km
+  const invalid = plannedKm === null && typed.trim() !== ''
   const own = isTheirs ? ownAnswer({ typed: longest }) : null
-  const shown = own ?? safe
+  const shown = isTheirs ? (own ?? NO_ANSWER) : safe
+  // The answers are in kilometres. Miles are taken too, and then the page says what they come to.
+  const inMiles = [readTyped(longest, OWN_LIMITS), plan].filter(({ said }) => said?.endsWith('mi'))
   const tooFar = Boolean(own?.beyond)
-  const checked = !plannedKm ? null : own ? ownAnswer({ typed: longest, plannedKm }) : say(safeDistance({ ...sample, plannedKm }))
+  const checked = !plannedKm || shown === NO_ANSWER ? null : own ? ownAnswer({ typed: longest, plannedKm }) : say(safeDistance({ ...sample, plannedKm }))
   const heat = why.reasons?.find((reason) => reason.kind === 'heat')
 
   const fields = (
     <div className="tool-top">
-      {/* Changes once, when the answer becomes the visitor's own or the example comes back: not at every key. */}
+      {/* Changes once, when the numbers become the visitor's own: not at every key. */}
       <p className="example-note" aria-live="polite">
-        {own ? 'Your own limit. Nothing is saved or sent.' : 'A made-up runner’s numbers. Type your own.'}
+        {isTheirs ? 'Your own limit. Nothing is saved or sent.' : 'A made-up runner’s numbers. Type your own.'}
       </p>
       <div className="tool-fields">
         <KmField
-          label="Your longest run in the past month"
+          label="Your longest run in the past 30 days"
           value={longest}
           onChange={(value) => {
             setLongest(value)
@@ -176,6 +180,9 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
         />
         <KmField label={PLAN_LABEL} value={typed} onChange={setTyped} error={invalid ? PLAN_ERROR : null} />
       </div>
+      {inMiles.length > 0 && (
+        <p className="example-note">{glue(`${inMiles.map(({ said, km }) => `${said} is ${formatKmExact(km * 1000)}`).join(', and ')}. `)}The answer is in kilometres.</p>
+      )}
     </div>
   )
 
@@ -193,52 +200,95 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
           {/* True with no plan in the box as well, or with a stop in place of the box: then it names no distance. */}
           <h1 className="display">
             Your plan says{' '}
-            <span className="keep">{plannedKm && !stop && !unknown ? <mark role="none">{plannedKm} km</mark> : 'how far'}.</span> Is that too far
+            <span className="keep">{plannedKm && !stop && !unknown ? <mark role="none">{plan.said}</mark> : 'how far'}.</span> Is that too far
             today?
           </h1>
-          <p className="lead">A second opinion beside Runna, Garmin Coach or any other plan.</p>
+          <p className="lead">A free second opinion for runners, beside Runna, Garmin Coach or any other plan.</p>
+        </div>
+        {/* A plan of the visitor's own comes first: it needs no account, and it is the one answer here that is about them. */}
+        <div className="hero-ways">
+          <Link className="button" to="/plan-check">Check your plan</Link>
+          <Start account={account} quiet />
+          <p className="way-note">Free, with no account. Your plan stays in your browser.</p>
         </div>
         <div className={unknown ? 'hero-tool unknown' : 'hero-tool'}>
           {stop ? (
             // A runner who is signed in and stopped gets no distance here either, not even a made-up runner's.
             <StopNotice stop={stop} />
           ) : (
-            <Answer question="How far is safe today?" answer={shown} highlight={!tooFar} level={2} brief="all" scene={fields}>
+            <Answer question="How far today?" answer={shown} highlight={!tooFar && shown !== NO_ANSWER} level={2} brief="all" scene={fields}>
               {/* Straight under the answer, before the drawing: what this box cannot know. */}
               <p className="caution-note first">For a day with no pain and no illness. This box cannot know how you feel.</p>
-              <DistanceLane
-                longestKm={shown.longestKm}
-                limitKm={shown.limitKm}
-                plannedKm={plannedKm}
-                over={isPlanOver(checked?.planned)}
-                label={flagLabel(shown)}
-              />
-              <PlanVerdict answer={checked} invalid={invalid} />
-              <p className="caution-note">{GUIDE}</p>
+              {shown !== NO_ANSWER && (
+                <>
+                  <DistanceLane
+                    longestKm={shown.longestKm}
+                    limitKm={shown.limitKm}
+                    plannedKm={plannedKm}
+                    over={isPlanOver(checked?.planned)}
+                    label={flagLabel(shown)}
+                  />
+                  <PlanVerdict answer={checked} invalid={invalid} />
+                </>
+              )}
+              <p className="caution-note">
+                {GUIDE} <a href={STUDY}>Read the study</a>
+              </p>
             </Answer>
           )}
         </div>
         <div className="hero-next">
-          <p className="plan-check-way">
-            <Link to="/plan-check">Check a whole plan</Link>: paste it, and see the first run that jumps too far. Missed
-            some weeks? See what to change in the rest.
-          </p>
           {!me?.user && (
             <p>
-              Want the other two answers?{' '}
+              There are two more answers: why a run went the way it did, and what time you can race.{' '}
               {linkingOpen ? 'Link your watch, or see them for a sample runner.' : 'See them for a sample runner.'}
             </p>
           )}
-          <Start account={account} />
+          {notOpen && (
+            <p className={unknown ? 'not-open muted small unknown' : 'not-open muted small'}>
+              Linking a watch is not open yet.
+            </p>
+          )}
           {wantsInvite(me) && <p className="muted small">For now, a new account needs an invite code.</p>}
         </div>
       </section>
+
+      {/* What Plan check says of an invented plan. It names distances, so it waits and goes like every answer here. */}
+      {!stop && (
+        <section className={unknown ? 'plan-example unknown' : 'plan-example'}>
+          <div className="plan-given">
+            <h2 className="title big">Paste a whole plan, and see which runs jump too far</h2>
+            <p className="example-note">An invented plan, for a runner whose longest run in the 30 days before it was {glue(PLAN_EXAMPLE.longest)}.</p>
+            <ul className="plan-lines">
+              {PLAN_EXAMPLE.lines.map(([before, run, after]) => (
+                <li key={before}>
+                  {before}
+                  {run && <b>{run}</b>}
+                  {after}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="plan-found">
+            <h3 className="voice second">{PLAN_EXAMPLE.headline}</h3>
+            <p>{glue(PLAN_EXAMPLE.why)}</p>
+            <p>
+              <strong>The smallest change that would fit.</strong> {glue(PLAN_EXAMPLE.change)}
+            </p>
+            <p className="muted">Missed some weeks? It checks the rest of your plan against what you really ran.</p>
+            <Link className="text-link" to="/plan-check">
+              Check your plan
+              <Arrow />
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* A runner who is stopped gets no answer under the notice either: no run explained, and no race time. */}
       {!stop && (
       <div className={unknown ? 'examples unknown' : 'examples'}>
         <p className="example-note">
-          {own ? 'Two more answers, for a made-up runner.' : 'Two more answers for the same made-up runner.'}
+          Two more answers, for a made-up runner.
         </p>
         <Answer question="Why did yesterday’s run go that way?" answer={why} level={2} brief>
           {heat && <HeatScene numbers={heat.numbers} />}
@@ -270,6 +320,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
               <h2 className="title big">What works today</h2>
               <ul className="plain-list">
                 <li>The box at the top of this page, for your own runs, on any day. Nothing you type there is saved or sent.</li>
+                <li>Plan check, for a whole plan of your own. It needs no account.</li>
                 <li>The sample runner, for a look at every answer with made-up runs.</li>
                 <li>Linking your own watch is not open yet, so there is nothing to sign up for.</li>
               </ul>
@@ -279,13 +330,20 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
       </div>
 
       <section className="closing">
-        <h2 className="voice">{linkingOpen ? 'Check your own next run' : 'See it with a sample runner'}</h2>
+        <h2 className="voice">{linkingOpen ? 'Check your own next run' : 'Check your plan before you run it'}</h2>
         <p>
           {linkingOpen
             ? 'You sign in on your watch brand’s page, so we never see your password. You can delete everything at any time.'
-            : 'Made-up runs, worked out by the real code. You do not need an account.'}
+            : 'See which runs jump too far, and what would fit. Or look at every page with a made-up runner’s numbers.'}
         </p>
-        <Start account={account} on="panel" />
+        {linkingOpen ? (
+          <Start account={account} on="panel" />
+        ) : (
+          <div className="closing-ways">
+            <Link className="button on-panel" to="/plan-check">Check your plan</Link>
+            <Start account={account} on="panel" quiet />
+          </div>
+        )}
       </section>
     </div>
   )

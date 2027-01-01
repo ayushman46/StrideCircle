@@ -28,7 +28,7 @@ import { blamesWeather } from '../lib/sources.js'
 import { flagLabel, glue, isPlanOver, layOut } from '../lib/words.js'
 import '../styles/pages/today.css'
 
-const QUESTION = 'How far is safe today?'
+const QUESTION = 'How far today?'
 const WEEK = 7 * 86_400_000
 // What stands in for an answer that has just been overtaken by a stop.
 const NO_ADVICE = { status: 'stop', confidence: 'low', numbers: [], caveat: null, rest: true }

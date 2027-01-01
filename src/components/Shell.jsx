@@ -32,9 +32,9 @@ const PublicLinks = ({ me, pathname }) => {
   const signedIn = Boolean(me.user)
   return (
     <>
-      {!signedIn && pathname !== '/accuracy' && (
-        <Link className="quiet-link" to="/accuracy">
-          Our accuracy
+      {!signedIn && pathname !== '/plan-check' && (
+        <Link className="quiet-link" to="/plan-check">
+          Plan check
         </Link>
       )}
       {!signedIn && pathname !== '/privacy' && (

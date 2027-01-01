@@ -106,12 +106,14 @@ export const createLimiter = ({ store, secret, nowMs, logError }) => {
  */
 export const cameFrom = (req, baseUrl) => {
   const site = req.headers['sec-fetch-site']
+  // Pages and API on two addresses of one domain. Another subdomain is not ours, so the page must be exactly ours.
+  if (site === 'same-site' && baseUrl && parseOrigin(req.headers.referer)?.origin === baseUrl.origin) return 'ours'
   if (site) return site === 'same-origin' ? 'ours' : site === 'none' ? 'nowhere' : 'other'
   const referer = parseOrigin(req.headers.referer)
   return referer?.host && (referer.host === baseUrl?.host || referer.host === req.headers.host) ? 'ours' : 'nowhere'
 }
 
-export const tooMany = (message = 'That is a lot of requests. Wait a few minutes and try again.') =>
+export const tooMany = (message = 'That was a lot of tries in a short time. Wait a few minutes, then try again.') =>
   new HttpError(429, 'too_many', message, { 'Retry-After': '300' })
 
 /**

@@ -17,10 +17,11 @@ async function openSample(page) {
 
 test('first visit: the front page says what works today, and the connect page is named for what it says', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('A second opinion beside Runna, Garmin Coach or any other plan.')).toBeVisible()
+  await expect(page.getByText('A free second opinion for runners, beside Runna, Garmin Coach or any other plan.')).toBeVisible()
   const works = page.getByRole('main').locator('section', { has: page.getByRole('heading', { name: 'What works today' }) })
   await expect(works.getByRole('listitem')).toHaveText([
     'The box at the top of this page, for your own runs, on any day. Nothing you type there is saved or sent.',
+    'Plan check, for a whole plan of your own. It needs no account.',
     'The sample runner, for a look at every answer with made-up runs.',
     'Linking your own watch is not open yet, so there is nothing to sign up for.',
   ])
@@ -47,7 +48,7 @@ test('first visit: a screen reader is told the name of the page after every move
   await expect(pageName(page)).toHaveText('Privacy')
   // The front page has no name of its own in its title, and is still announced.
   await page.getByRole('banner').getByRole('link', { name: 'Stride Circle' }).click()
-  await expect(pageName(page)).toHaveText('Stride Circle: a second opinion on how far to run today')
+  await expect(pageName(page)).toHaveText('Stride Circle: a second opinion on your running plan')
   await page.goBack()
   await expect(pageName(page)).toHaveText('Privacy')
 })

@@ -9,7 +9,7 @@ import { NIGHT, REFRESH_MS } from '../../server/lib/sync.js'
 import { TIMES } from '../../server/serve.js'
 import { createMemoryStore } from '../../server/store/memory.js'
 import { createSupabaseStore } from '../../server/store/supabase.js'
-import { signSession, verifySession, SESSION_COOKIE } from '../../server/lib/session.js'
+import { signSession, verifySession, sessionCookieName } from '../../server/lib/session.js'
 import { seal, unseal } from '../../server/lib/crypto.js'
 import { BASE, createBrowser, createTestApp, send, signedIn } from './helpers/app.js'
 import { createFakeSupabase } from './helpers/fake-supabase.js'
@@ -224,7 +224,7 @@ describe('sessions', () => {
     assert.match(plain.headers['set-cookie'], /^sc_session=.*; HttpOnly; SameSite=Lax; Max-Age=2592000$/)
     const app = createTestApp({ env: { NODE_ENV: 'production' } })
     const secure = await createBrowser(app).post('/demo')
-    assert.match(secure.headers['set-cookie'], /; Secure$/)
+    assert.match(secure.headers['set-cookie'], /^__Host-sc_session=[^;]+; Path=\/; .*; Secure$/)
     assert.ok(secure.headers['strict-transport-security'])
   })
 
@@ -284,7 +284,7 @@ describe('sessions', () => {
     const browser = await signedIn(app)
     assert.equal((await browser.post('/logout')).status, 200)
     assert.equal(browser.jar.size, 0)
-    browser.jar.set(SESSION_COOKIE, '%E0%A4%A')
+    browser.jar.set(sessionCookieName(false), '%E0%A4%A')
     assert.equal((await browser.me()).user, null)
   })
 })

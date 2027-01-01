@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { checkPlan } from '../../shared/engine/plan-check.js'
 import { buildCheck, copyText, EXAMPLE_PLAN, parseDist } from '../../src/lib/plancheck.js'
 import { forget, isSamePlan, keep, readKept } from '../../src/lib/plankeep.js'
-import { AFTER_ILLNESS, AFTER_WEEK_OFF, answersBefore, buildRest, NO_MAKING_UP, weeksAhead, weeksBehind } from '../../src/lib/planrest.js'
+import { AFTER_ILLNESS, AFTER_WEEK_OFF, answersBefore, BREAK_RULE, buildRest, moveWeek, NO_MAKING_UP, restMore, restWords, weeksAhead, weeksBehind } from '../../src/lib/planrest.js'
 
 // A plan that is under way, checked against what was really run. Every plan and runner is invented.
 const done = { how: 'done' }
@@ -58,6 +58,105 @@ describe('the rest of a plan', () => {
     const answer = rest(4, { 1: done, 2: done, 3: none })
     assert.ok(answer.words.includes(AFTER_WEEK_OFF) && answer.words.includes(NO_MAKING_UP))
     assert.ok(rest(4, { 1: done, 2: done, 3: done }, 'well').words.includes(AFTER_ILLNESS))
+  })
+
+  it('well again after an illness: no distance and no long run in the first week back, in any answer', () => {
+    let seed = 11
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+    const pick = (list) => list[Math.floor(random() * list.length)]
+    const seen = { back: 0, other: 0 }
+    for (let round = 0; round < 600; round++) {
+      const weeks = 4 + Math.floor(random() * 12)
+      const named = random() < 0.7
+      const day = (name) => (named ? `${name} ` : '')
+      const long = () => `${6 + Math.floor(random() * 25)} km`
+      const text = Array.from({ length: weeks }, (_, i) =>
+        `Week ${i + 1}: ${[pick([`${day('Tue')}5 km`, 'Tue hill repeats 45 min', null]), pick([`${day('Thu')}9 km tempo`, null]), `${day('Sun')}${long()}${i === weeks - 1 && random() < 0.5 ? ' race' : ''}`].filter(Boolean).join(', ')}`).join('\n')
+      const from = 2 + Math.floor(random() * (weeks - 1))
+      const past = Object.fromEntries(Array.from({ length: weeks }, (_, i) => [i + 1, pick([done, done, none, ran(String(3 + Math.floor(random() * 15)))])]))
+      const of = check(text, { beside: 'longest' })
+      const answer = buildRest(of, { from, past, feeling: 'well', start: '10', lastRun: '2026-12-25', date: '2027-01-02' })
+      const about = `${text}\n${from} ${JSON.stringify(past)}`
+      assert.ok(answer.state, about)
+      // The warning stands with the answer, above every distance, and in what is copied.
+      assert.ok(restWords(answer).includes(AFTER_ILLNESS), about)
+      assert.doesNotMatch(restWords(answer).join(' '), /\d ?km|carry on/i, about)
+      assert.equal(answer.changed, '', about)
+      for (const line of [...answer.next.map((run) => run.text), ...answer.later, ...answer.notes.flatMap((note) => note.lines)]) {
+        if (new RegExp(`Week ${from}\\b`).test(line)) assert.doesNotMatch(line, /\d ?km/, `${about}\n${line}`)
+      }
+      if (answer.state === 'back') {
+        seen.back++
+        assert.equal(answer.next.length + answer.later.length + answer.notes.length, 0)
+      } else {
+        seen.other++
+        assert.ok(answer.copied.indexOf(AFTER_ILLNESS) < answer.copied.indexOf('The next two weeks:'), about)
+        const [, ahead] = answer.copied.split('The next two weeks:')
+        for (const line of ahead.split('\n')) if (new RegExp(`Week ${from}\\b`).test(line)) assert.doesNotMatch(line, /\d ?km/, about)
+      }
+    }
+    assert.ok(seen.back > 30 && seen.other > 300, JSON.stringify(seen))
+  })
+
+  it('two weeks ill: the warning is there, and a race near it is talked over', () => {
+    const answer = rest(5, { 1: done, 2: done, 3: none, 4: none }, 'well')
+    assert.deepEqual([answer.state, restWords(answer).includes(AFTER_ILLNESS)], ['back', true])
+    assert.ok(restMore(answer).some((line) => line.startsWith('The race is in week 6. A shorter race, a later one, or planned walk breaks')))
+    assert.ok(!restWords(rest(5, { 1: done, 2: done, 3: none, 4: none })).includes(AFTER_ILLNESS))
+  })
+
+  it('after a week off the limit goes up one step for the week, and the caution stands above the list', () => {
+    const of = check('Week 1: Sun 10 km\nWeek 2: Sun 10 km\nWeek 3: Tue 11 km, Thu 12 km, Sun 13 km\nWeek 4: Sun 13 km\nWeek 5: Sun 10 km')
+    const answer = rest(3, { 1: done, 2: none }, 'fine', check('Week 1: Sun 10 km\nWeek 2: Sun 10 km\nWeek 3: Tue 11 km, Thu 12 km, Sat 13 km\nWeek 4: Sun 13 km\nWeek 5: Sun 10 km'))
+    assert.deepEqual(answer.next.slice(0, 3).map((run) => run.text), ['Week 3, Tuesday: 11.0 km, as planned', 'Week 3, Thursday: 11.0 km, not 12.0 km', 'Week 3, Saturday: 11.0 km, not 13.0 km'])
+    assert.match(answer.headline, /^3 runs ahead are too far now/)
+    assert.ok(restWords(answer).includes(AFTER_WEEK_OFF) && !restMore(answer).includes(AFTER_WEEK_OFF))
+    assert.equal(rest(3, { 1: done, 2: none }, 'fine', buildCheck({ text: answer.changed, longest: '10' })).changed, '')
+    assert.equal(rest(3, { 1: done, 2: done }, 'fine', of).next[0].text, 'Week 3, Tuesday: 11.0 km, as planned')
+  })
+
+  it('hard sessions wait after a week off, and a session with no distance is not dropped', () => {
+    const week = (number) => `Week ${number}: Tue hill repeats 45 min, Thu 10 km tempo, Sat 6 km easy, Sun 15 km`
+    const answer = rest(4, { 1: done, 2: done, 3: none }, 'fine', check([1, 2, 3, 4, 5, 6].map(week).join('\n')), '15')
+    assert.deepEqual(answer.next.map((run) => run.text), [
+      'Week 4, Tuesday: a hard session in your plan. Leave it for later.', 'Week 4, Thursday: a hard session in your plan. Leave it for later.', 'Week 4, Saturday: 6.0 km, as planned', 'Week 4, Sunday: 15.0 km, as planned',
+      'Week 5, Tuesday: no distance in your plan, so not checked.', 'Week 5, Thursday: 10.0 km, as planned', 'Week 5, Saturday: 6.0 km, as planned', 'Week 5, Sunday: 15.0 km, as planned',
+    ])
+  })
+
+  describe('one week with no run in a plan that names no days', () => {
+    const of = check(Array.from({ length: 8 }, (_, i) => `Week ${i + 1}: long run ${10 + i} km`).join('\n'))
+    const past = { 1: done, 2: done, 3: done, 4: none }
+    const asked = (lastRun, more = {}) => buildRest(of, { from: 5, past, feeling: 'fine', start: '10', lastRun, date: '2027-01-02', ...more })
+    it('asks when the last run was, and says nothing of two weeks before that is known', () => {
+      const open = asked('')
+      assert.deepEqual([open.asksLast, open.waitsFor, open.state], [true, 'last', null])
+      const unsure = asked('unsure')
+      assert.deepEqual([unsure.state, unsure.next.length], ['back', 0])
+      assert.match(unsure.basis, /^You may have gone two weeks with no run/)
+    })
+    it('two weeks ago is a break, and one day less is none', () => {
+      const back = asked('2026-12-19')
+      assert.equal(back.state, 'back')
+      assert.match(back.basis, /^After two weeks or more with no run/)
+      const answer = asked('2026-12-20')
+      assert.equal(answer.next[0].text, 'Week 5: 13.2 km, not 14.0 km')
+      assert.ok(answer.words.some((line) => /^This counts on a run before Sunday,? 3 January\./.test(line)), answer.words.join())
+      assert.equal(asked('2027-01-03').lastBad, 'That day is still to come.')
+    })
+    it('with the day the plan started, the day has to agree with the answers', () => {
+      // Week 1 began on Monday 30 November, so week 3 ends on 20 December and today is in week 5.
+      const calendar = { today: 33, weekday: 0 }
+      assert.equal(asked('2026-12-20', calendar).state, 'changed')
+      assert.match(asked('2026-12-23', calendar).lastBad, /not in week 3/)
+      assert.equal(asked('2026-12-18', calendar).state, 'back')
+    })
+    it('is not asked where the days are known, or cannot matter', () => {
+      assert.equal(rest(4, { 1: done, 2: done, 3: none }).asksLast, false)
+      assert.equal(asked('', { past: { ...past, 4: done } }).asksLast, false)
+      const two = asked('', { past: { 1: done, 2: done, 3: none, 4: none } })
+      assert.deepEqual([two.asksLast, two.state], [false, 'back'])
+    })
   })
 
   it('ill or in pain: no distance at all', () => {
@@ -124,6 +223,31 @@ describe('the rest of a plan', () => {
       assert.equal(weeksBehind(check(lines), 3), weeksBehind(check(lines.replace('13 km', '12 km')), 3))
       assert.notEqual(weeksBehind(check(lines), 3), weeksBehind(check(lines.split('\n').slice(1).join('\n')), 3))
     })
+    it('an answer comes back with its own week, on the same day and for the same lines only', () => {
+      const of = check(sundays(10, 11, 12, 13, 14))
+      const today = '2027-01-02'
+      const given = { 1: done, 2: ran('8'), 3: none, 4: ran('6.5') }
+      const back = moveWeek({ past: given, aside: null, from: 5, to: 3, check: of, today })
+      assert.deepEqual(back.past, { 1: done, 2: ran('8') })
+      assert.deepEqual(back.aside.past, { 3: none, 4: ran('6.5') })
+      const four = moveWeek({ past: { ...back.past, 2: ran('9') }, aside: back.aside, from: 3, to: 4, check: of, today })
+      assert.deepEqual(four.past, { 1: done, 2: ran('9'), 3: none })
+      const five = moveWeek({ ...four, from: 4, to: 5, check: of, today })
+      assert.deepEqual(five, { past: { ...given, 2: ran('9') }, aside: null })
+      const nowhere = moveWeek({ past: given, aside: null, from: 5, to: null, check: of, today })
+      assert.deepEqual(nowhere.past, {})
+      assert.deepEqual(moveWeek({ ...nowhere, from: null, to: 5, check: of, today }).past, given)
+      assert.deepEqual(moveWeek({ ...back, from: 3, to: 5, check: of, today: '2027-01-03' }).past, back.past)
+      assert.deepEqual(moveWeek({ ...back, from: 3, to: 5, check: check(sundays(10, 11, 12, 9, 14)), today }).past, back.past)
+    })
+    it('says why when longer runs from before a break do not count, and only then', () => {
+      const of = check(sundays(14, 16, 18, 20, 22, 24, 26, 20))
+      const after = (past) => rest(6, { 1: done, 2: done, 3: done, ...past }, 'fine', of).words.includes(BREAK_RULE)
+      assert.equal(after({ 4: none, 5: ran('8') }), true)
+      assert.equal(after({ 4: ran('8'), 5: ran('8') }), false)
+      assert.equal(after({ 4: none, 5: done }), false)
+      assert.equal(after({ 4: done, 5: done }), false)
+    })
     it('asks about first and last weeks that it could not read, and for a distance in them', () => {
       const of = check(sundays('50 min', '50 min', '50 min', 10, 11, 12, 12, '40 min'))
       assert.deepEqual(rest(5, {}, 'fine', of).asked.map(({ week }) => week), [1, 2, 3, 4])
@@ -184,6 +308,10 @@ describe('a plan kept in the browser', () => {
     assert.deepEqual(readKept(), plan)
     keep({ ...plan, reminder: 'a1'.repeat(16) })
     assert.equal(readKept().reminder, 'a1'.repeat(16))
+    keep({ ...plan, lastRun: 'unsure' })
+    assert.equal(readKept().lastRun, 'unsure')
+    keep({ ...plan, lastRun: 'x' })
+    assert.deepEqual(readKept(), plan)
     keep({ ...plan, reminder: 'x\r\nATTENDEE:y' })
     assert.deepEqual(readKept(), plan, 'a name we did not make is no name')
     for (const bad of ['{', '[]', '{"v":2,"text":"x"}', '{"v":1,"text":""}']) { store.set('stride-plan', bad); assert.equal(readKept(), null) }

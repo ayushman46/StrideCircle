@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 
-/** A distance in kilometres: a well with the unit inside it. */
+/** A distance in kilometres: a well with the unit inside it. The unit makes way for one that is typed: never "9 mi km". */
 const KmField = ({ label, hint, value, onChange, error }) => {
   const id = useId()
   // A page can stand in the HTML before its scripts have run (the front page does), and somebody may have typed a
@@ -33,9 +33,11 @@ const KmField = ({ label, hint, value, onChange, error }) => {
           aria-invalid={error ? true : undefined}
           aria-describedby={[hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined}
         />
-        <span className="unit" aria-hidden="true">
-          km
-        </span>
+        {!/\d\s*[a-z]/i.test(value) && (
+          <span className="unit" aria-hidden="true">
+            km
+          </span>
+        )}
       </div>
       {error && (
         <p className="field-error" id={`${id}-error`} role="alert">

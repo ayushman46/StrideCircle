@@ -5,7 +5,7 @@
   attribute. Whatever depends on the data (how far along a lane, how wide a band) is an SVG geometry attribute set
   by the component: x, width, cx, r, offset, as a percentage of the drawing. Whatever does not is a class in this
   file. Lengths inside a drawing are in px, because SVG attributes are: the figures a drawing shows are always
-  repeated beside it as ordinary text, which does grow with the reader's text size.
+  repeated beside it as ordinary text, which does grow with the reader's text size. The flag on a lane grows too.
 */
 
 /* ------------------------------------------------------------------ the lane: how far, the limit, the plan */
@@ -24,6 +24,8 @@
 /* Flag on top, the track under it, and room below for the pin to stand proud. */
 .lane-stage {
   position: relative;
+  /* Room for what a larger text size adds to the flag. Nothing at the usual size. */
+  margin-top: max(0px, 1.625rem - 26px);
   height: 80px;
 }
 
@@ -82,13 +84,18 @@
   overflow: visible;
 }
 
+/* Its foot stays where it is at every text size. */
+.lane-flag g {
+  transform: translateY(calc(26px - 1.625rem));
+}
+
 .lane-flag rect {
   fill: var(--ink);
 }
 
 .lane-flag text {
   fill: var(--surface);
-  font-size: 13px;
+  font-size: var(--text-xs);
   font-weight: var(--weight-medium);
 }
 

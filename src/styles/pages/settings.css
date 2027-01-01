@@ -87,3 +87,94 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
+
+/* ------------------------------------------------------------------ groups, and what was saved */
+
+/* More air between the groups than inside them. */
+.settings-page {
+  --stack: var(--space-6);
+}
+
+.settings-page .page-intro {
+  padding-bottom: 0;
+}
+
+.settings-page .card > .title {
+  margin-bottom: var(--space-1);
+}
+
+.settings-page .saved-words .value {
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-page .saved-words .saved {
+  animation: arrive var(--dur-arrive) var(--ease-settle) both;
+}
+
+.settings-page .saved-words .saved svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+/* "Change" is a small control of its own, not loose coloured words at the end of a row. */
+.settings-page .saved-head > .change {
+  justify-content: center;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  transition: background-color var(--dur-press) var(--ease-soft);
+}
+
+@media (hover: hover) {
+  .settings-page .saved-head > .change:hover {
+    background: var(--accent-soft-press);
+  }
+}
+
+.settings-page .saved-head > .change:active {
+  background: var(--accent-soft-press);
+}
+
+/* ------------------------------------------------------------------ deleting, set apart */
+
+/* Well below the download, under its own rule, and the words that say what is lost sit on the caution tint. */
+.settings-page .drawer.danger {
+  margin-top: var(--space-5);
+  border-top-color: var(--caution-line);
+}
+
+.settings-page .drawer.danger[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+.settings-page .delete-form {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--caution-soft);
+}
+
+.settings-page .delete-form .actions {
+  justify-content: flex-start;
+}
+
+.settings-page .drawer.danger ~ .small {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+@media (forced-colors: active) {
+  .settings-page .delete-form {
+    border: 1px solid CanvasText;
+  }
+
+  .settings-page .saved-head > .change {
+    border: 1px solid ButtonText;
+  }
+}

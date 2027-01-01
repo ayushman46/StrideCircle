@@ -80,20 +80,28 @@ describe('sessions and cookies', () => {
     assert.equal(verifySession(`${token}.extra`, SECRET, 1500), null)
   })
 
-  it('limits every cookie to its path, and clears it with the same settings', () => {
+  it('gives each cookie the path its name needs, and clears it with the same settings', () => {
     const value = sessionCookie('u1', { secret: SECRET, secure: true, nowMs: 0 })
-    assert.match(value, /^sc_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/)
-    assert.equal(clearSessionCookie({ secure: true }), 'sc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure')
+    assert.match(value, /^__Host-sc_session=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/)
+    assert.equal(clearSessionCookie({ secure: true }), '__Host-sc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure')
+    assert.equal(clearSessionCookie({ secure: false }), 'sc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0')
     assert.equal(
       oauthCookie('sealed', { secure: true, maxAgeSec: 600 }),
-      'sc_oauth=sealed; Path=/api/connect; HttpOnly; SameSite=Lax; Max-Age=600; Secure',
+      '__Host-sc_oauth=sealed; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure',
     )
-    assert.equal(clearOauthCookie({ secure: true }), 'sc_oauth=; Path=/api/connect; HttpOnly; SameSite=Lax; Max-Age=0; Secure')
+    assert.equal(clearOauthCookie({ secure: true }), '__Host-sc_oauth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure')
     assert.doesNotMatch(clearOauthCookie({ secure: false }), /Secure/)
   })
 
   it('reads the first of two cookies with one name, the one for the narrower path', () => {
     assert.deepEqual(parseCookies('a=1; a=2;=x; nothing; b = two ; c=%E0%A4%A; d=x%3Dy'), { a: '1', b: 'two', c: '%E0%A4%A', d: 'x=y' })
+  })
+
+  it('does not read another name as one of ours: a browser lets a sibling site plant such a name', () => {
+    for (const odd of ['\u00a0', '\u2000', '\ufeff', '\v', '\f']) {
+      const cookies = parseCookies(`${odd}__Host-sc_session=planted; __Host-sc_session=ours`)
+      assert.equal(cookies['__Host-sc_session'], 'ours', JSON.stringify(odd))
+    }
   })
 
   it('renews a session once it is more than a day old', () => {

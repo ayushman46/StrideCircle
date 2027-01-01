@@ -9,19 +9,20 @@ import { createHash, randomBytes } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import http from 'node:http'
-import { isIP } from 'node:net'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
-import { settingProblems } from '../scripts/check-deploy.js'
 import { hostName, UNNAMED_HOST } from '../shared/host.js'
 import { createApp } from './app.js'
-import { isProduction, readSwitch } from './lib/config.js'
-import { parseCookies, SESSION_COOKIE } from './lib/session.js'
+import { createAddressReader } from './lib/address.js'
+import { isProduction, readSwitch, settingProblems } from './lib/config.js'
+import { parseCookies, sessionCookieName } from './lib/session.js'
 import { listProviders } from './providers/index.js'
 import { WEBHOOK_LIMIT_BYTES } from './routes/system.js'
+
+export { createAddressReader }
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 
@@ -129,29 +130,6 @@ const loadPages = async (dir) => {
   return { files, app, front, drawn: !front.bodies.identity.equals(app.bodies.identity) }
 }
 
-const cleanIp = (value) => {
-  const text = (value ?? '').trim().replace(/^::ffff:(?=\d+\.)/i, '')
-  return isIP(text) ? text : null
-}
-
-/**
- * Reads TRUST_PROXY and returns a function that finds the visitor's address.
- * Empty: headers are ignored, because without a proxy the visitor wrote them. A number: that many proxies add to
- * X-Forwarded-For, counted from the end, because a visitor can only write at the start. A header name: the proxy sets that header itself.
- */
-export const createAddressReader = (setting) => {
-  const text = (setting ?? '').trim().toLowerCase()
-  const hops = /^[1-9]$/.test(text) ? Number(text) : 0
-  const header = /^[a-z0-9]+(-[a-z0-9]+)+$/.test(text) ? text : null
-  if (text && text !== '0' && text !== 'false' && !hops && !header) {
-    throw new Error('TRUST_PROXY must be the number of proxies in front of this server, or the name of the header that holds the visitor\'s address.')
-  }
-  return (req) => {
-    const forwarded = hops ? cleanIp((req.headers['x-forwarded-for'] ?? '').split(',').at(-hops)) : header && cleanIp(req.headers[header])
-    return forwarded || cleanIp(req.socket.remoteAddress) || 'unknown'
-  }
-}
-
 /** NIGHTLY_SYNC: empty or `false` is off, `true` is the hour in vercel.json, `HH:MM` is another time. Always UTC. */
 export const readNightly = (setting) => {
   const text = (setting ?? '').trim().toLowerCase()
@@ -228,7 +206,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     // not: an old page that asks for a script that is gone must see an error, not a page.
     // Two exceptions, as in vercel.json: whoever has no session cookie gets front.html at "/", and Plan check is in `files`.
     const isPage = pathname.split('/').every((part) => /^[\w-]*$/.test(part))
-    const isStranger = pathname === '/' && !Object.hasOwn(parseCookies(req.headers.cookie), SESSION_COOKIE)
+    const isStranger = pathname === '/' && !Object.hasOwn(parseCookies(req.headers.cookie), sessionCookieName(production))
     const file = files.get(pathname) ?? (isPage ? (isStranger ? frontPage : emptyPage) : null)
     if (!file) return sendError(req, res, 404, 'not_found', 'There is nothing at this address.')
     res.setHeader('Cache-Control', file.cache)

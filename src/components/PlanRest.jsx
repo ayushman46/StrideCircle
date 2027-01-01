@@ -1,7 +1,7 @@
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { AFTER_BREAK, GUIDE_IS, showDist } from '../lib/plancheck.js'
 import { startWords, weekWords } from '../lib/planfill.js'
-import { AFTER_ILLNESS, FEELINGS, HOW, NOT_NOW, spanOf, weeksAhead } from '../lib/planrest.js'
+import { FEELINGS, HOW, restLines, restMore, spanOf, weeksAhead } from '../lib/planrest.js'
 import { glue } from '../lib/words.js'
 import Choices from './Choices.jsx'
 
@@ -57,6 +57,7 @@ const PastWeek = ({ item, found, unit, onAnswer }) => {
 /** What is still to be answered, by name: an empty box further up is easily missed. */
 function waitWords(rest, start, first) {
   if (rest.waitsFor === 'start') return `One more answer above: the day week ${first} started. Without it we cannot tell how long ago your runs were.`
+  if (rest.waitsFor === 'last') return 'One more answer above: the day of your last run. The plan does not say how long ago it was.'
   if (rest.waitsFor === 'feeling') return 'One more question above: how are you now?'
   if (rest.waitsFor === 'day') return 'No answer yet: the day and the week do not fit together.'
   if (rest.waitsFor !== 'weeks') return ''
@@ -67,12 +68,76 @@ function waitWords(rest, start, first) {
   return `Answer each question above. ${missing ? `Still missing: ${missing}.` : ''}`.trim()
 }
 
+/** Asked only where the plan cannot tell how long the break was. */
+const LastRun = ({ value, bad, today, onChange }) => {
+  const id = useId()
+  const isUnsure = value === 'unsure'
+  return (
+    <div className="field">
+      <label htmlFor={id}>When was your last run?</label>
+      <p className="hint" id={`${id}-hint`}>
+        Your plan does not tell us how long your break is, and two weeks with no run change the answer.
+      </p>
+      <input
+        id={id}
+        className="input"
+        type="date"
+        max={today}
+        disabled={isUnsure}
+        value={isUnsure ? '' : value}
+        aria-invalid={bad ? true : undefined}
+        aria-describedby={`${id}-hint${bad ? ` ${id}-error` : ''}`}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {bad && (
+        <p className="field-error" id={`${id}-error`} role="alert">
+          {bad}
+        </p>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={isUnsure} onChange={(event) => onChange(event.target.checked ? 'unsure' : '')} />
+        <span>I am not sure</span>
+      </label>
+    </div>
+  )
+}
+
+/**
+ * Says that the answer has arrived while it is still below the window, and goes there when it is pressed. Nothing moves
+ * by itself: the runner may still be typing.
+ */
+const SeeAnswer = ({ answerRef }) => {
+  const [isBelow, setIsBelow] = useState(false)
+  useEffect(() => {
+    // The answer counts as seen once its first line stands clear of the button and of the bar of the site.
+    const watcher = new IntersectionObserver(([{ isIntersecting, boundingClientRect }]) => setIsBelow(!isIntersecting && boundingClientRect.top > 0), { rootMargin: '0px 0px -140px 0px' })
+    watcher.observe(answerRef.current)
+    return () => watcher.disconnect()
+  }, [answerRef])
+  const go = () => {
+    const isStill = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    answerRef.current.focus({ preventScroll: true })
+    answerRef.current.scrollIntoView({ behavior: isStill ? 'instant' : 'smooth', block: 'start' })
+  }
+  return (
+    <div className="rest-see">
+      {isBelow && (
+        <div>
+          <button type="button" className="button compact" onClick={go}>
+            See your answer
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
  * The part of Plan check for a plan that is already under way. `rest` is what buildRest made of the answers;
- * `children` are the buttons that copy it or keep it, which belong to the page. So does `filesPart`, where run files are
+ * `children` are the buttons that copy it, and `keepPart` the one that keeps it, which belong to the page. So does `filesPart`, where run files are
  * chosen; `notices` say that the calendar does not fit the chosen week or the answers; `found` is what they say (fillFromRuns).
  */
-const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notices, filesPart, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onNextWeek, children }) => {
+const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notices, filesPart, keepPart, lastRun, today, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onLastRun, onNextWeek, children }) => {
   const weekId = useId()
   const startId = useId()
   const weeks = weeksAhead(check)
@@ -145,6 +210,7 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
       {rest.asked.map((item) => (
         <PastWeek key={item.week} item={item} found={found?.weeks[item.week]} unit={check.unit} onAnswer={onAnswer} />
       ))}
+      {rest.asksLast && <LastRun value={lastRun} bad={rest.lastBad} today={today} onChange={onLastRun} />}
       {from !== null && (
         <Choices
           legend="How are you now?"
@@ -159,12 +225,11 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
         {from === null ? '' : waitWords(rest, start, first)}
       </p>
 
+      {rest.headline && <SeeAnswer answerRef={answerRef} />}
       <div className="rest-answer" ref={answerRef} tabIndex={-1} aria-live="polite">
         {rest.headline && <h3 className="voice second">{glue(rest.headline)}</h3>}
-        {rest.state === 'bad' && NOT_NOW.lines.map((line) => <p key={line}>{line}</p>)}
-        {answered && <p>{glue(rest.basis)}</p>}
-        {/* Said with the answer: "carry on" alone is not all of it after an illness. */}
-        {answered && rest.words.includes(AFTER_ILLNESS) && <p>{glue(AFTER_ILLNESS)}</p>}
+        {/* After an illness, what to do is said with the answer: "carry on" alone is not all of it. */}
+        {restLines(rest).map((line) => <p key={line}>{glue(line)}</p>)}
         {answered && rest.state !== 'done' && <p className="muted small">{glue(GUIDE_IS)}</p>}
       </div>
       {answered && (
@@ -197,11 +262,12 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
               ))}
             </section>
           ))}
-          {rest.words.filter((line) => line !== AFTER_ILLNESS).map((line) => (
+          {restMore(rest).map((line) => (
             <p key={line}>{glue(line)}</p>
           ))}
           {rest.state === 'back' && <p className="caution-note">{AFTER_BREAK}</p>}
           {children}
+          {keepPart}
           {rest.state !== 'done' && (
             <button type="button" className="button tonal compact" onClick={onNextWeek}>
               I have finished week {from}
@@ -209,6 +275,8 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
           )}
         </>
       )}
+      {/* The questions left can wait: what is kept is what was answered. */}
+      {from !== null && !rest.state && keepPart}
     </section>
   )
 }

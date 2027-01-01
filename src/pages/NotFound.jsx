@@ -31,6 +31,9 @@ const NotFound = () => {
           <Link className="button" to="/">
             Go to the start
           </Link>
+          <Link className="button tonal" to="/plan-check">
+            Check your plan
+          </Link>
         </div>
       </section>
     </div>
