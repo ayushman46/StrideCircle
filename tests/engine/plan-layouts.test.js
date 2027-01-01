@@ -252,6 +252,13 @@ describe('a distance that is not a run of this runner is never read as one', () 
     assert.ok(read > 0.98 * all, `${read} of ${all}`)
   })
 
+  test('a part that is added on a hill or a trail is run, and what was added since last week is not', () => {
+    const runs = (line) => readPlan(`Week 1: Mon 5 km\nWeek 2: ${line}`).rows.filter((row) => row.dist !== null).slice(1).map((row) => row.dist)
+    assert.deepEqual(runs('Tue 8 km easy + 4 km on hills (12 km total)'), [12])
+    for (const end of ['on trail', 'from home', 'over the hills', 'on the track']) assert.deepEqual(runs(`Sun 10 km road + 6 km ${end}`), [10, 6], end)
+    for (const end of ['on last week', 'from last week', 'over the previous week', 'vs last time', 'on the week before']) assert.deepEqual(runs(`Sun 12 km + 2 km ${end}`), [12], end)
+  })
+
   test('each of those words is no slower than the rest', () => {
     for (const piece of ['if missed, 5 ', '. If 5 km, 6 ', 'A 5 km / B ', 'Group 1 5 km ', 'Ola 5 km, ', 'same as 5 km ', 'make it 5 km ', 'Next week: 5 km\n', 'HALF GROUP\nWeek 1: 5 km\n', 'Week 1 - 5\n', 'W1 5 ', 'Sat 5 km or ', '5 km to ', 'twice ', '(x2) 5 km ', 'a, b, c\n', '1, 5, 6\n']) {
       const text = `Week 1\nTue 5 km\n${piece.repeat(MAX_CHARS)}`.slice(0, MAX_CHARS)
