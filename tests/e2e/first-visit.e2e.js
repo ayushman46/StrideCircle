@@ -47,7 +47,7 @@ test('first visit: a screen reader is told the name of the page after every move
   await expect(pageName(page)).toHaveText('Privacy')
   // The front page has no name of its own in its title, and is still announced.
   await page.getByRole('banner').getByRole('link', { name: 'Stride Circle' }).click()
-  await expect(pageName(page)).toHaveText('Stride Circle: how far is safe to run today?')
+  await expect(pageName(page)).toHaveText('Stride Circle: a second opinion on how far to run today')
   await page.goBack()
   await expect(pageName(page)).toHaveText('Privacy')
 })

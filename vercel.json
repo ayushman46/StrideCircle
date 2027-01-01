@@ -22,6 +22,14 @@
       "destination": "/front.html"
     },
     {
+      "source": "/plan-check",
+      "destination": "/plan-check.html"
+    },
+    {
+      "source": "/plan-check/",
+      "destination": "/plan-check.html"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/app.html"
     }

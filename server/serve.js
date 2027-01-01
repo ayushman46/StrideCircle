@@ -63,8 +63,9 @@ const TYPES = {
   '.webp': 'image/webp',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.xml': 'application/xml; charset=utf-8',
 }
-const COMPRESSIBLE = new Set(['.css', '.html', '.js', '.json', '.svg', '.txt', '.webmanifest'])
+const COMPRESSIBLE = new Set(['.css', '.html', '.js', '.json', '.svg', '.txt', '.webmanifest', '.xml'])
 const COMPRESS_FROM_BYTES = 1024
 
 const brotli = promisify(zlib.brotliCompress)
@@ -109,16 +110,22 @@ const loadPages = async (dir) => {
       bodies: { identity: body, br: packed && (await compress.br(body, 5)), gzip: packed && (await compress.gzip(body)) },
     })
   }
-  // The build leaves two pages and no index.html: vite.config.js, drawnFront, says why.
+  // The build leaves three pages and no index.html: vite.config.js, drawnFront, says why.
   const app = files.get('/app.html')
   const front = files.get('/front.html')
-  if (!app || !front) throw new Error(`There is no built site in ${dir}. Run "npm run build" first.`)
+  const planCheck = files.get('/plan-check.html')
+  if (!app || !front || !planCheck) throw new Error(`There is no built site in ${dir}. Run "npm run build" first.`)
   // A new version has new file names, so an old copy of a page would ask for files that are gone.
   app.cache = 'no-store'
   front.cache = 'no-store'
-  // Neither has an address of its own.
+  planCheck.cache = 'no-store'
+  // None has an address of its own.
   files.delete('/app.html')
   files.delete('/front.html')
+  files.delete('/plan-check.html')
+  // The same empty page with a head of its own, for a shared link. At these addresses, as in vercel.json. A test compares them.
+  files.set('/plan-check', planCheck)
+  files.set('/plan-check/', planCheck)
   return { files, app, front, drawn: !front.bodies.identity.equals(app.bodies.identity) }
 }
 
@@ -219,7 +226,7 @@ export const createSite = async ({ env: given = process.env, distDir = DIST, app
     }
     // Pages are drawn in the browser, so any address without a file ending gets the empty page. A missing file does
     // not: an old page that asks for a script that is gone must see an error, not a page.
-    // The front page is the one exception, as in vercel.json: whoever has no session cookie gets front.html.
+    // Two exceptions, as in vercel.json: whoever has no session cookie gets front.html at "/", and Plan check is in `files`.
     const isPage = pathname.split('/').every((part) => /^[\w-]*$/.test(part))
     const isStranger = pathname === '/' && !Object.hasOwn(parseCookies(req.headers.cookie), SESSION_COOKIE)
     const file = files.get(pathname) ?? (isPage ? (isStranger ? frontPage : emptyPage) : null)
