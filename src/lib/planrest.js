@@ -1,7 +1,7 @@
 // The rest of a plan that is already under way: the weeks ahead, checked against what was really run. Every sentence of
 // that part of the page is made here. Nothing is stored here (see plankeep.js) and nothing is sent.
 import { checkPlan, WEEKS_BACK } from '../../shared/engine/plan-check.js'
-import { WHY } from '../../shared/engine/plan-read.js'
+import { KM_PER_MILE, WHY } from '../../shared/engine/plan-read.js'
 import { CANNOT_JUDGE, planLevel } from '../../shared/engine/safe.js'
 import { OWN_LIMITS } from './own.js'
 import { AFTER_BREAK, changeLine, fitWords, GUIDE, KNOCK_ON, NOT_CHECKED, parseDist, planWithChanges, showDist, unguidedLine, whenOf } from './plancheck.js'
@@ -100,6 +100,29 @@ export function weeksAhead(check) {
   return Array.from({ length: Math.max(0, last - first) }, (_, i) => first + 1 + i)
 }
 
+/** Metres in the unit of the plan, to two digits and never rounded up. */
+export const inUnit = (metres, unit) => Math.floor(metres / (unit === 'mi' ? KM_PER_MILE * 10 : 10) + 1e-6) / 100
+
+/**
+ * Runs from files, `[day, metres]`, as `[day, distance]` with the answer that stands in the box as the longest of them. The
+ * runner may have put it right: then it keeps its day, and none of the others is longer.
+ */
+export function runsWith(runs, dist, unit) {
+  const most = Math.max(...runs.map(([, metres]) => metres))
+  const at = runs.findLastIndex(([, metres]) => metres === most)
+  return runs.map(([day, metres], i) => [day, i === at ? dist : Math.min(dist, inUnit(metres, unit))])
+}
+
+/** The weeks we ask about: those behind the next one that can still hold a run that counts. */
+export function weeksAsked(check, from) {
+  const { first } = spanOf(check)
+  const since = Math.max(first, from - WEEKS_BACK)
+  return Array.from({ length: Math.max(0, from - since) }, (_, i) => since + i)
+}
+
+/** Whether a run from the 30 days before the plan can still count. */
+export const countsStart = (check, from) => from - spanOf(check).first < WEEKS_BACK
+
 const many = (count) => (count === 1 ? '1 run ahead is' : `${count} runs ahead are`)
 
 /** One run of the next two weeks: what to run, and what the plan said when that is not the same. */
@@ -109,43 +132,54 @@ export const nextLine = (run, unit) =>
 /**
  * buildRest(check, { from, past, feeling, start }) -> { asked, waitsFor, state, headline, basis, next, later, notes, words, changed, copied }
  *
- * `from` is the first week that was not started. `past[week]` is `{ how: 'done' | 'other' | 'none', typed }`. Only the weeks
+ * `from` is the first week that was not started. `past[week]` is `{ how: 'done' | 'other' | 'none', typed, file }`, `file` when it came from run files
+ * (planfill.js). An answer that files know the days of also has `first` and `runs`, and `startRuns` are those of the days before
+ * the plan. `weekday` and `today` (counted from the plan's first day, null when that day is not known) say what day it is. Answers from files wait for that day (`waitsFor: 'start'`). Only the weeks
  * that can still count are asked about (`asked`), and none is taken as done without an answer. `start`, as typed, is the
  * longest run of the 30 days before the plan, asked for only while it can count (`asksStart`); 0 is none. It is not the
  * number at the top of the page: that one is about the past 30 days, which here lie inside the plan.
  * `state`: 'bad' (ill or in pain: no distance at all), 'back' (after a break: none either), 'done', 'same', 'notes' (nothing to change, but a
  * run the guide cannot put right) or 'changed'.
  */
-export function buildRest(check, { from, past = {}, feeling = null, start = '' }) {
+export function buildRest(check, { from, past = {}, feeling = null, start = '', startRuns = null, weekday = 0, today = null }) {
   const none = { asked: [], asksStart: false, startBad: false, waitsFor: null, state: null, headline: null, basis: null, next: [], later: [], notes: [], words: [], changed: '', copied: '' }
   if (feeling === 'bad') return { ...none, state: 'bad', headline: NOT_NOW.headline }
   if ((!check.result && check.waitsFor !== 'longest') || from === null) return { ...none, waitsFor: 'week' }
   const { unit } = check
   const runs = runsOf(check)
   const { first, last } = spanOf(check)
-  const asksStart = from - first < WEEKS_BACK
+  const asksStart = countsStart(check, from)
   const noStart = /^0(?:[.,]0*)?$/.test(start.trim())
   const longest = asksStart && !noStart ? parseDist(start, OWN_LIMITS, unit) : null
   const startOpen = asksStart && !noStart && longest === null
   const startBad = startOpen && start.trim() !== ''
   const asked = []
   const ran = {}
-  for (let week = Math.max(first, from - WEEKS_BACK); week < from; week++) {
+  const weeks = {}
+  for (const week of weeksAsked(check, from)) {
     const planned = Math.max(0, ...runs.filter((run) => run.week === week).map((run) => run.dist))
-    const { how = null, typed = '' } = past[week] ?? {}
+    const { how = null, typed = '', file = false, first: firstDay, runs: known = null } = past[week] ?? {}
     const dist = how === 'other' ? parseDist(typed, OWN_LIMITS, unit) : null
     if (how === 'none') ran[week] = 0
-    else if (dist !== null) ran[week] = dist
-    asked.push({ week, planned: planned || null, how, typed, bad: how === 'other' && typed.trim() !== '' && dist === null, open: !how || (how === 'other' && dist === null) || (how === 'done' && !planned) })
+    else if (dist !== null) {
+      ran[week] = dist
+      if (known?.length) weeks[week] = { first: firstDay, runs: runsWith(known, dist, unit) }
+    }
+    asked.push({ week, planned: planned || null, how, typed, file, bad: how === 'other' && typed.trim() !== '' && dist === null, open: !how || (how === 'other' && dist === null) || (how === 'done' && !planned) })
   }
   Object.assign(none, { asked, asksStart, startBad })
+  if (today !== null && today < (from - 1 - first) * 7) return { ...none, waitsFor: 'day' }
   if (startOpen || asked.some((week) => week.open)) return { ...none, waitsFor: 'weeks' }
+  // Runs from files stand on real days. Without the day the plan started, nobody can say how long ago they were.
+  const before = longest !== null && startRuns?.length ? runsWith(startRuns, longest, unit) : null
+  if (today === null && (before || Object.keys(weeks).length)) return { ...none, waitsFor: 'start' }
   if (!feeling) return { ...none, waitsFor: 'feeling' }
   if (from > last) return { ...none, state: 'done', ...DONE }
 
   if (!runs.some((run) => run.week >= from)) return { ...none, state: 'done', headline: 'We could not read a distance in the weeks ahead.', basis: 'Add a distance to their lines on this page, and we check them.' }
   const unread = unreadRuns(check)
-  const result = checkPlan({ runs, longest, unit, from, ran, first, unread })
+  const real = today !== null ? { weeks, before, weekday, today } : null
+  const result = checkPlan({ runs, longest, unit, from, ran, first, unread, real })
   if (result.back) return { ...none, state: 'back', ...BACK, words: [BREAK_RULE] }
   const { changes } = result.fit
   const notes = result.runs.map((run) => noteOf(run, unit)).filter(Boolean)
@@ -177,7 +211,7 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '' }
     notes,
     words,
     result,
-    changed: changes.length ? planWithChanges(check, { from, ran, first, unread, longest, result }) : '',
+    changed: changes.length ? planWithChanges(check, { from, ran, first, unread, real, longest, result }) : '',
     edits: editsAfter(check, changes),
   }
   return { ...out, copied: restText(out, check, from) }
@@ -190,9 +224,9 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '' }
 function editsAfter({ rows }, changes) {
   const fitOf = new Map(changes.map((run) => [run.id, run.fit]))
   return Object.fromEntries(rows.filter((row) => row.edited).map((row) => {
-    const { dist: typed, ...edit } = row.edit
+    const { dist: typed, unit, early, ...edit } = row.edit
     if (row.badEdit) return [row.id, row.edit]
-    return [row.id, row.at || typed === undefined ? edit : { ...edit, dist: String(fitOf.get(row.id) ?? typed) }]
+    return [row.id, row.at || typed === undefined ? edit : { ...edit, ...(unit && { unit, early }), dist: String(fitOf.get(row.id) ?? typed) }]
   }))
 }
 

@@ -1,4 +1,4 @@
-import { buildRunFacts } from '../../shared/engine/index.js'
+import { buildRunFacts } from '../engine/facts.js'
 import { MAX_DISTANCE_M, MAX_SEC, MAX_SPEED, positive } from './limits.js'
 
 // Brands often put a place in the activity name ("Bengaluru Running"), so we use our own names.
