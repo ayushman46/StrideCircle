@@ -172,8 +172,9 @@ const Privacy = () => {
           valid one. There are no tracking cookies.
         </p>
         <p>
-          On Plan check you can ask your browser to keep a plan, with how its weeks went. It stays in that browser and is
-          never sent to us. Anyone who uses the browser can see it. It goes when you press Delete there, or clear the
+          On Plan check you can ask your browser to keep a plan, with how its weeks went and the day it started. If you
+          filled those weeks in from run files, the longest distance of each week is kept with them. The files, and the
+          times and places in them, are not kept. All of it stays in that browser and is never sent to us. Anyone who uses the browser can see it. It goes when you press Delete there, or clear the
           site’s data in the browser. “Delete everything” in Settings does not reach it, because we do not have it.
         </p>
       </Part>

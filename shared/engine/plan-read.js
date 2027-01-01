@@ -941,12 +941,13 @@ function weeksApart(one, two) {
   return new Set(found).size === 1 ? Math.max(1, Math.round(found[0] / 7)) : 1
 }
 
-/** "Week of 4 Jan", "w/c Mon 11/01": the first day of the week it names. */
+/** "Week of 4 Jan", "w/c Mon 11/01": the first day of the week it names, or its last (`end`) after "week ending". */
 function weekOf(text) {
-  let len = WEEK_OF.exec(text)[0].length
+  const [said] = WEEK_OF.exec(text)
+  let len = said.length
   len += DAY_LEAD.exec(text.slice(len))?.[0].length ?? 0
   const read = dateAt(text.slice(len))
-  return read ? { len: len + read.len, date: read.date } : null
+  return read ? { len: len + read.len, date: read.date, end: /ending/i.test(said) } : null
 }
 
 // ---- Tables ----------------------------------------------------------------------------------------------------
@@ -1184,7 +1185,7 @@ function weekCuts(line) {
 }
 
 /**
- * readPlan(text, { unit, dateOrder, beside, m }) -> { text, rows, lines, unit, needsUnit, needsM, m, needsDateOrder, needsWeeks, needsBeside, beside, dateOrder, countdown, restarts, cut, rests }
+ * readPlan(text, { unit, dateOrder, beside, m }) -> { text, rows, lines, unit, needsUnit, needsM, m, needsDateOrder, needsWeeks, needsBeside, beside, dateOrder, starts, countdown, restarts, cut, rests }
  *
  * `rows` are in the order of the text. A row with `dist` is a run: `week` (as written, or counted), `pos` (0 to 6,
  * its place in the week, or null when the plan names no day), `dow` (the weekday it names, or null), `when` (its date
@@ -1199,7 +1200,8 @@ function weekCuts(line) {
  * `needsM`: "2.5 m run" may be miles, so the caller asks, and passes `m` as 'miles', 'minutes' or 'metres'.
  * `needsWeeks`: many runs and nothing that says when they are. `countdown`: the plan counts its weeks down ("12 weeks
  * to go"), and the number is what its first week is called; here that week is week 1. `restarts`: the plan starts
- * again at week 1, as after "Month 2", and here the weeks count on.
+ * again at week 1, as after "Month 2", and here the weeks count on. `starts`: `{ week, y, m, d }`, the day a week of a
+ * plan with dates begins on, `y` being null when no year is written. Null when the plan does not say, or says it in two ways.
  */
 export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder = null, beside: askedBeside = null, m = null } = {}) {
   const source = String(text ?? '')
@@ -1212,6 +1214,11 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   // `given` and `givenDate`: a day or a date on a line of its own names the lines under it. `fresh`: the week was named
   // on the line above, so a table that starts here is of that week. `anchor`: the last week named by its first day.
   const ctx = { week: 1, weekSeen: false, given: null, givenDate: null, lastDow: null, marked: false, fresh: false, anchor: null, unplaced: false, full: false, totals: false }
+  // The first week that is named with its first day.
+  let starts = null
+  const begins = (week, date) => {
+    if (date) starts ??= { week, date }
+  }
   // Every place where the text itself names a week, in order.
   const marks = []
   let head = null
@@ -1332,7 +1339,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
         name(table.week)
       } else if (start || !table.labelled) {
         // No number for the week. A row with a number in it is the next one; "Easy, Steady, Long" belongs to the week it stands by.
-        if (start) table.week = weekFrom(start, table.week + 1)
+        if (start) begins((table.week = weekFrom(start, table.week + 1)), start)
         else if (!table.week || cells.some((cell, i) => i !== table.weekCol && /\d/.test(cell.text))) table.week++
         name(table.week)
       }
@@ -1557,7 +1564,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     // The line from its first day on.
     let fromDay = null
     // The date stands behind the week: "Week 1, 4 Jan: ..." is the day the week starts on.
-    let starts = false
+    let isStart = false
     if (listed) {
       rest = rest.replace(NUMBERED, '')
       if (counted.weeks) week = listed
@@ -1587,13 +1594,17 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
         }
         week = Number(m[1])
         rest = range ? '' : after.replace(WEEK_END, '')
+        // "Week 1 (4-10 Jan): ..."
+        const aside = range ? null : /^ ?\(([^()]{0,60})\)/.exec(after)?.[1]
+        if (aside) begins(week, (weekDates(aside) ?? dateAt(aside))?.date)
       } else if (!date && (m = weekDates(rest) ?? (WEEK_OF.test(rest) ? weekOf(rest) : null))) {
         // "4-10 Jan: ...", "Week of 4 Jan: ..."
         week ??= weekFrom(m.date, marks.length ? marks.at(-1) + 1 : 1)
+        if (!m.end) begins(week, m.date)
         rest = rest.slice(m.len)
       } else if (!date && (m = dateAt(rest))) {
         date = m.date
-        starts = week !== null
+        isStart = week !== null
         rest = rest.slice(m.len)
       } else if (group === null && (m = DAYS_AT.exec(rest)) && (m = { len: m[0].length, ...daysAt(tokens(m[0]), 0) })) {
         group = { days: m.days, note: m.note, all: m.all }
@@ -1612,8 +1623,9 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     }
     // "4 Jan: Tue 5 km, Sun 12 km": the date is the week's, not that of its runs.
     const named = date ? tokens(rest).filter((tok) => tok.t === 'word' && DAY_WORDS[tok.w] !== undefined).length + (group ? 1 : 0) : 0
-    if (date && (named > 1 || (starts && (group || tokens(rest).filter((tok) => tok.t === 'num').length > 1)))) {
+    if (date && (named > 1 || (isStart && (group || tokens(rest).filter((tok) => tok.t === 'num').length > 1)))) {
       week ??= weekFrom(date, marks.length ? marks.at(-1) + 1 : 1)
+      begins(week, date)
       date = null
     }
     if (week !== null) {
@@ -1853,7 +1865,10 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   let dateOrder = null
   let needsDateOrder = false
   let lost = false
+  // Weeks that count down were given other numbers, and 04/01 can be two days.
+  let from = starts && !down && head !== 'left' && starts.date.a === undefined ? { week: starts.week, ...starts.date } : null
   if (dated) {
+    from = null
     const open = runs.some((row) => row.date.a !== undefined)
     const fit = () => {
       const dates = runs.map((row) => row.date)
@@ -1878,6 +1893,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     const days = dateOrder ? fits[dateOrder] : null
     lost = !days && !needsDateOrder
     if (days) {
+      from = { week: 1, y: runs[0].date.y, m: days[0].m, d: days[0].d }
       runs.forEach((row, i) => {
         const offset = days[i].n - days[0].n
         row.week = Math.floor(offset / 7) + 1
@@ -1929,6 +1945,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     needsBeside: isBeside && !beside,
     beside,
     dateOrder,
+    starts: from,
     countdown: down || head === 'left' ? Math.max(...marks) : null,
     restarts,
     cut: source.length > MAX_CHARS || all.length > MAX_LINES || ctx.full,

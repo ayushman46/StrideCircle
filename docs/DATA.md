@@ -56,8 +56,10 @@ Not collected at all: email address, password, phone number, date of birth, paym
 Page scripts cannot read any of them. There are no tracking cookies.
 
 One thing can be kept in browser storage, and only when the runner presses "Keep this plan in this browser" on Plan check:
-`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in, and how the past
-weeks went. It is never sent. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
+`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in, the day the plan
+started when the runner gave it, and how the past weeks went. Weeks filled in from run files are kept as one distance each, with a mark
+that it came from files. The files themselves, their names, and the times and places in them are never kept: they are read in the page
+and are gone when it closes. Nothing of this is sent. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
 data; "Delete everything" does not reach it, because the server does not know of it.
 
 ## Who receives it

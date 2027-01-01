@@ -178,7 +178,7 @@ describe('a plan kept in the browser', () => {
     try { work() } finally { if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage }
   }
   it('comes back as it was, goes when told, and broken data counts as nothing', () => using(local, () => {
-    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', noRecent: false, edits: { a: { off: true } }, start: '10', from: 3, past: { 1: { ...done, typed: '' }, 2: ran('8') } }
+    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', noRecent: false, edits: { a: { off: true } }, start: '10', startBy: 'file', started: '2026-12-07', from: 3, past: { 1: { ...done, typed: '' }, 2: { ...ran('8'), file: true } } }
     assert.equal(readKept(), null)
     assert.equal(keep(plan), true)
     assert.deepEqual(readKept(), plan)
@@ -187,6 +187,8 @@ describe('a plan kept in the browser', () => {
     assert.deepEqual([readKept().unit, readKept().from, readKept().past], [null, null, {}])
     store.set('stride-plan', JSON.stringify({ v: 1, text: 'x', past: { 1: { how: 'other', typed: 8 } } }))
     assert.deepEqual(readKept().past, { 1: { how: 'other', typed: '' } })
+    store.set('stride-plan', JSON.stringify({ v: 1, text: 'x', start: '9', started: 'soon' }))
+    assert.deepEqual([readKept().startBy, readKept().started], ['own', ''], 'a plan kept before run files could be read')
     keep({ ...plan, text: ' ' })
     assert.equal(store.size, 0, 'an emptied plan is not left behind')
     keep(plan)

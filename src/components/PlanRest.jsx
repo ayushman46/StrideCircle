@@ -1,12 +1,14 @@
 import { useId } from 'react'
 import { AFTER_BREAK, showDist } from '../lib/plancheck.js'
+import { startWords, weekWords } from '../lib/planfill.js'
 import { FEELINGS, HOW, NOT_NOW, spanOf, weeksAhead } from '../lib/planrest.js'
 import { glue } from '../lib/words.js'
 import Choices from './Choices.jsx'
 
 /** How one past week went. */
-const PastWeek = ({ item, unit, onAnswer }) => {
+const PastWeek = ({ item, found, unit, onAnswer }) => {
   const id = useId()
+  const words = weekWords(found, item, unit)
   return (
     <div className="past-week">
       <Choices
@@ -29,7 +31,7 @@ const PastWeek = ({ item, unit, onAnswer }) => {
               maxLength={10}
               value={item.typed}
               aria-invalid={item.bad ? true : undefined}
-              aria-describedby={item.bad ? `${id}-error` : undefined}
+              aria-describedby={[item.bad && `${id}-error`, words && `${id}-files`].filter(Boolean).join(' ') || undefined}
               onChange={(event) => onAnswer(item.week, { how: 'other', typed: event.target.value })}
             />
             <span className="unit" aria-hidden="true">
@@ -43,6 +45,11 @@ const PastWeek = ({ item, unit, onAnswer }) => {
           )}
         </div>
       )}
+      {words && (
+        <p className="hint" id={`${id}-files`}>
+          {words}
+        </p>
+      )}
     </div>
   )
 }
@@ -54,14 +61,16 @@ const WAITS = {
 
 /**
  * The part of Plan check for a plan that is already under way. `rest` is what buildRest made of the answers;
- * `children` are the buttons that copy it or keep it, which belong to the page.
+ * `children` are the buttons that copy it or keep it, which belong to the page. So does `filesPart`, where run files are
+ * chosen; `found` is what they say (fillFromRuns).
  */
-const PlanRest = ({ check, rest, from, feeling, start, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onNextWeek, children }) => {
+const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, filesPart, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onNextWeek, children }) => {
   const weekId = useId()
   const startId = useId()
   const weeks = weeksAhead(check)
   const { first } = spanOf(check)
   const answered = rest.state && rest.state !== 'bad'
+  const aboutStart = startWords(found?.before, startByFile, start.trim() !== '', check.unit)
   return (
     <section className="card plan-rest">
       <h2 className="title">Already started this plan?</h2>
@@ -83,6 +92,7 @@ const PlanRest = ({ check, rest, from, feeling, start, answerRef, weekRef, onFro
           ))}
         </select>
       </div>
+      {rest.asked.length > 0 && filesPart}
       {rest.asksStart && (
         <div className="field">
           <label htmlFor={startId}>Your longest run in the 30 days before week {first}</label>
@@ -98,7 +108,7 @@ const PlanRest = ({ check, rest, from, feeling, start, answerRef, weekRef, onFro
               maxLength={10}
               value={start}
               aria-invalid={rest.startBad ? true : undefined}
-              aria-describedby={`${startId}-hint${rest.startBad ? ` ${startId}-error` : ''}`}
+              aria-describedby={`${startId}-hint${rest.startBad ? ` ${startId}-error` : ''}${aboutStart ? ` ${startId}-files` : ''}`}
               onChange={(event) => onStart(event.target.value)}
             />
             <span className="unit" aria-hidden="true">
@@ -110,10 +120,15 @@ const PlanRest = ({ check, rest, from, feeling, start, answerRef, weekRef, onFro
               Enter a distance from 0.5 to 250, or 0 for none.
             </p>
           )}
+          {aboutStart && (
+            <p className="hint" id={`${startId}-files`}>
+              {aboutStart}
+            </p>
+          )}
         </div>
       )}
       {rest.asked.map((item) => (
-        <PastWeek key={item.week} item={item} unit={check.unit} onAnswer={onAnswer} />
+        <PastWeek key={item.week} item={item} found={found?.weeks[item.week]} unit={check.unit} onAnswer={onAnswer} />
       ))}
       {from !== null && (
         <Choices

@@ -315,3 +315,35 @@
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ past weeks, filled in from run files */
+
+.plan-check-page .files-panel > * {
+  margin-top: var(--space-4);
+}
+
+.plan-check-page .files-read > * + *,
+.plan-check-page .files-skipped > * + * {
+  margin-top: var(--space-2);
+}
+
+/* Nothing to say yet: the line for a screen reader takes no room. */
+.plan-check-page .files-read:empty {
+  margin-top: 0;
+}
+
+.plan-check-page .files-none {
+  color: var(--caution);
+  font-weight: var(--weight-medium);
+}
+
+/* A file can have one long name with no place to break it. */
+.plan-check-page .files-skipped li {
+  overflow-wrap: anywhere;
+}
+
+@media print {
+  .plan-check-page .from-files {
+    display: none;
+  }
+}

@@ -299,7 +299,7 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`tests/web/plan-check.test.js` reads the drawn page and fails when two of them differ, or when a word such as "safe" appears).
 - `src/lib/planfile.js` turns a chosen file into that text, in the browser: CSV and text as they are, a calendar (.ics) as one dated
   line for each event that names a distance or running. PDF, Excel and Word files are refused with what to do instead.
-- `src/lib/runfiles.js`, `runsFromFiles(files)` -> `{ runs, skipped }`, reads exported run files in the browser (no page uses it yet):
+- `src/lib/runfiles.js`, `runsFromFiles(files)` -> `{ runs, skipped }`, reads exported run files in the browser (Plan check uses it, see `planfill.js`):
   FIT, TCX and GPX, the same gzipped, and the `activities.csv` of a full export. Nothing is sent. The FIT, TCX and number rules are those of
   a linked watch: `shared/import/`, which needs no Node, and which `server/import/` adds unpacking to. The readers are fetched when a file is
   chosen. Only activities that say they are runs count, and everything left out is in `skipped` with a sentence. The table is read only when
@@ -321,6 +321,12 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   own. A race, a last run, or a run the guide cannot judge keeps its distance and gets a note; then the headline does not say
   "carry on". A break is counted up to the first run ahead. Once a week is chosen, the answer to the plan as written is not shown. "Still ill, or something hurts" takes every distance off the page. No run is made
   longer and none is moved.
+- `src/lib/planfill.js`, `fillFromRuns({ runs, check, from, started, today })`, fills those answers in from run files
+  (`src/components/PlanFiles.jsx`). `started` is the day the plan's first week began: asked for, or `starts` of `readPlan` when the plan
+  has dates. Weeks are seven whole days from there, counted in calendar days, so a clock change moves nothing. A run belongs to the day
+  it began on the runner's own clock; with no time zone in the file it is the clock of the device, and the page says so. A week gets its
+  longest single run, rounded down. A week with no run in the files gets no answer, never "No runs" and never "As planned". The
+  runner's own answers win over the files (`withFiles`), and what the files say stands beside them. The runs are only in the page's state.
 - `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
   feels is never kept. With a kept plan, this part stands at the top of the page.
 - "Use these changes in my plan" puts the changed distances in the box, so "As planned" next week means the changed run.

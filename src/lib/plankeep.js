@@ -1,12 +1,12 @@
 // A plan kept in this browser, only when the runner asks for it. It never leaves the device. How the runner feels is
-// not kept. A browser that allows no storage gives null or false, and the page works as before.
+// not kept, and of run files only the distances that were filled in. A browser that allows no storage gives null or false, and the page works as before.
 import { MAX_CHARS } from '../../shared/engine/plan-read.js'
 
 const KEY = 'stride-plan'
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const oneOf = (value, ...allowed) => (allowed.includes(value) ? value : null)
 
-const weekAnswer = ({ how, typed }) => ({ how: oneOf(how, 'done', 'other', 'none'), typed: typeof typed === 'string' ? typed : '' })
+const weekAnswer = ({ how, typed, file }) => ({ how: oneOf(how, 'done', 'other', 'none'), typed: typeof typed === 'string' ? typed : '', ...(file === true && { file }) })
 const lineEdit = ({ dist, ...edit }) => (typeof dist === 'string' ? { ...edit, dist } : edit)
 
 /** What was kept, or null. Anything that is not as we wrote it counts as nothing. */
@@ -25,6 +25,8 @@ export function readKept() {
       noRecent: kept.noRecent === true,
       edits: maps(kept.edits, lineEdit),
       start: typeof kept.start === 'string' ? kept.start : '',
+      startBy: oneOf(kept.startBy, 'own', 'file') ?? (kept.start ? 'own' : null),
+      started: typeof kept.started === 'string' && /^\d{4}-\d\d-\d\d$/.test(kept.started) ? kept.started : '',
       from: Number.isInteger(kept.from) ? kept.from : null,
       past: maps(kept.past, weekAnswer),
     }

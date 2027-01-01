@@ -1,7 +1,7 @@
 // Reads runs from files that a watch or a running site exported. It happens here, in the browser: no file, and nothing
 // read from one, is sent or kept. The readers are fetched only when a runner has chosen files.
 
-/** For the `accept` of a file input. A phone may not know these endings, so never rely on it. */
+/** The endings these files have. A phone may not know them, so the file input of Plan check has no `accept`. */
 export const RUN_FILE_TYPES = '.fit,.tcx,.gpx,.csv,.gz'
 
 /**
