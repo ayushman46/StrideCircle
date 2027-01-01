@@ -43,7 +43,7 @@ export function jumpBefore(usable, r) {
   }
 }
 
-const BREAK_MS = 14 * DAY_MS
+export const BREAK_MS = 14 * DAY_MS
 
 /**
  * A break of two weeks or more: one that is still going on (`back` is null), or one that ended lately. After a month off the

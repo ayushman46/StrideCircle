@@ -291,7 +291,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 
 A plan written somewhere else is pasted in and checked before it is run. Two pure files, kept apart, and one file of words:
 
-- `shared/engine/plan-read.js`, `readPlan(text, { unit, dateOrder, beside })` -> `{ text, rows, lines, unit, needsUnit, needsDateOrder,
+- `shared/engine/plan-read.js`, `readPlan(text, { unit, dateOrder, beside, m })` -> `{ text, rows, lines, unit, needsUnit, needsM, needsDateOrder,
   needsWeeks, needsBeside, beside, countdown, restarts, cut, rests }`. It only
   reads. A row with `dist` is a run (`week`, `pos` 0 to 6 or null, `when` for a dated plan, `unit`, `race`, `notes`); a row with
   `dist: null` was not checked and `why` says why (a time, repeats with no total, several parts, not a run, no distance). Nothing is
@@ -320,10 +320,28 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`tests/web/plan-check.test.js` reads the drawn page and fails when two of them differ, or when a word such as "safe" appears).
 - `src/lib/planfile.js` turns a chosen file into that text, in the browser: CSV and text as they are, a calendar (.ics) as one dated
   line for each event that names a distance or running. PDF, Excel and Word files are refused with what to do instead.
-- `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is stored, sent or put in the address
+- `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is sent or put in the address, and nothing is
+  stored unless the runner asks for it
   (`tests/e2e/plan-check.e2e.js` watches the network and every store). The only request is for a signed-in runner: the answer Today
   already asks for, to put their own longest run in the box. A runner who is stopped gets the notice and no distances. Weekly totals
   are not judged, and the page says why.
+
+The rest of a plan that is under way (the same page, "Already started this plan?"):
+
+- `checkPlan({ ..., from, ran })` checks only the weeks from `from` on, against what was really run (`whatWasRun`): `ran[week]` is the
+  longest run of a week, or 0. The fitted plan climbs at most one step a week, and runs from before a break of 14 days or more do not
+  count. Both are our own caution and not the study's, and the page says so. With nothing left to compare with, `back` is true and the
+  page gives no distance.
+- `src/lib/planrest.js`, `buildRest(check, { from, past, feeling, start })`, asks for the last five weeks only, never takes a week
+  as done without an answer, and makes every sentence. `start` is the longest run of the 30 days before the plan, a question of its
+  own. A race, a last run, or a run the guide cannot judge keeps its distance and gets a note; then the headline does not say
+  "carry on". A break is counted up to the first run ahead. Once a week is chosen, the answer to the plan as written is not shown. "Still ill, or something hurts" takes every distance off the page. No run is made
+  longer and none is moved.
+- `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
+  feels is never kept. With a kept plan, this part stands at the top of the page.
+- "Use these changes in my plan" puts the changed distances in the box, so "As planned" next week means the changed run.
+- "“m” in a plan" may be miles, minutes or metres: the page asks (`needsM`). With lines that could not be read, no headline says that
+  the whole plan is inside the guide.
 
 ## Store (`server/store/index.js` -> `getStore()`)
 
@@ -739,7 +757,8 @@ Rules that come from phones:
   the left, right and bottom. Anything new that is fixed to an edge must do the same.
 - Back and Forward can bring a page back from memory with its answers. `main.jsx` hears `pageshow` and `returnToPage` drops them.
 - Cookies are set by the server only, `SameSite=Lax`, and the way back from a brand is a plain top-level GET, so Safari sends them.
-  Nothing is kept in browser storage, so private browsing loses nothing but the session when the window closes.
+  Nothing is kept in browser storage but a plan the runner asked Plan check to keep, so private browsing loses only that and the
+  session when the window closes.
 
 On the home screen (`public/manifest.webmanifest`): the icon opens `/today`, which sends a visitor who is not signed in to `/connect`.
 There is no service worker and nothing is stored for use without a connection. On an iPhone the icon has cookies of its own, apart

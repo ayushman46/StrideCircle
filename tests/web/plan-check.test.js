@@ -61,8 +61,8 @@ describe('the plan check page: one set of figures', () => {
       const copied = copyText(check)
       assert.ok(result, 'the plan is checked')
 
-      assert.equal(page.headline, plain(headlineOf(result)))
-      assert.ok(copied.includes(headlineOf(result)), 'the copied text opens with the same sentence')
+      assert.equal(page.headline, plain(headlineOf(result, check.skipped)))
+      assert.ok(copied.includes(headlineOf(result, check.skipped)), 'the copied text opens with the same sentence')
       assert.ok(copied.includes(check.basis) && page.basis === plain(check.basis))
 
       // The number in the headline is the number of lines in the list, and its week is the first line's.
@@ -136,6 +136,20 @@ describe('the plan check page: one set of figures', () => {
     const total = buildCheck({ text: plan, longest: '12', beside: 'total' })
     assert.deepEqual([total.waitsFor, total.result, total.skipped], ['totals', null, 4])
     assert.equal(buildCheck({ text: plan, longest: '39', beside: 'longest' }).result.runs.length, 4)
+  })
+
+  it('“m” is asked about, and lines that were not read are never called fine', async () => {
+    const plan = 'Week 1: Tue 3 m run, Sat 5 m run\nWeek 2: Tue 3 m run, Sat 9 m run\nWeek 3: Sun 10k race'
+    assert.equal(read(await draw({ plan, longest: '5' })).headline, 'Does “m” mean miles here?')
+    const miles = buildCheck({ text: plan, longest: '5', m: 'miles' })
+    assert.deepEqual([miles.unit, miles.skipped, miles.headline], ['mi', 0, '1 run in this plan jumps too far. It is in week 2.'])
+    assert.ok(copyText(miles).includes('9.0 mi'))
+    const minutes = buildCheck({ text: plan, longest: '9.5', m: 'minutes' })
+    assert.deepEqual([minutes.skipped, minutes.headline], [4, 'No run that we could read in this plan jumps past the guide.'])
+    // A day with something else on it still has a run in it.
+    assert.equal(buildCheck({ text: 'Mon 2 m run + strength\nSun 6 mi', longest: '6' }).waitsFor, 'm')
+    // Repeats in metres are no reason to ask.
+    assert.equal(buildCheck({ text: 'Tue 6 x 400 m, Sun 8 km', longest: '8' }).waitsFor, null)
   })
 
   it('a race is named on its own line and is not called a mistake', async () => {

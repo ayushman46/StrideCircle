@@ -171,6 +171,11 @@ const Privacy = () => {
           reply is meant for you. If the site asks for an invite code, a third one remembers for an hour that you gave a
           valid one. There are no tracking cookies.
         </p>
+        <p>
+          On Plan check you can ask your browser to keep a plan, with how its weeks went. It stays in that browser and is
+          never sent to us. Anyone who uses the browser can see it. It goes when you press Delete there, or clear the
+          site’s data in the browser. “Delete everything” in Settings does not reach it, because we do not have it.
+        </p>
       </Part>
 
       <Part id="what-you-can-do" title="What you can do">
