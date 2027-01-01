@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readPlan } from '../../shared/engine/plan-read.js'
 import { buildCheck } from '../../src/lib/plancheck.js'
-import { addRead, changedBy, dayNotice, dayNumber, dayOfRun, fillFromRuns, few, planStart, readWords, skippedLines, startProblem, skippedCount, startWords, weekdayOf, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
+import { addRead, changedBy, dayNotice, dayNumber, dayOfRun, fillFromRuns, few, heldDay, inUnitOf, NOTHING_GIVEN, planNow, planStart, readWords, skippedLines, startProblem, skippedCount, startChangedBy, startWords, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
 import { forget, keep, readKept } from '../../src/lib/plankeep.js'
 import { random } from '../providers/fuzz-lib.js'
-import { buildRest, inUnit } from '../../src/lib/planrest.js'
+import { answersBefore, buildRest, inUnit, weeksBehind } from '../../src/lib/planrest.js'
 
 // Past weeks of a plan, filled in from runs that were read from files. Every plan and every run is invented.
 const PLAN = Array.from({ length: 8 }, (_, i) => `Week ${i + 1}: Tue 5 km, Sun ${10 + i} km`).join('\n')
@@ -94,18 +94,19 @@ describe('run files: what is never filled in', () => {
   })
 
   it('the runner’s own answer stands, and the files are shown beside it', () => {
-    const mine = { past: { 1: { how: 'done', typed: '' }, 2: { how: 'none', typed: '' } }, start: '', startBy: 'own', startRuns: null, startUnit: null }
+    const mine = { past: { 1: { how: 'done', typed: '', unit: 'km', day: null }, 2: { how: 'none', typed: '', unit: 'km', day: null } }, start: '', startBy: 'own', startRuns: null, startUnit: null, startDay: null }
     const found = fill([run('2026-10-20T10:00:00Z', 7), run('2026-11-08T10:00:00Z', 9), run('2026-11-22T10:00:00Z', 12)])
     const answers = withFiles(mine, found, 'km')
     assert.deepEqual([answers.past[1].how, answers.past[2].how, answers.past[3].typed], ['done', 'none', '12'])
     assert.equal(answers.start, '', 'an emptied box is not filled in again while the runner types')
     assert.match(weekWords(found.weeks[1], answers.past[1], 'km'), /^Your files say 9\.0 km, on Sunday,? 8 November\./)
-    assert.deepEqual(withoutFiles(answers), mine)
+    assert.deepEqual(withoutFiles(mine), mine)
+    assert.deepEqual(Object.values(withoutFiles(answers).past).map(({ how }) => how), ['done', 'none'])
   })
 
   it('answers kept from files and new files are put together: the longer run stays', () => {
-    const week = (km) => ({ how: 'other', typed: String(km), file: true, first: 2, runs: [[2, km * 1000]], unit: 'km' })
-    const kept = { past: { 1: week(8), 3: week(15.99) }, start: '9', startBy: 'file', startRuns: [[-5, 9000]], startUnit: 'km' }
+    const week = (km) => ({ how: 'other', typed: String(km), file: true, day: '2026-11-16', first: 2, runs: [[2, km * 1000]], unit: 'km' })
+    const kept = { past: { 1: week(8), 3: week(15.99) }, start: '9', startBy: 'file', startRuns: [[-5, 9000]], startUnit: 'km', startDay: '2026-11-02' }
     const found = fill([run('2026-11-22T10:00:00Z', 3)])
     const answers = withFiles(kept, found, 'km')
     assert.deepEqual([answers.past[1].typed, answers.past[3].typed, answers.start, answers.startBy], ['8', '15.99', '9', 'file'])
@@ -125,7 +126,7 @@ describe('run files: what is never filled in', () => {
     const ill = buildRest(checkOf(), { from: 4, past: some.past, feeling: 'bad', start: '9' })
     assert.deepEqual([ill.state, ill.next, ill.asked], ['bad', [], []])
     const past = { ...fill([run('2026-11-08T10:00:00Z', 9)]).past, 2: { how: 'none', typed: '' }, 3: { how: 'none', typed: '' } }
-    const back = buildRest(checkOf(), { from: 4, past, feeling: 'fine', start: '9' })
+    const back = buildRest(checkOf(), { from: 4, past, feeling: 'fine', start: '9', today: 23 })
     assert.deepEqual([back.state, back.next], ['back', []])
   })
 })
@@ -216,13 +217,12 @@ describe('the day a plan starts, from the plan', () => {
 /** The page's own way from files to an answer (PlanCheck.jsx). `own` are answers of the runner, which also say "No runs" here. */
 const pageOf = ({ runs, text = PLAN, from = 4, started = '2026-11-02', today, feeling = 'fine', given = { past: {}, start: '', startBy: null }, change = {}, unit = null }) => {
   const check = buildCheck({ text, longest: '10', unit })
-  const found = runs ? fillFromRuns({ runs, check, from, started, today }) : null
-  const answers = withFiles(given, found, check.unit)
+  const now = planNow({ check, files: runs ? { runs } : null, from, given, started, held: null, today })
+  const { found, answers, calendar } = now
   if (found) for (const week of Object.keys(found.weeks)) answers.past[week] ??= { how: 'none', typed: '' }
   if (!answers.start) answers.start = '0'
-  for (const [week, typedNow] of Object.entries(change)) answers.past[week] = changedBy(answers.past[week], { how: 'other', typed: typedNow }, check.unit)
-  const days = { weekday: weekdayOf(started), today: dayNumber(today) - dayNumber(started) }
-  return { check, found, answers, rest: buildRest(check, { from, feeling, ...answers, ...days }), notice: dayNotice({ check, from, started, today }) }
+  for (const [week, typedNow] of Object.entries(change)) answers.past[week] = changedBy(answers.past[week], { how: 'other', typed: typedNow }, check.unit, calendar?.week(week))
+  return { check, found, answers, rest: buildRest(check, { from, feeling, ...answers, weekday: now.weekday, today: now.today }), notice: dayNotice({ check, from, started, today }) }
 }
 const on = (day, km) => run(`${day}T10:00:00Z`, km)
 const DAY_MS = 86_400_000
@@ -291,7 +291,7 @@ describe('a break is counted in the days that were really run', () => {
     noDistance(pageOf({ given, today: '2026-12-22' }).rest)
   })
 
-  it('a kept plan gives the same answer when it is opened again, and holds no date or time of a run', () => {
+  it('a kept plan gives the same answer when it is opened again, and holds no time of a run, and no date but the first days of weeks', () => {
     const store = new Map()
     globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) }
     try {
@@ -300,7 +300,7 @@ describe('a break is counted in the days that were really run', () => {
           const { answers, rest } = pageOf({ runs, today: '2026-11-24', change })
           keep({ text: PLAN, from: 4, started: '2026-11-02', ...answers })
           assert.deepEqual(pageOf({ given: readKept(), today: '2026-11-24' }).rest, rest)
-          assert.doesNotMatch([...store.values()].join(), /T\d\d:|2026-(?!11-02)/)
+          assert.doesNotMatch([...store.values()].join(), /T\d\d:|2026-(?!11-(?:02|09|16))/)
         }
       }
       forget()
@@ -338,6 +338,37 @@ describe('a break is counted in the days that were really run', () => {
 describe('the page beside a simple count with the real dates', () => {
   const NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
   const weekday = (day) => (new Date(day * DAY_MS).getUTCDay() + 6) % 7
+  /** `runs` are `{ day, km }` of the weeks behind, in the unit of the plan. Gives how many runs ahead were judged, 0 after a break. */
+  function compare(rest, { begin, from, now, two, runs, about }, exact = false) {
+    const nextWeek = begin + (from - 1) * 7
+    // When each run ahead comes: on its weekday, whole weeks later when weeks were lost, and never before today.
+    const lost = Math.max(0, Math.floor((now - nextWeek) / 7)) * 7
+    const dayFor = (week, pos) => {
+      let day = begin + (week - 1) * 7 + lost
+      while (weekday(day) !== pos) day++
+      return Math.max(day, now)
+    }
+    const days = [...runs.map(({ day }) => day), Math.min(...two.map((pos) => dayFor(from, pos)))].sort((a, b) => a - b)
+    const gapAt = days.findLastIndex((day, i) => i > 0 && day - days[i - 1] >= 14)
+    const isBack = !runs.length || gapAt === days.length - 1
+    if (isBack || rest.state === 'back') {
+      if (exact) assert.equal(rest.state === 'back', isBack, about)
+      assert.equal(rest.state, 'back', about)
+      noDistance(rest)
+      return 0
+    }
+    const done = runs.filter(({ day }) => day >= days[Math.max(0, gapAt)])
+    for (const one of rest.result.runs) {
+      const day = dayFor(one.week, one.pos)
+      const before = Math.max(0, ...done.filter((ran) => ran.day < day && ran.day >= day - 30).map((ran) => ran.km))
+      const guide = Math.floor(before * 11 + 1e-6) / 10
+      assert.ok((one.fitGuide ?? 0) <= guide + 1e-9, `${about}: week ${one.week} guide ${one.fitGuide}, should be ${guide}`)
+      if (exact) assert.ok(Math.abs((one.fitGuide ?? 0) - guide) < 1e-9, `${about}: week ${one.week} guide ${one.fitGuide} is lower than ${guide}`)
+      done.push({ day, km: one.fit })
+    }
+    return rest.result.runs.length
+  }
+
   it('1,500 invented runners: no break of 14 days is missed, and no guide is higher', () => {
     const rng = random(20270101)
     const pick = (least, most) => least + Math.floor(rng.next() * (most - least + 1))
@@ -356,38 +387,226 @@ describe('the page beside a simple count with the real dates', () => {
       const { rest } = pageOf({ runs: runs.map(({ day, km }) => on(dateOf(day), km)), text, from, started: dateOf(begin), today: dateOf(now) })
       const about = `${n}: week ${from} of a plan from ${dateOf(begin)}, today ${dateOf(now)}, ${NAMES[two[0]]} ${NAMES[two[1]]}, ran ${runs.map(({ day, km }) => `${dateOf(day)} ${km}`)}`
 
-      // When each run ahead comes: on its weekday, whole weeks later when weeks were lost, and never before today.
-      const lost = Math.max(0, Math.floor((now - nextWeek) / 7)) * 7
-      const ahead = rest.result?.runs.map((one) => {
-        let day = begin + (one.week - 1) * 7 + lost
-        while (weekday(day) !== one.pos) day++
-        return { one, day: Math.max(day, now) }
-      })
-      let next = Infinity
-      for (const pos of two) {
-        let day = nextWeek + lost
-        while (weekday(day) !== pos) day++
-        next = Math.min(next, Math.max(day, now))
-      }
-      const days = [...runs.map(({ day }) => day), next].sort((a, b) => a - b)
-      const gapAt = days.findLastIndex((day, i) => i > 0 && day - days[i - 1] >= 14)
-      const isBack = !runs.length || gapAt === days.length - 1
-      assert.equal(rest.state === 'back', isBack, about)
-      if (isBack) {
-        noDistance(rest)
-        seen.back++
-        continue
-      }
-      const done = runs.filter(({ day }) => day >= days[Math.max(0, gapAt)])
-      for (const { one, day } of ahead) {
-        const before = Math.max(0, ...done.filter((ran) => ran.day < day && ran.day >= day - 30).map((ran) => ran.km))
-        const guide = Math.floor(before * 11 + 1e-6) / 10
-        assert.ok((one.fitGuide ?? 0) <= guide + 1e-9, `${about}: week ${one.week} guide ${one.fitGuide}, should be ${guide}`)
-        assert.ok(Math.abs((one.fitGuide ?? 0) - guide) < 1e-9, `${about}: week ${one.week} guide ${one.fitGuide} is lower than ${guide}`)
-        done.push({ day, km: one.fit })
-        seen.judged++
-      }
+      const judged = compare(rest, { begin, from, now, two, runs, about }, true)
+      if (judged) seen.judged += judged
+      else seen.back++
     }
     assert.ok(seen.back > 150 && seen.judged > 3000, JSON.stringify(seen))
+  })
+
+  /** The page with a runner in front of it: what PlanCheck.jsx does when something on it is changed. */
+  function pageWith(text, today) {
+    const page = { text, unit: 'km', from: null, given: NOTHING_GIVEN, files: null, started: null, held: null, today }
+    const look = () => {
+      const check = buildCheck({ text: page.text, unit: page.unit, longest: '10' })
+      page.held = heldDay(check, page.today, page.held, page.from)
+      const now = planNow({ check, ...page })
+      return { check, ...now, rest: buildRest(check, { from: page.from, feeling: 'fine', ...now.answers, weekday: now.weekday, today: now.today }) }
+    }
+    return {
+      page, look,
+      write(next) {
+        const [before, after] = [page.text, next].map((of) => weeksBehind(buildCheck({ text: of, unit: page.unit }), page.from))
+        page.text = next
+        if (before !== after) Object.assign(page, { from: null, given: NOTHING_GIVEN })
+      },
+      week(from) {
+        const { answers } = look()
+        Object.assign(page, { given: { ...answers, past: answersBefore(answers.past, page.from, from) }, from })
+      },
+      answer(week, how, typedNow = '') {
+        const { answers, check, calendar } = look()
+        page.given = { ...answers, past: { ...answers.past, [week]: changedBy(answers.past[week], { how, typed: typedNow }, check.unit, calendar?.week(week)) } }
+      },
+      start(typedNow) {
+        const { answers, check, calendar } = look()
+        page.given = startChangedBy(answers, typedNow, check.unit, calendar?.plan)
+      },
+      choose(runs) { page.files = addRead(page.files, { runs, skipped: [] }) },
+      remove() { Object.assign(page, { files: null, given: withoutFiles(page.given) }) },
+      reopen() {
+        const store = new Map()
+        globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) }
+        try {
+          const { answers } = look()
+          keep({ text: page.text, unit: page.unit, from: page.from, ...answers, started: page.started, held: page.held })
+          const { past, start, startBy, startRuns, startUnit, startDay, started, held } = readKept()
+          Object.assign(page, { files: null, started, held, given: { past, start, startBy, startRuns, startUnit, startDay } })
+        } finally { delete globalThis.localStorage }
+      },
+    }
+  }
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const dayMonth = (day) => `${new Date(day * DAY_MS).getUTCDate()} ${MONTHS[new Date(day * DAY_MS).getUTCMonth()]}`
+  const dated = (day) => Array.from({ length: 9 }, (_, i) => `Week ${i + 1}, ${dayMonth(day + i * 7)}: Tue 5 km, Sun ${10 + i} km`).join('\n')
+  const answerAll = (one) => {
+    for (const { week, open } of one.look().rest.asked) if (open) one.answer(week, 'none')
+    if (!one.look().answers.start) one.start('0')
+  }
+
+  it('the day a kept plan was worked out with stays, also when the plan has no year and ends', () => {
+    const one = pageWith(dated(dayNumber('2026-11-02')), '2026-11-23')
+    one.week(4)
+    one.choose([on('2026-11-08', 9), on('2026-11-15', 10), on('2026-11-22', 17)])
+    answerAll(one)
+    assert.notEqual(one.look().rest.state, 'back')
+    one.reopen()
+    for (const today of ['2026-12-22', '2027-01-20', '2027-02-01', '2027-06-01', '2027-11-20']) {
+      one.page.today = today
+      assert.equal(one.look().started, '2026-11-02')
+      noDistance(one.look().rest)
+      one.reopen()
+    }
+  })
+
+  it('answers from files wait for a start day, and come back with the same one', () => {
+    for (const reopened of [false, true]) {
+      const one = pageWith(PLAN, '2026-11-23')
+      one.page.started = '2026-11-02'
+      one.week(4)
+      one.choose([on('2026-11-22', 17)])
+      answerAll(one)
+      if (reopened) one.reopen()
+      else one.start('0') // stored, as after any answer
+      const before = one.look().rest
+      for (const started of ['', '2027-05-01', '0002-11-02']) {
+        one.page.started = started
+        assert.deepEqual([one.look().rest.waitsFor, one.look().rest.state, one.look().rest.next], ['start', null, []], started)
+      }
+      one.reopen()
+      assert.equal(one.look().rest.state, null, 'an emptied day stays empty')
+      one.page.started = '2026-11-02'
+      assert.deepEqual(one.look().rest, before)
+    }
+  })
+
+  it('no run moves with the plan, and none counts twice', () => {
+    const one = pageWith(dated(dayNumber('2026-11-02')), '2026-11-22')
+    one.week(3)
+    one.choose([on('2026-11-08', 20)])
+    answerAll(one)
+    noDistance(one.look().rest)
+    one.answer(1, 'other', '19.9')
+    one.reopen()
+    one.write(dated(dayNumber('2026-11-09')))
+    const moved = one.look()
+    assert.deepEqual([moved.started, moved.cleared, moved.rest.state, moved.answers], ['2026-11-09', true, null, { ...NOTHING_GIVEN }])
+    one.choose([on('2026-11-08', 20)])
+    const again = one.look()
+    assert.deepEqual([again.answers.start, again.answers.past, again.answers.startRuns], ['20', {}, [[-1, 20_000]]])
+    answerAll(one)
+    noDistance(one.look().rest)
+  })
+
+  it('a distance typed before the files has its own unit, and so has every other', () => {
+    const one = pageWith(PLAN.replaceAll(' km', ''), '2026-11-23')
+    one.page.started = '2026-11-02'
+    one.week(4)
+    one.answer(3, 'other', '11')
+    one.start('9')
+    for (const files of [false, true]) {
+      if (files) one.choose([on('2026-11-18', 12)])
+      one.page.unit = 'mi'
+      assert.deepEqual([one.look().answers.past[3].typed, one.look().answers.start], ['6.83', '5.59'])
+      one.page.unit = 'km'
+      assert.deepEqual([one.look().answers.past[3].typed, one.look().answers.start], ['11', '9'])
+    }
+    one.reopen()
+    one.page.unit = 'mi'
+    assert.deepEqual([one.look().answers.past[3].typed, one.look().answers.start], ['6.83', '5.59'])
+    const old = inUnitOf({ ...NOTHING_GIVEN, past: { 3: { how: 'other', typed: '11' } }, start: '9', startBy: 'own' }, 'km')
+    const { past, start } = withFiles(old, null, 'mi')
+    assert.deepEqual([past[3].typed, start], ['6.83', '5.59'], 'kept before answers had a unit')
+  })
+
+  it('a distance put right does not stay behind when its files are taken out, or through “No runs” and back', () => {
+    const one = pageWith(PLAN, '2026-11-23')
+    one.page.started = '2026-11-02'
+    one.week(4)
+    one.choose([on('2026-11-09', 12)])
+    answerAll(one)
+    one.answer(2, 'other', '11.9')
+    one.answer(2, 'none', '11.9')
+    one.reopen()
+    one.answer(2, 'other', '11.9')
+    noDistance(one.look().rest)
+    one.remove()
+    assert.equal(one.look().answers.past[2], undefined)
+  })
+
+  it('400 invented runners who change the plan, the day, the unit, the week and the clock: never more than a fresh count allows', () => {
+    const rng = random(20270102)
+    const pick = (least, most) => least + Math.floor(rng.next() * (most - least + 1))
+    const seen = { checks: 0, judged: 0, back: 0, waits: 0, lower: 0 }
+    for (let n = 0; n < 400; n++) {
+      let begin = dayNumber('2026-11-02') + pick(0, 30)
+      let now = begin + pick(8, 50)
+      const two = [pick(0, 6), pick(0, 6)].sort()
+      const longs = Array.from({ length: 9 }, (_, i) => 9 + i)
+      const write = () => longs.map((long, i) => `Week ${i + 1}, ${dayMonth(begin + i * 7)}: ${NAMES[two[0]]} 4, ${NAMES[two[1]]} ${long}`).join('\n')
+      const ran = Array.from({ length: pick(2, 22) }, () => ({ day: pick(begin - 35, begin + 90), km: pick(5, 200) / 10 }))
+      const files = () => ran.filter(({ day }) => day <= now).map(({ day, km }) => on(dateOf(day), km))
+      const one = pageWith(write(), dateOf(now))
+      const weekNow = () => Math.min(9, Math.max(2, Math.floor((now - begin) / 7) + pick(0, 2)))
+      const log = [`from ${dateOf(begin)}, ${NAMES[two[0]]} ${NAMES[two[1]]}, today ${dateOf(now)}, ran ${ran.map(({ day, km }) => `${dateOf(day)} ${km}`)}`]
+      const steps = {
+        clock() { now += pick(1, 45) * (rng.next() < 0.3 ? 2 : 1); one.page.today = dateOf(now) },
+        date() {
+          begin = Math.min(now - 7, begin + pick(-10, 10))
+          if (one.page.started) one.page.started = dateOf(begin)
+          one.write(write())
+        },
+        distance() { longs[pick(0, 8)] = pick(6, 20); one.write(write()) },
+        started() { begin = Math.min(now - 7, begin + pick(-10, 10)); one.page.started = dateOf(begin) },
+        empty() { one.page.started = '' },
+        unit() { one.page.unit = one.page.unit === 'km' ? 'mi' : 'km' },
+        week() { one.week(weekNow()) },
+        reopen() { one.reopen() },
+        remove() { one.remove() },
+        less() {
+          const item = one.look().rest.asked.find(({ how, typed: is }) => how === 'other' && Number(is) > 2)
+          if (item) one.answer(item.week, 'other', String(Math.floor(Number(item.typed) * 99) / 100))
+        },
+        typedFirst() {
+          const { calendar, rest: { asked }, check } = one.look()
+          const item = calendar && asked.find(({ open }) => open)
+          if (!item) return
+          const from = dayNumber(calendar.week(item.week))
+          const longest = Math.max(0, ...ran.filter(({ day }) => day >= from && day < from + 7 && day <= now).map(({ km }) => km))
+          if (longest) one.answer(item.week, 'other', String(inUnit(longest * 1000, check.unit)))
+          one.choose(files())
+        },
+      }
+      for (let k = 0; k < 9; k++) {
+        const name = Object.keys(steps)[pick(0, Object.keys(steps).length - 1)]
+        // Half of the time it is another change before anything is filled in again.
+        steps[name]()
+        log.push(`${name} ${dateOf(begin)} ${dateOf(now)} week ${one.page.from} ${one.page.unit}`)
+        if (one.page.from === null) one.week(weekNow())
+        const about = () => `${n}: ${log.join('; ')}`
+        const check = () => {
+          const { rest, started, calendar } = one.look()
+          seen.checks++
+          if (rest.state === null || rest.state === 'done') return void seen.waits++
+          if (!calendar) return noDistance(rest)
+          assert.equal(started, dateOf(begin), about())
+          const { from, unit } = one.page
+          const nextWeek = begin + (from - 1) * 7
+          const behind = ran.filter(({ day }) => day <= now && day < nextWeek && day >= Math.max(begin - 30, nextWeek - 35))
+            .map(({ day, km }) => ({ day, km: unit === 'mi' ? km / 1.609344 : km }))
+          const judged = compare(rest, { begin, from, now, two, runs: behind, about: about() })
+          if (judged) seen.judged += judged
+          else seen.back++
+        }
+        check()
+        if (rng.next() < 0.5) continue
+        if (!one.look().calendar && rng.next() < 0.7) one.page.started = dateOf(begin)
+        one.choose(files())
+        if (one.look().calendar) answerAll(one)
+        log.push(`filled, week ${one.page.from}`)
+        check()
+      }
+    }
+    assert.ok(seen.judged > 2000 && seen.back > 200 && seen.waits > 200, JSON.stringify(seen))
   })
 })

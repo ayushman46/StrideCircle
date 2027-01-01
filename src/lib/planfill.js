@@ -50,6 +50,26 @@ export function planStart(check, today) {
   return starts.y === null && dayNumber(today) - (begin + (last - first + 1) * 7) > STALE_DAYS ? '' : isoOf(begin)
 }
 
+/**
+ * The day the plan says, held while a plan is under way: `{ says, day }`. With no year in the plan the day is worked out from the
+ * clock, and the clock goes on. So the day that was used stays for as long as the plan says the same date.
+ */
+export function heldDay(check, today, held, from) {
+  const { starts } = check.read
+  const says = starts ? JSON.stringify([starts.week, starts.y, starts.m, starts.d, spanOf(check).first]) : ''
+  if (from !== null && held?.day && held.says === says) return held
+  const day = planStart(check, today)
+  return held?.says === says && held.day === day ? held : { says, day }
+}
+
+/** The first day of each week as '2026-12-07', by the day the plan started, or null when that is not known: `{ plan, week(number) }`. */
+export function calendarOf(check, started, today) {
+  const begin = dayNumber(started)
+  if (begin === null || startProblem(started, today)) return null
+  const { first } = spanOf(check)
+  return { plan: isoOf(begin), week: (week) => isoOf(begin + (Number(week) - first) * 7) }
+}
+
 /** Why the day cannot be right, or null. An empty one is not wrong yet. */
 export const startProblem = (started, today) =>
   started === '' ? null
@@ -94,11 +114,11 @@ function joined(one, two) {
 const longestOf = (runs) => Math.max(...runs.map(([, metres]) => metres))
 
 /** An answer as files give it: `runs` are `[day, metres]`, and `typed` is the longest of them in the unit of the plan. */
-const fromFiles = ({ first, runs }, unit) => ({ how: 'other', typed: String(inUnit(longestOf(runs), unit)), file: true, first, runs, unit })
+const fromFiles = ({ day, first, runs }, unit) => ({ how: 'other', typed: String(inUnit(longestOf(runs), unit)), file: true, day, first, runs, unit })
 
 /**
  * fillFromRuns({ runs, check, from, started, today }) -> null without a day to count from, or
- *   { weeks, before, past, startRuns, total, used, short, noZone, later }
+ *   { weeks, before, past, startRuns, startDay, total, used, short, noZone, later }
  *
  * `weeks[week]` is `{ begins, ends, runs, dist, day, today }` for each week that is asked about, its days as numbers, `dist`
  * (the longest single run) null when the files have none. `before` is the same for the 30 days before the plan, or null
@@ -108,8 +128,9 @@ const fromFiles = ({ first, runs }, unit) => ({ how: 'other', typed: String(inUn
  * the runner's word have not started.
  */
 export function fillFromRuns({ runs, check, from, started, today }) {
+  const calendar = calendarOf(check, started, today)
+  if (!calendar || from === null) return null
   const begin = dayNumber(started)
-  if (begin === null || from === null || startProblem(started, today)) return null
   const { unit } = check
   const now = dayNumber(today)
   const { first } = spanOf(check)
@@ -140,7 +161,7 @@ export function fillFromRuns({ runs, check, from, started, today }) {
   }
   const past = {}
   for (const [week, { list, begins }] of Object.entries(weeks)) {
-    if (list.length) past[week] = fromFiles({ first: Math.min(...list.map(([day]) => day)) - begins, runs: few(list).map(([day, metres]) => [day - begins, metres]) }, unit)
+    if (list.length) past[week] = fromFiles({ day: calendar.week(week), first: Math.min(...list.map(([day]) => day)) - begins, runs: few(list).map(([day, metres]) => [day - begins, metres]) }, unit)
     weeks[week] = sum(weeks[week])
   }
   const counted = before ? sinceBreak(before.list) : []
@@ -149,6 +170,7 @@ export function fillFromRuns({ runs, check, from, started, today }) {
     weeks,
     before: before && { ...sum(before, counted), lost: lost ? { dist: inUnit(lost[1], unit), day: lost[0] } : null },
     past,
+    startDay: calendar.plan,
     startRuns: counted.length ? few(counted).map(([day, metres]) => [day - begin, metres]) : null,
     total: runs.length, used, short, noZone, later, points,
   }
@@ -162,37 +184,78 @@ const inOther = (typed, was, unit) => {
 
 /** One week: what the runner said or the page kept, and what the files say now. */
 function weekWith(given, found, unit) {
-  if (given && !given.file && given.how !== 'other') return given
-  if (!given?.runs && !found) return given
-  const both = { first: Math.min(given?.first ?? 6, found?.first ?? 6), runs: few([...(given?.runs ?? []), ...(found?.runs ?? [])]) }
   // The runner's own number stands. The files still know the days.
-  return given && !given.file ? { ...given, typed: inOther(given.typed, given.unit, unit), ...both, unit } : fromFiles(both, unit)
+  const own = given && !given.file ? { ...given, typed: inOther(given.typed, given.unit, unit), unit } : null
+  if ((own && own.how !== 'other') || (!given?.runs && !found)) return own ?? given
+  const both = { day: found?.day ?? given.day, first: Math.min(given?.first ?? 6, found?.first ?? 6), runs: few([...(given?.runs ?? []), ...(found?.runs ?? [])]) }
+  return own ? { ...own, ...both } : fromFiles(both, unit)
 }
 
 /**
- * The answers as they stand, in the unit of the plan: `{ past, start, startBy, startRuns, startUnit }`. The runner's own word comes first.
- * What files said before and what they say now is put together, so a file that is added later takes nothing away.
+ * The answers as they stand, in the unit of the plan: `{ past, start, startBy, startRuns, startUnit, startDay }`. The runner's own word
+ * comes first. What files said before and what they say now is put together, so a file that is added later takes nothing away.
  */
-export function withFiles({ past, start, startBy, startRuns = null, startUnit = null }, found, unit) {
+export function withFiles({ past, start, startBy, startRuns = null, startUnit = null, startDay = null }, found, unit) {
   const weeks = new Set([...Object.keys(past), ...Object.keys(found?.past ?? {})])
-  const out = { past: Object.fromEntries([...weeks].map((week) => [week, weekWith(past[week], found?.past[week], unit)])), start, startBy, startRuns, startUnit }
+  const own = startBy === 'own'
+  const out = {
+    past: Object.fromEntries([...weeks].map((week) => [week, weekWith(past[week], found?.past[week], unit)])),
+    start: own ? inOther(start, startUnit, unit) : start, startBy, startRuns, startUnit: own ? unit : startUnit, startDay,
+  }
   const both = joined(startRuns, found?.startRuns)
   if (!both.length) return out
-  const own = startBy === 'own'
-  return { ...out, start: own ? inOther(start, startUnit, unit) : String(inUnit(longestOf(both), unit)), startBy: own ? 'own' : 'file', startRuns: both, startUnit: unit }
+  return { ...out, start: own ? out.start : String(inUnit(longestOf(both), unit)), startBy: own ? 'own' : 'file', startRuns: both, startUnit: unit, startDay: found?.startDay ?? startDay }
 }
 
-/** An answer as the runner changes it: with another distance, the files still know the days. */
-export const changedBy = (before, answer, unit) =>
-  before?.runs ? { ...answer, first: before.first, runs: before.runs, unit } : answer
+/**
+ * The one rule for an answer: it holds only for what it was given for. Each has the unit it was typed in, and `day`, the first day of
+ * its week (or of the plan) as it was then, when that was known. In another unit it is turned into that (`withFiles`). When its week
+ * now begins on another day it is about other runs, and it is gone: the files are read into the new weeks, or the runner is asked.
+ */
+export function standing(given, calendar) {
+  if (!calendar) return given
+  const past = Object.fromEntries(Object.entries(given.past).filter(([week, { day }]) => !day || day === calendar.week(week)))
+  const startStands = !given.startDay || given.startDay === calendar.plan
+  return { ...given, past, ...(!startStands && NO_START) }
+}
+const NO_START = { start: '', startBy: null, startRuns: null, startUnit: null, startDay: null }
+export const NOTHING_GIVEN = { past: {}, ...NO_START }
 
-/** The runner's own answers alone. */
-export const withoutFiles = ({ past, start, startBy }) => ({
-  past: Object.fromEntries(Object.entries(past).filter(([, answer]) => !answer.file).map(([week, { how, typed }]) => [week, { how, typed }])),
-  start: startBy === 'file' ? '' : start,
-  startBy: startBy === 'file' ? null : startBy,
-  startRuns: null,
-  startUnit: null,
+/**
+ * Everything the page knows of a plan under way, worked out anew each time from what was given: `{ started, calendar, found, answers, cleared,
+ * weekday, today }`. `started` is the day as typed, or null for the day the plan gives (`held`). `weekday` and `today` are for buildRest, and
+ * `cleared` says that answers are gone because their weeks begin on other days now.
+ */
+export function planNow({ check, files, from, given, started, held, today }) {
+  const day = started ?? held?.day ?? ''
+  const calendar = calendarOf(check, day, today)
+  const found = files && calendar ? fillFromRuns({ runs: files.runs, check, from, started: day, today }) : null
+  const still = standing(given, calendar)
+  const answers = withFiles(still, found, check.unit)
+  const cleared = from !== null && calendar !== null && (
+    weeksAsked(check, from).some((week) => given.past[week] && !answers.past[week]) || (countsStart(check, from) && given.start !== '' && answers.start === '' && still.start !== given.start))
+  return { started: day, calendar, found, answers, cleared, weekday: calendar ? weekdayOf(day) : 0, today: calendar ? dayNumber(today) - dayNumber(day) : null }
+}
+
+/** Answers that an older version of this page kept had no unit of their own: theirs is the unit the plan had then. */
+export const inUnitOf = (given, unit) => ({
+  ...given,
+  past: Object.fromEntries(Object.entries(given.past).map(([week, answer]) => [week, { ...answer, unit: answer.unit ?? unit }])),
+  startUnit: given.startUnit ?? unit,
+})
+
+/** An answer as the runner changes it: with another distance, the files still know the days. */
+export const changedBy = (before, answer, unit, day = null) =>
+  ({ ...answer, unit, day: day ?? before?.day ?? null, ...(before?.runs && { first: before.first, runs: before.runs }) })
+
+/** The same for the longest run before the plan. */
+export const startChangedBy = (answers, start, unit, day = null) => ({ ...answers, start, startBy: 'own', startUnit: unit, startDay: day ?? answers.startDay })
+
+/** The answers without what files gave. A distance that the runner put right goes too: without the day of its run it would stand on another. */
+export const withoutFiles = (given) => ({
+  ...given,
+  past: Object.fromEntries(Object.entries(given.past).filter(([, { how, runs }]) => !runs || how !== 'other').map(([week, { how, typed, unit, day, runs }]) => [week, { how, typed: runs ? '' : typed, unit, day }])),
+  ...(given.startRuns && NO_START),
 })
 
 /** What the calendar says against the chosen week, or null. `begun` is false when the week before it has not begun: then nothing can be checked. */
@@ -208,6 +271,9 @@ export function dayNotice({ check, from, started, today }) {
   if (now < starts + 7) return null
   return `By the day week ${first} started, week ${from} should have begun on ${dayWords(starts)}. We count as if you start it this week, and the days since then count as days off. If you ran in them, change that day or choose a later week.`
 }
+
+/** Said when `cleared`. */
+export const CLEARED = 'Your plan starts on another day now, so its weeks are other days. We cleared the answers that were about the old ones. Choose your run files again, or answer below.'
 
 const KEPT = 'Filled in from your files.'
 

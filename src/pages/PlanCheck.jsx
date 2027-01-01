@@ -15,14 +15,13 @@ import {
   GUIDE, GUIDE_IS, NOT_CHECKED, planWithChanges, raceLine, showDist, unguidedLine, UNIT_NAMES, WEEKLY,
 } from '../lib/plancheck.js'
 import { FILE_TYPES, planFromFile } from '../lib/planfile.js'
-import { addRead, changedBy, dayNotice, dayNumber, fillFromRuns, planStart, startProblem, weekdayOf, withFiles, withoutFiles } from '../lib/planfill.js'
+import { addRead, changedBy, CLEARED, dayNotice, heldDay, inUnitOf, NOTHING_GIVEN, planNow, startChangedBy, startProblem, withoutFiles } from '../lib/planfill.js'
 import { forget, isSamePlan, keep, readKept } from '../lib/plankeep.js'
 import { answersBefore, buildRest, spanOf, weeksAhead, weeksBehind } from '../lib/planrest.js'
 import { useMe, useStop, useToday } from '../lib/queries.js'
 import { glue } from '../lib/words.js'
 import '../styles/pages/plan-check.css'
 
-const NOTHING_GIVEN = { past: {}, start: '', startBy: null, startRuns: null, startUnit: null }
 const QUESTION = 'Does any run jump too far?'
 const WAITING = {
   runs: ['We could not find a distance in this text.', 'Write each run with its distance, such as “Mon 5 km” or “Week 1: 5k, 8k, 12k”. You can also add a distance to a line below.'],
@@ -234,11 +233,15 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   // A plan that is under way: the first week not started, and how the weeks before it went.
   const [from, setFrom] = useState(saved?.from ?? null)
   // How they went, and the longest run before the plan (`start`): what the runner said, or what this browser kept of run files.
-  const [given, setGiven] = useState(() => (saved ? { past: saved.past, start: saved.start, startBy: saved.startBy, startRuns: saved.startRuns, startUnit: saved.startUnit } : NOTHING_GIVEN))
+  const [given, setGiven] = useState(() => {
+    if (!saved) return NOTHING_GIVEN
+    const { past, start, startBy, startRuns, startUnit, startDay } = saved
+    return inUnitOf({ past, start, startBy, startRuns, startUnit, startDay }, buildCheck(saved).unit)
+  })
   // What was read from run files. Only here, and gone with the page. `started` is the day the plan began, as
   // typed, and null until the runner has touched it: then it is the day the plan gives.
   const [files, setFiles] = useState(null)
-  const [started, setStarted] = useState(saved?.started || null)
+  const [started, setStarted] = useState(saved?.started ?? null)
   const [today, setToday] = useState(() => localDay(new Date()))
   // A page that was left open overnight.
   useEffect(() => {
@@ -252,8 +255,6 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   // Where the focus goes when the button that had it is gone.
   const answerRef = useRef(null)
   const weekRef = useRef(null)
-  // The last whole day that stood in the box. While a day is being typed the box counts as empty.
-  const lastDay = useRef(null)
   const planRef = useRef(null)
   // Where the week's box stood when a week was chosen. The cards above it go or come back then, and the questions the
   // runner was about to answer would leave the window with them.
@@ -272,19 +273,18 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   )
 
   const canStart = check.result !== null || check.waitsFor === 'longest'
-  const fromPlan = canStart && started === null ? planStart(check, today) : ''
-  const planDay = started ?? fromPlan
-  const found = useMemo(
-    () => (files && canStart ? fillFromRuns({ runs: files.runs, check, from, started: planDay, today }) : null),
-    [files, canStart, check, from, planDay, today],
+  // The day the plan gives. It is held, so that it does not change with the clock under the answers.
+  const [lastHeld, setHeld] = useState(saved?.held ?? null)
+  const held = canStart ? heldDay(check, today, lastHeld, from) : lastHeld
+  if (held !== lastHeld) setHeld(held)
+  const now = useMemo(
+    () => planNow({ check, files: canStart ? files : null, from, given, started, held, today }),
+    [check, canStart, files, from, given, started, held, today],
   )
-  const answers = useMemo(() => withFiles(given, found, check.unit), [given, found, check.unit])
-  const dayIsKnown = dayNumber(planDay) !== null && startProblem(planDay, today) === null
-  const weekday = dayIsKnown ? weekdayOf(planDay) : 0
-  const todayIs = dayIsKnown ? dayNumber(today) - dayNumber(planDay) : null
+  const { found, answers, calendar } = now
   const rest = useMemo(
-    () => buildRest(check, { from, past: answers.past, feeling, start: answers.start, startRuns: answers.startRuns, weekday, today: todayIs }),
-    [check, from, answers, feeling, weekday, todayIs],
+    () => buildRest(check, { from, feeling, ...answers, weekday: now.weekday, today: now.today }),
+    [check, from, answers, feeling, now],
   )
 
   useLayoutEffect(() => {
@@ -293,10 +293,10 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
     weekTop.current = null
   }, [from])
 
-  const toKeep = { text, unit, dateOrder, beside, m, longest, noRecent, edits, from, ...answers, started: started ?? '' }
+  const toKeep = { text, unit, dateOrder, beside, m, longest, noRecent, edits, from, ...answers, started, held }
   useEffect(() => {
-    if (kept) keep({ text, unit, dateOrder, beside, m, longest, noRecent, edits, from, ...answers, started: started ?? '' })
-  }, [kept, text, unit, dateOrder, beside, m, longest, noRecent, edits, from, answers, started])
+    if (kept) keep({ text, unit, dateOrder, beside, m, longest, noRecent, edits, from, ...answers, started, held })
+  }, [kept, text, unit, dateOrder, beside, m, longest, noRecent, edits, from, answers, started, held])
 
   if (stop) {
     return (
@@ -347,7 +347,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const ill = rest.state === 'bad'
   // Under way, the answer to the plan as it was written would stand against the answer to the rest of it.
   const underway = from !== null
-  const notice = canStart && rest.state !== 'bad' ? dayNotice({ check, from, started: planDay, today }) : null
+  const notices = canStart && rest.state !== 'bad' ? [now.cleared && CLEARED, dayNotice({ check, from, started: now.started, today })].filter(Boolean) : []
   const dropButton = (
     <button type="button" className="link-button" onClick={() => {
         drop()
@@ -372,34 +372,29 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       start={answers.start}
       startByFile={answers.startBy === 'file'}
       found={found}
-      notice={notice}
+      notices={notices}
       filesPart={
         <PlanFiles
-          needed={notice !== null}
+          needed={notices.length > 0 || rest.waitsFor === 'start'}
           first={spanOf(check).first}
           files={files}
           found={found}
-          started={planDay}
-          fromPlan={fromPlan !== ''}
-          problem={startProblem(planDay, today)}
+          started={now.started}
+          fromPlan={started === null && now.started !== ''}
+          problem={startProblem(now.started, today)}
           today={today}
-          onStarted={(day) => {
-            if (dayNumber(planDay) !== null) lastDay.current = planDay
-            setStarted(day)
-            // What files gave was put in its week by the day before this one.
-            if (dayNumber(day) !== null && !startProblem(day, today) && lastDay.current && day !== lastDay.current) setGiven(withoutFiles(answers))
-          }}
+          onStarted={setStarted}
           onRead={(read) => setFiles((before) => addRead(before, read))}
           onClear={() => {
             setFiles(null)
-            setGiven(withoutFiles(answers))
+            setGiven(withoutFiles(given))
           }}
         />
       }
       answerRef={answerRef}
       weekRef={weekRef}
-      onStart={(value) => setGiven({ ...answers, start: value, startBy: 'own', startUnit: check.unit })}
-      onAnswer={(week, answer) => setGiven({ ...answers, past: { ...answers.past, [week]: changedBy(answers.past[week], answer, check.unit) } })}
+      onStart={(value) => setGiven(startChangedBy(answers, value, check.unit, calendar?.plan))}
+      onAnswer={(week, answer) => setGiven({ ...answers, past: { ...answers.past, [week]: changedBy(answers.past[week], answer, check.unit, calendar?.week(week)) } })}
       onFeeling={setFeeling}
       onNextWeek={() => {
         setGiven({ ...answers, past: answersBefore(answers.past, from, from + 1) })

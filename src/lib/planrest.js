@@ -134,7 +134,7 @@ export const nextLine = (run, unit) =>
  *
  * `from` is the first week that was not started. `past[week]` is `{ how: 'done' | 'other' | 'none', typed, file }`, `file` when it came from run files
  * (planfill.js). An answer that files know the days of also has `first` and `runs`, and `startRuns` are those of the days before
- * the plan. `weekday` and `today` (counted from the plan's first day, null when that day is not known) say what day it is. Only the weeks
+ * the plan. `weekday` and `today` (counted from the plan's first day, null when that day is not known) say what day it is. Answers from files wait for that day (`waitsFor: 'start'`). Only the weeks
  * that can still count are asked about (`asked`), and none is taken as done without an answer. `start`, as typed, is the
  * longest run of the 30 days before the plan, asked for only while it can count (`asksStart`); 0 is none. It is not the
  * number at the top of the page: that one is about the past 30 days, which here lie inside the plan.
@@ -170,13 +170,15 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '', 
   Object.assign(none, { asked, asksStart, startBad })
   if (today !== null && today < (from - 1 - first) * 7) return { ...none, waitsFor: 'day' }
   if (startOpen || asked.some((week) => week.open)) return { ...none, waitsFor: 'weeks' }
+  // Runs from files stand on real days. Without the day the plan started, nobody can say how long ago they were.
+  const before = longest !== null && startRuns?.length ? runsWith(startRuns, longest, unit) : null
+  if (today === null && (before || Object.keys(weeks).length)) return { ...none, waitsFor: 'start' }
   if (!feeling) return { ...none, waitsFor: 'feeling' }
   if (from > last) return { ...none, state: 'done', ...DONE }
 
   if (!runs.some((run) => run.week >= from)) return { ...none, state: 'done', headline: 'We could not read a distance in the weeks ahead.', basis: 'Add a distance to their lines on this page, and we check them.' }
   const unread = unreadRuns(check)
-  const before = longest !== null && startRuns?.length ? runsWith(startRuns, longest, unit) : null
-  const real = today !== null || before || Object.keys(weeks).length ? { weeks, before, weekday, today } : null
+  const real = today !== null ? { weeks, before, weekday, today } : null
   const result = checkPlan({ runs, longest, unit, from, ran, first, unread, real })
   if (result.back) return { ...none, state: 'back', ...BACK, words: [BREAK_RULE] }
   const { changes } = result.fit

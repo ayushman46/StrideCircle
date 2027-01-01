@@ -11,11 +11,25 @@ const isDay = (day, least, most) => Number.isInteger(day) && day >= least && day
 /** `[day, metres]` of runs, the earliest first. */
 const areRuns = (runs, least, most) => Array.isArray(runs) && runs.length > 0 && runs.length <= most - least + 1 &&
   runs.every((run, i) => Array.isArray(run) && run.length === 2 && isDay(run[0], least, most) && run[1] > 0 && Number.isInteger(run[1]) && (!i || run[0] > runs[i - 1][0]))
-const weekAnswer = ({ how, typed, file, first, runs, unit }) => ({
-  how: oneOf(how, 'done', 'other', 'none'),
-  typed: typeof typed === 'string' ? typed : '',
-  ...(how === 'other' && areRuns(runs, 0, 6) && isDay(first, 0, runs[0][0]) && { ...(file === true && { file }), first, runs, unit: oneOf(unit, 'km', 'mi') }),
-})
+const isoDay = (value) => (typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) ? value : null)
+/** An answer with runs whose day is not known is no answer: nobody could say when they were. */
+const weekAnswer = ({ how, typed, file, first, runs, unit, day }) => {
+  const known = areRuns(runs, 0, 6) && isDay(first, 0, runs[0][0]) && isoDay(day) !== null
+  if ((runs || file) && !known) return { how: null, typed: '' }
+  return {
+    how: oneOf(how, 'done', 'other', 'none'),
+    typed: typeof typed === 'string' ? typed : '',
+    unit: oneOf(unit, 'km', 'mi'),
+    day: isoDay(day),
+    ...(known && { ...(file === true && { file }), first, runs }),
+  }
+}
+function startAnswer({ start, startBy, startRuns, startUnit, startDay }) {
+  const known = areRuns(startRuns, -30, -1) && isoDay(startDay) !== null
+  if (typeof start !== 'string' || ((startRuns || startBy === 'file') && !known)) return NOTHING_GIVEN_START
+  return { start, startBy: oneOf(startBy, 'own', 'file') ?? (start ? 'own' : null), startRuns: known ? startRuns : null, startUnit: oneOf(startUnit, 'km', 'mi'), startDay: isoDay(startDay) }
+}
+const NOTHING_GIVEN_START = { start: '', startBy: null, startRuns: null, startUnit: null, startDay: null }
 const lineEdit = ({ dist, ...edit }) => (typeof dist === 'string' ? { ...edit, dist } : edit)
 
 /** What was kept, or null. Anything that is not as we wrote it counts as nothing. */
@@ -33,11 +47,11 @@ export function readKept() {
       longest: typeof kept.longest === 'string' ? kept.longest : '',
       noRecent: kept.noRecent === true,
       edits: maps(kept.edits, lineEdit),
-      start: typeof kept.start === 'string' ? kept.start : '',
-      startBy: oneOf(kept.startBy, 'own', 'file') ?? (kept.start ? 'own' : null),
-      startRuns: areRuns(kept.startRuns, -30, -1) ? kept.startRuns : null,
-      startUnit: oneOf(kept.startUnit, 'km', 'mi'),
-      started: typeof kept.started === 'string' && /^\d{4}-\d\d-\d\d$/.test(kept.started) ? kept.started : '',
+      ...startAnswer(kept),
+      // '' when the runner emptied the day: then it is not taken from the plan again.
+      started: kept.started === '' ? '' : isoDay(kept.started),
+      // The day the plan gave, and what it said then (`heldDay` in planfill.js).
+      held: isMap(kept.held) && typeof kept.held.says === 'string' && isoDay(kept.held.day) ? { says: kept.held.says, day: kept.held.day } : null,
       from: Number.isInteger(kept.from) ? kept.from : null,
       past: maps(kept.past, weekAnswer),
     }

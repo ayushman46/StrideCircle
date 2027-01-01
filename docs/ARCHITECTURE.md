@@ -334,7 +334,12 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   14-day gap inside the 30 days before the plan do not count, and the page names the one it left out. With the day known, today counts
   too (`onRealDays`): the next run is never before today, and with whole weeks lost the rest of the plan moves along. When the chosen
   week does not fit the calendar, `dayNotice` says so, and when the week before it has not begun there is no answer at all.
-  `tests/web/plan-fill.test.js` compares 1,500 invented runners with a simple count by date. The runner's own answers win over the files (`withFiles`), and what
+  One rule keeps an answer from outliving what it was about (`standing`, `planNow`): each answer, typed or from files, carries its unit and
+  the first day of its week. In another unit it is converted. When its week begins on another day now, by a new start day or a new date in the
+  plan, it is gone, the files still in the page are read into the new weeks, and the page says so. Answers from files wait for a valid start day.
+  The day a plan without a year gives is held (`heldDay`) while the plan is under way, so the clock does not change it.
+  `tests/web/plan-fill.test.js` compares 1,500 invented runners with a simple count by date, and 400 more who change the plan, the day, the
+  unit, the week and the clock in between. The runner's own answers win over the files (`withFiles`), and what
   the files say stands beside them. The runs are only in the page's state.
 - `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
   feels is never kept. With a kept plan, this part stands at the top of the page.

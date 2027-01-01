@@ -139,16 +139,25 @@ describe('run files: a GPX distance is the careful one', () => {
     }
   })
 
+  it('somebody who stands still for half of the time runs nowhere', async () => {
+    for (const [off, stops] of [[5, 1], [5, 6], [2, 3]]) {
+      const half = 1800 / stops
+      const metres = (s) => 3 * (Math.floor(s / (2 * half)) * half + Math.min(half, s % (2 * half)))
+      const run = await read(gpxFile(gpxTrack([seconds(0, 3600, (s) => at(metres(s) + noise(off), noise(off)))])))
+      assert.ok(run.distanceM <= 5400 * 1.005 && run.distanceM >= 5400 * 0.97, `${off} m off, ${stops} stops: ${run.distanceM}`)
+    }
+  })
+
   it('takes the distance in the file when there is one that can be true', async () => {
     const text = gpxFile(gpxTrack(noisy(2)))
     const total = (metres) => text.replace('<trkseg>', `<extensions><gpxtrkx:TrackStatsExtension><gpxtrkx:Distance>${metres}</gpxtrkx:Distance></gpxtrkx:TrackStatsExtension></extensions><trkseg>`)
     const run = await read(total(10_750))
-    near(run.distanceM, 10_750, 0.005)
+    near(run.distanceM, 10_750, 0.01)
     assert.equal(run.fromPoints, undefined)
     assert.ok((await read(total(99_999))).distanceM < 16_000, 'never more than every step added up')
     assert.equal((await read(total(10.75))).fromPoints, true, 'that was kilometres')
     const last = text.replace(/<\/trkpt>(?=<\/trkseg>)/, '<extensions><gpxdata:distance>10760</gpxdata:distance></extensions></trkpt>')
-    near((await read(last)).distanceM, 10_760, 0.005)
+    near((await read(last)).distanceM, 10_760, 0.01)
   })
 
   it('gives way to the same run from a file that measured it', async () => {

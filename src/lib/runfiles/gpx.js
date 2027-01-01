@@ -66,6 +66,8 @@ export function addDistance(points) {
 }
 
 const SMOOTH_MS = 15_000
+/** Nobody who runs covers less in 15 seconds. */
+const STANDING_M = 20
 
 /**
  * The distance between the middles of each 15 seconds. Each point of a watch is some metres off, to the left and then to
@@ -94,7 +96,14 @@ export function smoothDistance(points) {
     }
     close()
     let length = 0
-    for (let i = 1; i < middles.length; i += 1) length += metresBetween(middles[i - 1], middles[i])
+    // Somebody who stands still drifts a few metres this way and that. A middle counts once it is well away from the last that did.
+    let from = middles[0]
+    for (const middle of middles) {
+      const step = metresBetween(from, middle)
+      if (step < STANDING_M) continue
+      length += step
+      from = middle
+    }
     // The first and the last middle lie a few seconds inside the piece.
     const inside = middles.at(-1).at - middles[0].at
     if (inside > 0) metres += length * Math.min(1.5, (piece.at(-1).at - piece[0].at) / inside)
