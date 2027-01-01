@@ -311,7 +311,7 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   A distance that belongs to someone or something else is never a run. Two groups, names or levels side by side (on a line, in the
   columns of a table, or as two plans under "Half group" and "Marathon group") are all listed as not checked, because nobody says which one is
   the runner's. So is what follows a condition ("If missed, 10 km on Sunday"), a second thought ("make it 11 miles"), a likeness ("same loop
-  as 11 miles"), a distance that is added ("+2 km"), laps with no sum ("3 loops, 4 km"), and "Next week: 16 km" under a week whose runs have
+  as 11 miles"), a distance that is added ("+2 km"), laps of a length with no sum ("2 loops of 6 km"), and "Next week: 16 km" under a week whose runs have
   days. Each of these needs proof in the text itself: the word must stand right before or behind the distance, a heading of a group must
   hold nothing but words of groups, races and plans, and only two such headings with the same weeks or days make two plans. One word such as
   "group", "same" or "if" beside a run never takes the run away. A seeded test puts such words into plans whose runs are known.
