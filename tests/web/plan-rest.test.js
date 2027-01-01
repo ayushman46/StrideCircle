@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { checkPlan } from '../../shared/engine/plan-check.js'
 import { buildCheck, copyText, EXAMPLE_PLAN, parseDist } from '../../src/lib/plancheck.js'
 import { forget, isSamePlan, keep, readKept } from '../../src/lib/plankeep.js'
-import { AFTER_ILLNESS, AFTER_WEEK_OFF, buildRest, NO_MAKING_UP, weeksAhead } from '../../src/lib/planrest.js'
+import { AFTER_ILLNESS, AFTER_WEEK_OFF, answersBefore, buildRest, NO_MAKING_UP, weeksAhead, weeksBehind } from '../../src/lib/planrest.js'
 
 // A plan that is under way, checked against what was really run. Every plan and runner is invented.
 const done = { how: 'done' }
@@ -104,6 +104,25 @@ describe('the rest of a plan', () => {
     })
     it('counts a break up to the first run ahead', () => {
       assert.equal(rest(4, { 1: done, 2: done, 3: none }, 'fine', check(sundays(10, 11, 12, 12, 12, 10))).state, 'back')
+    })
+    it('a rest week ahead does not hide a break, and a run that we could not read ends one', () => {
+      const past = { 1: done, 2: done, 3: none }
+      const week4 = (line) => `Week 1: Sun 10 km\nWeek 2: Sun 11 km\nWeek 3: Sun 12 km\nWeek 4: ${line}\nWeek 5: Sun 12 km\nWeek 6: Sun 10 km`
+      for (const line of ['rest', 'Sun cycling 50 km', 'Sun 50 min']) assert.equal(rest(4, past, 'fine', check(week4(line))).state, 'back', line)
+      assert.notEqual(rest(4, past, 'fine', check(week4('Mon 50 min easy'))).state, 'back')
+    })
+    it('a line with only a time in a plan with dates does not end a break', () => {
+      const of = check('2027-01-05 5 km\n2027-01-06 9 km\n2027-01-14 10 km\n2027-01-22 13 km\n2027-02-02 50 min easy\n2027-02-08 13 km')
+      assert.equal(rest(3, { 1: done, 2: none }, 'fine', of, '0').state, 'back')
+    })
+    it('an answer never goes over to another week', () => {
+      const past = { 1: done, 2: done, 3: done, 4: done }
+      assert.deepEqual(Object.keys(answersBefore(past, 5, 3)), ['1', '2'])
+      assert.deepEqual(Object.keys(answersBefore(past, 3, 4)), ['1', '2'])
+      assert.deepEqual(answersBefore(past, null, 3), {})
+      const lines = sundays(10, 11, 12, 13, 14)
+      assert.equal(weeksBehind(check(lines), 3), weeksBehind(check(lines.replace('13 km', '12 km')), 3))
+      assert.notEqual(weeksBehind(check(lines), 3), weeksBehind(check(lines.split('\n').slice(1).join('\n')), 3))
     })
     it('asks about first and last weeks that it could not read, and for a distance in them', () => {
       const of = check(sundays('50 min', '50 min', '50 min', 10, 11, 12, 12, '40 min'))

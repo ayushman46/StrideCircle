@@ -78,7 +78,7 @@ function longestBefore(done, day) {
  * Runs from before a break of 14 days or more are left out. The study does not say so; it is our own caution: without it,
  * 20 km from before two weeks in bed would still allow 22 km on the first day back.
  */
-export function whatWasRun({ placed, longest, from, first, ran = {} }) {
+export function whatWasRun({ placed, longest, from, first, ran = {}, unread = [] }) {
   const all = longest > 0 ? [{ day: -1, dist: longest }] : []
   for (let week = first; week < from; week++) {
     const list = placed.filter((run) => run.week === week)
@@ -88,18 +88,18 @@ export function whatWasRun({ placed, longest, from, first, ran = {} }) {
       all.push({ day: top?.day ?? (week - first) * 7 + 6, dist: ran[week] })
     }
   }
-  // The break ends with the first run of week `from`, not on its Monday. A week we could not read begins on its Monday.
-  const start = Math.min(...placed.filter((run) => run.week === from).map((run) => run.day), from > first && !placed.some((run) => run.week === from) ? (from - first) * 7 : Infinity)
+  // The break ends with the first run ahead, in whatever week that is. A run we could not read ends it too, on its day.
+  const start = Math.min(...placed.filter((run) => run.week >= from).map((run) => run.day), ...unread.filter((run) => run.week >= from).map((run) => (run.week - first) * 7 + (run.pos ?? 6)))
   const lastBreak = all.findLastIndex((run, i) => (all[i + 1]?.day ?? start) - run.day >= BREAK_DAYS)
   return all.slice(lastBreak + 1)
 }
 
 /**
- * checkPlan({ runs: [{ id, week, pos, dist, race }], longest, unit, from, ran, first })
+ * checkPlan({ runs: [{ id, week, pos, dist, race }], longest, unit, from, ran, first, unread })
  *   -> { unit, back, runs, flags, races, beyond, unguided, weeks, fit }
  *
  * With `from` and `ran` only the weeks from `from` on are checked, against what was really run before them
- * (`whatWasRun`). `first` is the plan's first week when that has no run we could read. Then `back` is true when that leaves nothing to compare with, and no run is judged. In that case the
+ * (`whatWasRun`). `first` is the plan's first week when that has no run we could read, and `unread` holds `{ week, pos }` of runs with no distance. Then `back` is true when that leaves nothing to compare with, and no run is judged. In that case the
  * fitted plan also climbs by no more than one step a week: once a run of a week is brought down, no later training run of
  * that week goes past it. Otherwise three short runs in a row could each add 10%.
  *
@@ -115,11 +115,11 @@ export function whatWasRun({ placed, longest, from, first, ran = {} }) {
  * longer, none is added, and a race keeps its distance. `fit.longest` says what became of the longest run that is
  * not a race, and `fit.race` how far the race then is past the guide of its day (null when it is not).
  */
-export function checkPlan({ runs = [], longest = null, unit = 'km', from = null, ran = {}, first = null } = {}) {
+export function checkPlan({ runs = [], longest = null, unit = 'km', from = null, ran = {}, first = null, unread = [] } = {}) {
   const marathon = marathonIn(unit)
   const placed = placeRuns(runs.filter((run) => run.dist > 0), first ?? Infinity)
   const final = placed.at(-1)
-  const start = from && placed.length ? whatWasRun({ placed, longest, from, first: Math.min(first ?? Infinity, ...placed.map((run) => run.week)), ran }) : longest > 0 ? [{ day: -1, dist: longest }] : []
+  const start = from && placed.length ? whatWasRun({ placed, longest, from, first: Math.min(first ?? Infinity, ...placed.map((run) => run.week)), ran, unread }) : longest > 0 ? [{ day: -1, dist: longest }] : []
   const back = Boolean(from) && !start.length
   const ahead = back ? [] : from ? placed.filter((run) => run.week >= from) : placed
   const stepOf = new Map()

@@ -56,7 +56,7 @@ const WAITS = {
  * The part of Plan check for a plan that is already under way. `rest` is what buildRest made of the answers;
  * `children` are the buttons that copy it or keep it, which belong to the page.
  */
-const PlanRest = ({ check, rest, from, feeling, start, onFrom, onStart, onAnswer, onFeeling, onNextWeek, children }) => {
+const PlanRest = ({ check, rest, from, feeling, start, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onNextWeek, children }) => {
   const weekId = useId()
   const startId = useId()
   const weeks = weeksAhead(check)
@@ -70,6 +70,7 @@ const PlanRest = ({ check, rest, from, feeling, start, onFrom, onStart, onAnswer
         <label htmlFor={weekId}>The first week you have not started</label>
         <select
           id={weekId}
+          ref={weekRef}
           className="input"
           value={from === null || !weeks.includes(from) ? '' : String(from)}
           onChange={(event) => onFrom(event.target.value === '' ? null : Number(event.target.value))}
@@ -126,7 +127,7 @@ const PlanRest = ({ check, rest, from, feeling, start, onFrom, onStart, onAnswer
       )}
       {from !== null && rest.waitsFor && <p className="muted small">{WAITS[rest.waitsFor]}</p>}
 
-      <div className="rest-answer" aria-live="polite">
+      <div className="rest-answer" ref={answerRef} tabIndex={-1} aria-live="polite">
         {rest.headline && <h3 className="voice second">{glue(rest.headline)}</h3>}
         {rest.state === 'bad' && NOT_NOW.lines.map((line) => <p key={line}>{line}</p>)}
         {answered && <p>{glue(rest.basis)}</p>}

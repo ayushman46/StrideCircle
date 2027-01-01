@@ -312,6 +312,8 @@ test('plan check: a plan under way is checked against what was run, kept when as
   await expect(box(page)).toHaveValue(/Week 3: Tue 5 km, Sun 11 km/)
   await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
   await expect(rest(page).getByText('This plan is kept in this browser.')).toBeVisible()
+  // A second Enter must not press the Delete that took its place.
+  await expect(rest(page).locator('.rest-answer')).toBeFocused()
 
   // A week later: one new question, and how the runner feels is asked again.
   await page.reload()
@@ -319,6 +321,8 @@ test('plan check: a plan under way is checked against what was run, kept when as
   await expect(rest(page).getByText('One more question above')).toBeVisible()
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await rest(page).getByRole('button', { name: 'I have finished week 3' }).click()
+  await expect(rest(page).getByLabel('The first week you have not started')).toBeFocused()
+  await expect(rest(page).getByText('Answer each question above.')).toBeVisible()
   await week(page, 3, 'As planned')
   await rest(page).getByLabel('Still ill, or something hurts').check()
   await expect(rest(page).getByText('No distances while you are ill or something hurts.')).toBeVisible()
@@ -332,6 +336,22 @@ test('plan check: a plan under way is checked against what was run, kept when as
   await page.reload()
   await expect(box(page)).toHaveValue('')
   expect(sent.join()).not.toContain('Week 3')
+})
+
+test('plan check: another plan does not take over the answers or the keeping of the one before', async ({ page }) => {
+  await open(page)
+  await box(page).fill(UNDERWAY)
+  await rest(page).getByLabel('The first week you have not started').selectOption('3')
+  await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
+  await week(page, 1, 'As planned')
+  await week(page, 2, 'As planned')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
+  await box(page).fill('Mon 20 km\nWed 22 km\nFri 24 km')
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
+  await box(page).fill(UNDERWAY)
+  await expect(rest(page).getByLabel('The first week you have not started')).toHaveValue('')
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
 })
 
 test.describe('320 px wide, a plan under way', () => {

@@ -1,6 +1,7 @@
 // The rest of a plan that is already under way: the weeks ahead, checked against what was really run. Every sentence of
 // that part of the page is made here. Nothing is stored here (see plankeep.js) and nothing is sent.
 import { checkPlan, WEEKS_BACK } from '../../shared/engine/plan-check.js'
+import { WHY } from '../../shared/engine/plan-read.js'
 import { CANNOT_JUDGE, planLevel } from '../../shared/engine/safe.js'
 import { OWN_LIMITS } from './own.js'
 import { AFTER_BREAK, changeLine, fitWords, GUIDE, KNOCK_ON, NOT_CHECKED, parseDist, planWithChanges, showDist, unguidedLine, whenOf } from './plancheck.js'
@@ -65,6 +66,21 @@ const DONE = { headline: 'That was the last week of this plan.', basis: 'There a
 
 const runsOf = (check) => check.rows.filter((row) => row.dist !== null && !row.off)
 
+const UNREAD_RUNS = new Set([WHY.time, WHY.interval, WHY.parts, WHY.metres, WHY.short, WHY.size, WHY.comma])
+/** Lines that are a run with no distance we could read. In a plan with dates their week is not known, so they say nothing. "Cycling" is not one, and "Sun cinema" is not either. */
+const unreadRuns = (check) =>
+  check.rows.some((row) => row.when) ? [] : check.rows.filter((row) => row.dist === null && !row.off && (UNREAD_RUNS.has(row.why) || (row.why === WHY.none && /\b(?:run|jog|easy|long|tempo)\b/i.test(row.text))))
+
+/** What stands in the weeks the runner has answered for. When it changes, the answers are about other weeks. */
+export function weeksBehind(check, from) {
+  const { first } = spanOf(check)
+  return JSON.stringify([first, check.rows.filter((row) => row.week < from).map((row) => [row.week, row.pos, row.dist, row.why])])
+}
+
+/** The answers that still stand when the next week is `to` and was `from`: none for a week that was ahead in either. */
+export const answersBefore = (past, from, to) =>
+  Object.fromEntries(Object.entries(past).filter(([week]) => Number(week) < Math.min(from ?? 0, to ?? 0)))
+
 /**
  * The first and last week of the plan. A week with only lines that we could not read, or that the runner left out, is
  * a week too when it joins on to the others. A heading far from them is not.
@@ -127,8 +143,9 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '' }
   if (!feeling) return { ...none, waitsFor: 'feeling' }
   if (from > last) return { ...none, state: 'done', ...DONE }
 
-  const result = checkPlan({ runs, longest, unit, from, ran, first })
-  if (!result.runs.length && !result.back) return { ...none, state: 'done', headline: 'We could not read a distance in the weeks ahead.', basis: 'Add a distance to their lines on this page, and we check them.' }
+  if (!runs.some((run) => run.week >= from)) return { ...none, state: 'done', headline: 'We could not read a distance in the weeks ahead.', basis: 'Add a distance to their lines on this page, and we check them.' }
+  const unread = unreadRuns(check)
+  const result = checkPlan({ runs, longest, unit, from, ran, first, unread })
   if (result.back) return { ...none, state: 'back', ...BACK, words: [BREAK_RULE] }
   const { changes } = result.fit
   const notes = result.runs.map((run) => noteOf(run, unit)).filter(Boolean)
@@ -160,7 +177,7 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '' }
     notes,
     words,
     result,
-    changed: changes.length ? planWithChanges(check, { from, ran, first, longest, result }) : '',
+    changed: changes.length ? planWithChanges(check, { from, ran, first, unread, longest, result }) : '',
     edits: editsAfter(check, changes),
   }
   return { ...out, copied: restText(out, check, from) }

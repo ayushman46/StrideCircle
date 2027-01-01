@@ -13,7 +13,7 @@ import {
 } from '../lib/plancheck.js'
 import { FILE_TYPES, planFromFile } from '../lib/planfile.js'
 import { forget, isSamePlan, keep, readKept } from '../lib/plankeep.js'
-import { buildRest, weeksAhead } from '../lib/planrest.js'
+import { answersBefore, buildRest, weeksAhead, weeksBehind } from '../lib/planrest.js'
 import { useMe, useStop, useToday } from '../lib/queries.js'
 import { glue } from '../lib/words.js'
 import '../styles/pages/plan-check.css'
@@ -233,6 +233,9 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const [feeling, setFeeling] = useState(null)
   // null: not kept. true: kept, and every change is kept too. false: this browser did not allow it.
   const [kept, setKept] = useState(saved ? true : null)
+  // Where the focus goes when the button that had it is gone.
+  const answerRef = useRef(null)
+  const weekRef = useRef(null)
   const longestId = useId()
   const planId = useId()
 
@@ -264,13 +267,24 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
     )
   }
 
+  const drop = () => {
+    forget()
+    setKept(null)
+  }
   const newText = (value, example = false, note = null) => {
     setText(value)
     setEdits({})
-    setM(null)
     setFeeling(null)
-    // A word changed in a plan does not undo what the runner told us about its weeks. Another plan does.
-    if (example || !isSamePlan(text, value)) {
+    // A word changed in the weeks ahead does not undo what the runner told us. Another plan does, and so does a change
+    // in the weeks behind: the answers would then stand beside other weeks.
+    const same = !example && isSamePlan(text, value)
+    const behind = (of) => weeksBehind(buildCheck({ text: of, unit, dateOrder, beside, m }), from)
+    if (!same) {
+      setM(null)
+      // Kept was the other plan. This one is kept when the runner asks for it.
+      if (kept) drop()
+    }
+    if (!same || (from !== null && behind(text) !== behind(value))) {
       setFrom(null)
       setPast({})
       setStart('')
@@ -288,10 +302,6 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const ill = rest.state === 'bad'
   // Under way, the answer to the plan as it was written would stand against the answer to the rest of it.
   const underway = from !== null
-  const drop = () => {
-    forget()
-    setKept(null)
-  }
   const dropButton = (
     <button type="button" className="link-button" onClick={drop}>
       Delete it from this browser
@@ -304,16 +314,21 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       from={from}
       feeling={feeling}
       onFrom={(week) => {
+        setPast(answersBefore(past, from, week))
         setFrom(week)
         setFeeling(null)
       }}
       start={start}
+      answerRef={answerRef}
+      weekRef={weekRef}
       onStart={setStart}
       onAnswer={(week, answer) => setPast({ ...past, [week]: answer })}
       onFeeling={setFeeling}
       onNextWeek={() => {
+        setPast(answersBefore(past, from, from + 1))
         setFrom(from + 1)
         setFeeling(null)
+        weekRef.current?.focus()
       }}
     >
       {rest.changed && (
@@ -324,6 +339,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             onClick={() => {
               setText(rest.changed)
               setEdits(rest.edits)
+              answerRef.current?.focus()
             }}
           >
             Use these changes in my plan
@@ -333,7 +349,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       {rest.changed && <CopyButton key={rest.changed} label="Copy the plan with these changes" text={rest.changed} done="Copied. The weeks behind you are as they were." />}
       {rest.copied && <CopyButton key={rest.copied} label="Copy this answer" text={rest.copied} done="Copied. Paste it into a message to your coach." />}
       {rest.state !== 'done' && !isExample && (
-        <div className="keep">
+        <div className="keep" key={String(kept)}>
           {kept ? (
             <>
               <p role="status">This plan is kept in this browser. Come back after each week and tell us how it went.</p>
@@ -345,7 +361,10 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
                 Keep the plan and these answers in this browser, and next week there is one question to answer. Nothing is
                 sent to us. Anyone who uses this browser can see it.
               </p>
-              <button type="button" className="button tonal compact" onClick={() => setKept(keep(toKeep))}>
+              <button type="button" className="button tonal compact" onClick={() => {
+                  answerRef.current?.focus()
+                  setKept(keep(toKeep))
+                }}>
                 Keep this plan in this browser
               </button>
               {kept === false && (
@@ -543,7 +562,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
       </div>
 
       <div className="column plan-result">
-        {underway ? null : waitsFor === 'text' ? (
+        {underway && (result || waitsFor === 'longest') ? null : waitsFor === 'text' ? (
           <section className="card">
             <p className="eyebrow">What you get</p>
             <ul className="plain-list">
