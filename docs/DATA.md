@@ -53,7 +53,12 @@ Not collected at all: email address, password, phone number, date of birth, paym
 | `sc_oauth` | One attempt to link a watch, including the consent time. Encrypted | 10 minutes |
 | `sc_invite` | A mark that this browser gave a valid invite code. Not the code itself. Encrypted. Only set while `INVITE_CODES` is in use | 1 hour |
 
-Page scripts cannot read any of them. There are no tracking cookies, and nothing is kept in browser storage.
+Page scripts cannot read any of them. There are no tracking cookies.
+
+One thing can be kept in browser storage, and only when the runner presses "Keep this plan in this browser" on Plan check:
+`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in, and how the past
+weeks went. It is never sent. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
+data; "Delete everything" does not reach it, because the server does not know of it.
 
 ## Who receives it
 
