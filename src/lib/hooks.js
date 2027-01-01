@@ -3,7 +3,7 @@ import { useLocation, useNavigationType } from 'react-router-dom'
 import { canonicalFor } from './site.js'
 
 const SITE = 'Stride Circle'
-const FRONT = `${SITE}: how far is safe to run today?`
+const FRONT = `${SITE}: a second opinion on how far to run today`
 
 const never = () => () => {}
 

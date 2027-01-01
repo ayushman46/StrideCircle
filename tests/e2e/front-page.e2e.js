@@ -64,7 +64,7 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
       await expect(reader.getByLabel('What does your plan say today?')).toHaveValue('14')
       // In the footer, because a phone's header has no room for it.
       await expect(reader.getByRole('contentinfo').getByRole('link', { name: 'Privacy' })).toBeVisible()
-      await expect(reader).toHaveTitle('Stride Circle: how far is safe to run today?')
+      await expect(reader).toHaveTitle('Stride Circle: a second opinion on how far to run today')
       // Its own stylesheet is there: the two boxes stand side by side, which only landing.css says.
       const [first, second] = await reader.locator('.tool-fields .field-box').evaluateAll((boxes) => boxes.map((box) => box.getBoundingClientRect().top))
       // Within a pixel: the page is still sliding in, so the two are not read at the very same moment of it.
