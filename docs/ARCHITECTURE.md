@@ -12,7 +12,7 @@ why a run went the way it did, and what time they can honestly race.
 | `shared/engine/` | Pure functions. No I/O, no `Date.now()` (callers pass `nowIso`), no dependencies. |
 | `server/` | API: `app.js` (router), `routes/`, `store/`, `providers/`, `lib/`. |
 | `api/index.js` | The only Vercel function. Hands every request to `server/app.js`. |
-| `src/` | React 19 + React Router + TanStack Query. Plain CSS. The build leaves two pages: see [The front page in the HTML](#the-front-page-in-the-html). |
+| `src/` | React 19 + React Router + TanStack Query. Plain CSS. The build leaves three pages: see [The front page in the HTML](#the-front-page-in-the-html). |
 | `sql/` | Postgres schema. All tables start with `sc_`, so nothing in the old app is touched. |
 | `tests/` | `node --test`. No network, no real database, no real user data. |
 | `legacy/` | The previous Strava/groups app, archived unchanged. Never imported, linted or deployed. |
@@ -372,6 +372,15 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   the files say stands beside them. The runs are only in the page's state.
 - `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
   feels is never kept. With a kept plan, this part stands at the top of the page.
+- `src/lib/planremind.js` (`src/components/PlanReminder.jsx`) makes a calendar file with a weekly reminder. It is offered only for a kept
+  plan, because the link leads to an empty page in any other browser. `reminderDays` gives the last day of each plan week that another
+  week follows, from tomorrow on, so never one after the last week, when there is nothing left to check. The weekday comes from the day the plan
+  started. With whole weeks lost it moves along as `checkPlan` does. Without that day the runner chooses the weekday, and the first reminder is
+  at least three days away. `reminderFile` writes one event with `COUNT`, at 19:00 with no time zone, so a clock change or a journey does
+  not move it. Its `UID` is random and kept with the plan, and `SEQUENCE` grows with the clock, so that a calendar can replace the
+  event it has. The words avoid "run" and distances, also so that Plan check leaves the event out when it reads a calendar back in.
+  The format is tested against RFC 5545. Importing it into Apple Calendar, Google Calendar and Outlook was not tried; a calendar may replace
+  the alarm with its own default or tie the time to its own time zone.
 - "Use these changes in my plan" puts the changed distances in the box, so "As planned" next week means the changed run.
 - "“m” in a plan" may be miles, minutes or metres: the page asks (`needsM`). With lines that could not be read, no headline says that
   the whole plan is inside the guide.
@@ -741,14 +750,18 @@ Brands that send no history make the two sign-up questions essential.
 Every page is drawn in the browser by its scripts, from one empty page. The front page is the exception, where the site has only the
 sample runner: a visitor reads it straight from the HTML, before any script has run.
 
-- **The build** (`vite.config.js`, `drawnFront`) leaves `app.html`, the empty page, and `front.html`. Built with `STORE=sample` in the
+- **The build** (`vite.config.js`, `drawnFront`) leaves `app.html`, the empty page, `front.html` and
+  `plan-check.html`. Built with `STORE=sample` in the
   environment, `front.html` holds the front page as HTML (`src/front.jsx` draws it with `react-dom/static`), a link to its stylesheet and
   to its scripts. Built with any other `STORE`, `front.html` is a copy of `app.html`: what the page says then depends on `/api/me`.
+  `plan-check.html` is the empty page with a title, description, picture and address of its own (`PLAN_CHECK` in `src/lib/site.js`),
+  because a chat or a search engine reads the HTML without running a script. The body is still drawn in the browser.
   There is no `index.html`, because Vercel would serve it at `/` without looking at the rewrites.
 - **The host** gives `front.html` only at `/`, and only to a request without a `sc_session` cookie: `vercel.json` (`missing`), and
   `server/serve.js`, which also falls back to `app.html` when the page was built for another `STORE` than it runs with. Nobody without
   that cookie is signed in, so nobody who is signed in, or was told to stop running, is shown the made-up runner's distance.
-  Every other address, and everybody with the cookie, gets `app.html`.
+  Both hosts give `plan-check.html` at `/plan-check`, to everybody. Every other address, and everybody with the cookie at `/`, gets
+  `app.html`.
 - **The browser** (`src/main.jsx`) finds the page drawn and lets React take it over (`hydrateRoot`), starting from the answer the page was
   drawn with: nobody signed in, linking not open (`assumeStranger`). `/api/me` is still asked and wins; when it agrees, or cannot be
   reached, nothing on the page changes. What `tests/web/session.test.js` compares is that assumption and the server's real answer.
@@ -757,6 +770,8 @@ sample runner: a visitor reads it straight from the HTML, before any script has 
   their place until a press can be answered. A number typed into a box before the scripts ran is kept (`KmField`).
 - No inline script or style is needed: the content security policy is unchanged. `tests/web/front-page.test.js` reads the built HTML,
   and `tests/e2e/front-page.e2e.js` opens it on both hosts, with React as it is for development, which reports any difference.
+- **For search engines**, a build that knows the address of the site (`builtOrigin`) also leaves `sitemap.xml` with the public pages, and
+  a line in `robots.txt` that names it. Without an address there is neither, and no canonical link.
 - After a deployment, check it once from outside: `curl -s https://<site>/ | grep -c '<h1'` says 1, and the same with
   `-H 'Cookie: sc_session=x'` says 0.
 

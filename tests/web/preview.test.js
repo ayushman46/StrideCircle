@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
-import { builtOrigin, canonicalFor, siteOrigin } from '../../src/lib/site.js'
+import { builtOrigin, canonicalFor, FRONT_TITLE, PLAN_CHECK, siteOrigin, titleFor } from '../../src/lib/site.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 delete process.env.VERCEL_PROJECT_PRODUCTION_URL // so that a build on Vercel tests the same thing
@@ -17,8 +18,15 @@ async function buildWith(address) {
   if (address === undefined) delete process.env.APP_BASE_URL
   else process.env.APP_BASE_URL = address
   const { output } = await build({ root, envDir: false, logLevel: 'silent', build: { write: false } })
+  const text = (name) => {
+    const file = output.find((item) => item.fileName === name)
+    return file ? String(file.source) : null
+  }
   return {
-    html: String(output.find((file) => file.fileName === 'app.html').source),
+    html: text('app.html'),
+    planCheck: text('plan-check.html'),
+    sitemap: text('sitemap.xml'),
+    robots: text('robots.txt'),
     script: output.filter((file) => file.type === 'chunk').map((file) => file.code).join('\n'),
   }
 }
@@ -36,11 +44,71 @@ describe('what a shared link shows', () => {
     assert.equal(picture((await buildWith('not an address')).html), '/social.png')
   })
 
-  it('leaves the canonical link to the pages, because every address gets the same file', async () => {
+  it('leaves the canonical link to the pages that share app.html', async () => {
     const { html } = await buildWith('https://stride.example')
     assert.ok(!html.includes('canonical'))
     assert.match(html, /<meta name="theme-color" media="\(prefers-color-scheme: light\)" content="#f6f1e9"/)
     assert.match(html, /<meta name="theme-color" media="\(prefers-color-scheme: dark\)" content="#141815"/)
+  })
+})
+
+describe('what a shared link to Plan check shows', () => {
+  const tag = (html, name) => html.match(new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`, 'g'))
+    ?.map((found) => /content="([^"]*)"/.exec(found)[1])
+  const title = (html) => /<title>([^<]*)<\/title>/.exec(html)[1]
+  const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  it('is about Plan check, and everything else in the file is as in app.html', async () => {
+    const { html, planCheck } = await buildWith('https://stride.example')
+    const address = 'https://stride.example/plan-check'
+    assert.equal(title(planCheck), 'Plan check | Stride Circle')
+    assert.deepEqual(tag(planCheck, 'og:title'), ['Check a plan before you run it'])
+    for (const name of ['description', 'og:description']) assert.deepEqual(tag(planCheck, name), [PLAN_CHECK.description], name)
+    assert.deepEqual(tag(planCheck, 'og:url'), [address])
+    assert.deepEqual(tag(planCheck, 'og:image'), ['https://stride.example/social-plan-check.png'])
+    assert.deepEqual(tag(planCheck, 'og:image:alt'), [PLAN_CHECK.pictureAlt])
+    assert.deepEqual(planCheck.match(/<link rel="canonical"[^>]*>/g), [`<link rel="canonical" href="${address}" />`])
+    // Nothing of the front page is left, and what differs is these eight lines alone.
+    for (const name of ['description', 'og:title', 'og:description', 'og:image', 'og:image:alt']) assert.ok(!planCheck.includes(tag(html, name)[0]), name)
+    const lines = html.split('\n')
+    assert.equal(planCheck.split('\n').filter((line) => !lines.includes(line)).length, 8)
+    assert.match(planCheck, /<div id="root"><\/div>/)
+  })
+
+  it('names no address for itself when the site has none', async () => {
+    const { planCheck } = await buildWith(undefined)
+    assert.equal(title(planCheck), 'Plan check | Stride Circle')
+    assert.deepEqual(tag(planCheck, 'og:image'), ['/social-plan-check.png'])
+    assert.doesNotMatch(planCheck, /canonical|og:url/)
+  })
+
+  it('says what the page itself says, and has its picture in the size the HTML gives', () => {
+    const page = source('src/pages/PlanCheck.jsx')
+    assert.ok(page.includes(`useTitle('${PLAN_CHECK.name}')`))
+    assert.ok(page.includes(`<h1>${PLAN_CHECK.heading}</h1>`))
+    const png = readFileSync(`${root}public${PLAN_CHECK.picture}`)
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630])
+    for (const text of Object.values(PLAN_CHECK)) assert.doesNotMatch(text, /[<>&"!\u2013\u2014]|\bsafe|injur/i)
+  })
+
+  it('leaves the front page its one title, in the HTML and in the browser, which does not promise what is safe', () => {
+    assert.equal(title(source('index.html')), FRONT_TITLE)
+    assert.equal(titleFor(null), FRONT_TITLE)
+    assert.doesNotMatch(FRONT_TITLE, /safe/i)
+  })
+})
+
+describe('the sitemap', () => {
+  it('lists the public pages and no other, and robots.txt says where it is', async () => {
+    const { sitemap, robots } = await buildWith('https://stride.example')
+    const pages = ['/', '/connect', '/accuracy', '/plan-check', '/privacy', '/terms']
+    assert.deepEqual([...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((found) => found[1]), pages.map((path) => `https://stride.example${path}`))
+    assert.equal(robots, 'User-agent: *\nDisallow: /api/\n\nSitemap: https://stride.example/sitemap.xml\n')
+  })
+
+  it('is not there when the address of the site is not known', async () => {
+    const { sitemap, robots } = await buildWith(undefined)
+    assert.deepEqual([sitemap, robots], [null, null])
   })
 })
 

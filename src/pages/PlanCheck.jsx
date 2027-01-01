@@ -6,6 +6,7 @@ import Announce from '../components/Announce.jsx'
 import Choices from '../components/Choices.jsx'
 import PlanBars from '../components/PlanBars.jsx'
 import PlanFiles from '../components/PlanFiles.jsx'
+import PlanReminder from '../components/PlanReminder.jsx'
 import PlanRest from '../components/PlanRest.jsx'
 import StopNotice from '../components/StopNotice.jsx'
 import { localDay } from '../lib/dates.js'
@@ -255,6 +256,8 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   const [feeling, setFeeling] = useState(null)
   // null: not kept. true: kept, and every change is kept too. false: this browser did not allow it.
   const [kept, setKept] = useState(saved ? true : null)
+  // The name of the calendar reminder. A new plan in this page takes the place of the old one, and so does its reminder.
+  const [reminder, setReminder] = useState(saved?.reminder ?? null)
   // Where the focus goes when the button that had it is gone.
   const answerRef = useRef(null)
   const weekRef = useRef(null)
@@ -307,8 +310,8 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
   // What was typed is kept as it was typed. The figure from the runner's own runs is in the unit of the plan.
   const toKeep = useMemo(() => {
     const { dist, unit: longestUnit, early: longestEarly } = ownTyped ? { dist: ownTyped, unit: knownUnit, early: false } : saidLongest
-    return { text, unit, dateOrder, beside, m, longest: dist, longestUnit, longestEarly, noRecent, edits: saidEdits, from, ...answers, started, held }
-  }, [text, unit, dateOrder, beside, m, ownTyped, knownUnit, saidLongest, noRecent, saidEdits, from, answers, started, held])
+    return { text, unit, dateOrder, beside, m, longest: dist, longestUnit, longestEarly, noRecent, edits: saidEdits, from, ...answers, started, held, ...(reminder && { reminder }) }
+  }, [text, unit, dateOrder, beside, m, ownTyped, knownUnit, saidLongest, noRecent, saidEdits, from, answers, started, held, reminder])
   useEffect(() => {
     if (kept) keep(toKeep)
   }, [kept, toKeep])
@@ -441,6 +444,7 @@ const PlanCheck = ({ plan = '', longest: startLongest = '', noRecent: startNoRec
             <>
               <p role="status">This plan is kept in this browser. Come back after each week and tell us how it went.</p>
               {dropButton}
+              <PlanReminder check={check} from={from} started={now.started} today={today} id={reminder} onId={setReminder} />
             </>
           ) : (
             <>

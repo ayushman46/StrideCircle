@@ -56,6 +56,8 @@ export function readKept() {
       held: isMap(kept.held) && typeof kept.held.says === 'string' && isoDay(kept.held.day) ? { says: kept.held.says, day: kept.held.day } : null,
       from: Number.isInteger(kept.from) ? kept.from : null,
       past: maps(kept.past, weekAnswer),
+      // The name of the calendar reminder (planremind.js), once one was made.
+      ...(/^[0-9a-f]{32}$/.test(kept.reminder) && { reminder: kept.reminder }),
     }
   } catch {
     return null
