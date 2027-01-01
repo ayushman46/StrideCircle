@@ -15,7 +15,7 @@ const regular = ({ weeks = 8, perWeek = 3, distanceM = 8000, first = 2, ...more 
 
 describe('painPattern', () => {
   test('nothing reported', () => {
-    for (const checkIns of [[], null, [check(2, 0)], [check(36, 3)], [check(29, 2)], [check(22, 1)], [null, {}, { at: 'x', pain: 3 }]]) {
+    for (const checkIns of [[], null, [check(2, 0)], [check(36, 3), check(30, 0)], [check(29, 2), check(25, 0)], [check(22, 1)], [null, {}, { at: 'x', pain: 3 }]]) {
       const answer = pattern(checkIns)
       assert.equal(answer.status, 'none')
       assert.equal(answer.count, 0)
@@ -46,9 +46,14 @@ describe('painPattern', () => {
     assert.equal(pattern(checkIns, [makeRun({ utcOffsetMin: 0 })]).count, 1)
     assert.equal(pattern(checkIns, [makeRun({ utcOffsetMin: 180 })]).count, 2)
   })
-  test('pain that stopped a run, within 14 days, anywhere', () => {
+  test('pain that stopped a run, anywhere, until a check-in without pain', () => {
     assert.equal(pattern([check(13, 3)]).status, 'see_physio')
-    assert.equal(pattern([check(15, 3)]).status, 'watch')
+    assert.equal(pattern([check(15, 3)]).status, 'see_physio')
+    assert.equal(pattern([check(15, 3), check(10, 0)]).status, 'watch')
+    // Which runs came before it is old news after 5 weeks.
+    const runs = [makeRun({ startAt: ago(42) }), makeRun({ startAt: ago(36) })]
+    assert.equal(pattern([check(34.9, 3)], runs).runsBefore.length, 1)
+    assert.deepEqual([pattern([check(35.1, 3)], runs).status, pattern([check(35.1, 3)], runs).runsBefore], ['see_physio', []])
     const noArea = pattern([check(3, 3, null, { side: null })])
     assert.equal(noArea.status, 'see_physio')
     assert.equal(noArea.area, null)

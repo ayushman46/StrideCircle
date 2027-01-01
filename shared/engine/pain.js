@@ -38,8 +38,10 @@ export function areaName(area) {
  */
 export const STAGES = ['rest', 'short', 'easy', 'no_hard', 'none']
 
-// Days after a report of pain at which the advice moves on by one stage, when nothing else is known. A check-in
-// without pain after it moves it on by one stage at once. Time alone never takes more than one step at a time.
+// Days after a report of pain at which the advice moves on by one stage. For a little pain time is enough, one stage at a
+// time. Sore pain, and pain to be seen, are different. The answer to them is "do not run until", and no number of days
+// is what that waits for, so time alone never ends it: it stays at `rest` until a check-in without pain. That moves it
+// on by one stage at once, and from then on the days count.
 const STEPS = {
   3: [14, 21, 28], // made me stop, or pain that keeps coming back: see somebody
   2: [7, 14, 21], // sore
@@ -48,6 +50,13 @@ const STEPS = {
 /** The last day without hard efforts: three weeks after a little pain, four after sore, five after pain to be seen. */
 const LAST_DAY = { 1: 21, 2: 28, 3: 35 }
 const LOOK_BACK_DAYS = 35
+/**
+ * Days after the answer at which each stage of the way back may end: short, easy, no hard efforts. The table above goes by
+ * the day of the pain, which after a late answer is long over. A week each after pain to be seen, less after sore.
+ */
+const AFTER_ANSWER = { 2: [3, 7, 14], 3: [7, 14, 21] }
+/** Days without a word about pain that keeps the runner from running after which we ask how it is. */
+const ASK_DAYS = { 2: 7, 3: 14 }
 const PATTERN_MS = 21 * DAY_MS
 
 /**
@@ -133,26 +142,36 @@ function sideWord(side) {
   return side === 'left' || side === 'right' ? `${side} ` : ''
 }
 
-/** The stage for one report of pain: by its age, and one step on when a check-in without pain came after it. */
-function stageOf({ level, ms, settled }, nowMs) {
+/**
+ * The stage for one report of pain: by its age, and one step on when a check-in without pain came after it, at
+ * `settledMs`. Sore pain and pain to be seen go nowhere without that check-in, and after it never faster than AFTER_ANSWER: one
+ * tap a month later must not turn "do not run" into an ordinary week.
+ */
+function stageOf({ level, ms, settledMs }, nowMs) {
+  const settled = settledMs !== null
+  if (level >= 2 && !settled) return 'rest'
   const ageDays = (nowMs - ms) / DAY_MS
   const byTime = STEPS[level].filter((day) => ageDays > day).length
   // A little pain that a later check-in says has gone needs no easy week: only the hard efforts wait.
-  const index = settled ? (level === 1 ? 3 : byTime + 1) : byTime
+  let index = settled ? (level === 1 ? 3 : byTime + 1) : byTime
+  const answerDays = (nowMs - settledMs) / DAY_MS
+  if (level >= 2) index = Math.min(index, 1 + AFTER_ANSWER[level].filter((day) => answerDays > day).length)
   if (index < 3) return STAGES[index]
+  if (level >= 2 && answerDays <= AFTER_ANSWER[level][2]) return 'no_hard'
   return ageDays <= LAST_DAY[level] ? 'no_hard' : 'none'
 }
 
 /**
  * What the check-ins ask for now: the most careful stage any report of pain still calls for, and
- * that report, from the last 5 weeks. `level` is 1 a little, 2 sore, 3 see somebody: pain that made the runner stop (`rank` 3), the same
+ * that report. A little pain is over within 3 weeks; any more counts however old it is, until a check-in without
+ * pain. `level` is 1 a little, 2 sore, 3 see somebody: pain that made the runner stop (`rank` 3), the same
  * place on 3 or more days within 3 weeks (`rank` 2), or two or more days rising to sore (`rank` 1).
  * Null when nothing asks for care.
  */
 export function careFor({ checkIns, runs, nowMs, offset = 0 }) {
   if (nowMs === null) return null
   const all = usableCheckIns(checkIns, nowMs)
-  const painful = all.filter((c) => c.pain >= 1 && c.ms >= nowMs - LOOK_BACK_DAYS * DAY_MS)
+  const painful = all.filter((c) => c.pain >= 1)
   if (!painful.length) return null
   // A check-in without pain that is about an older run says how that run felt. It settles nothing.
   const starts = new Map(list(runs).map((run) => [runId(run), toMs(run.startAt)]).filter(([id, ms]) => id !== null && ms !== null))
@@ -160,7 +179,7 @@ export function careFor({ checkIns, runs, nowMs, offset = 0 }) {
   const dayOf = (ms) => localDay(ms, offset)
   // Pain that made the runner stop, or that should be seen, is not over the same day: only a check-in without pain
   // from the next day on, by the runner's own clock, counts. For sore and a little, any later one does.
-  const settles = (c, level) => free.some((f) => f.ms > c.ms && (level < 3 || dayOf(f.ms) > dayOf(c.ms)))
+  const settledAt = (c, level) => free.find((f) => f.ms > c.ms && (level < 3 || dayOf(f.ms) > dayOf(c.ms)))?.ms ?? null
 
   const groups = new Map()
   for (const c of painful) {
@@ -170,45 +189,59 @@ export function careFor({ checkIns, runs, nowMs, offset = 0 }) {
   const reports = []
   for (const [area, items] of groups) {
     const last = items[items.length - 1]
-    // The pattern is read from the 3 weeks up to the last report, so it does not come apart as its first day ages.
-    const spell = items.filter((c) => c.ms >= last.ms - PATTERN_MS)
-    const worstByDay = new Map()
-    for (const c of spell) {
-      const day = localDay(c.ms, offset)
-      worstByDay.set(day, Math.max(worstByDay.get(day) ?? 0, c.pain))
-    }
-    const daily = [...worstByDay.values()] // items are oldest first, so days are too
-    // Without a body area we cannot say it is the same pain, so only pain that stopped a run counts.
-    const repeated = area !== null && daily.length >= 3
-    const rising = area !== null && daily.length >= 2 && daily[daily.length - 1] >= 2 && daily[daily.length - 1] > Math.min(...daily)
-    const sides = new Set(items.map((c) => c.side).filter(Boolean))
-    const side = sides.size > 1 ? 'both' : ([...sides][0] ?? null)
-    const rankOf = (c) => (c.pain >= 3 ? 3 : c === last && repeated ? 2 : c === last && rising ? 1 : 0)
-    for (const c of items) {
-      const rank = rankOf(c)
+    // The pattern is judged at every report, from the 3 weeks up to it, and never again later. So it does not come apart
+    // as its first day ages, and one more report of pain cannot take an earlier one back: only an answer without pain can.
+    const days = items.map((c) => dayOf(c.ms))
+    items.forEach((c, at) => {
+      const worstByDay = new Map()
+      for (let i = at; i >= 0 && items[i].ms >= c.ms - PATTERN_MS; i--) {
+        worstByDay.set(days[i], Math.max(worstByDay.get(days[i]) ?? 0, items[i].pain))
+      }
+      const daily = [...worstByDay.values()] // newest day first
+      // Without a body area we cannot say it is the same pain, so only pain that stopped a run counts.
+      const repeated = area !== null && daily.length >= 3
+      const rising = area !== null && daily.length >= 2 && daily[0] >= 2 && daily[0] > Math.min(...daily)
+      const rank = c.pain >= 3 ? 3 : repeated ? 2 : rising ? 1 : 0
       const level = rank > 0 ? 3 : c.pain
-      const report = { area, side, ms: c.ms, pain: c.pain, level, rank, count: daily.length, settled: settles(c, level) }
+      const report = { area, ms: c.ms, lastMs: last.ms, pain: c.pain, level, rank, count: daily.length, settledMs: settledAt(c, level) }
       reports.push({ ...report, stage: stageOf(report, nowMs) })
-    }
+    })
   }
   reports.sort(
     (a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || b.level - a.level || b.rank - a.rank || b.count - a.count || b.ms - a.ms,
   )
-  const lead = reports[0]
-  if (lead.stage === 'none') return null
+  const [first] = reports
+  if (first.stage === 'none') return null
+  // Of several reports of one pain that say the same, the newest is the one to name.
+  const same = (r) => ['area', 'stage', 'level', 'rank'].every((key) => r[key] === first[key])
+  const lead = reports.filter(same).reduce((a, b) => (b.ms > a.ms ? b : a))
+  // Whichever pain is named: while one to be seen is from today, a check-in without pain counts from tomorrow.
+  const ofToday = reports.filter((r) => r.level === 3 && r.settledMs === null && dayOf(r.ms) === dayOf(nowMs))
+  const tooSoon = ofToday.length > 0
   const name = areaName(lead.area)
+  // The sides named in the last 5 weeks, or since this report when it is older.
+  const sidesFrom = Math.min(lead.ms, nowMs - LOOK_BACK_DAYS * DAY_MS)
+  const sides = new Set(groups.get(lead.area).filter((c) => c.ms >= sidesFrom).map((c) => c.side).filter(Boolean))
+  const side = sides.size > 1 ? 'both' : ([...sides][0] ?? null)
+  // Pain that keeps the runner from running, a week or two on, without a check-in that says it has gone. We ask how it
+  // is, unless the runner told us within those days that it still hurts.
+  const askMs = (ASK_DAYS[lead.level] ?? Infinity) * DAY_MS
+  const overdue = lead.stage === 'rest' && nowMs - lead.ms > askMs
   return {
     ...lead,
     name,
+    side,
+    overdue,
+    ask: overdue && !tooSoon && nowMs - lead.lastMs > askMs,
     // "knee pain", "left calf pain", or "pain" when we were not told where.
-    where: name ? `${sideWord(lead.side)}${name} pain` : 'pain',
+    where: name ? `${sideWord(side)}${name} pain` : 'pain',
     // As the runner said it: "a little knee pain" for the lowest score.
-    told: `${lead.pain === 1 ? 'a little ' : ''}${name ? `${sideWord(lead.side)}${name} pain` : 'pain'}`,
+    told: `${lead.pain === 1 ? 'a little ' : ''}${name ? `${sideWord(side)}${name} pain` : 'pain'}`,
     when: whenWords(lead.ms, nowMs, offset),
     // For pain to be seen that was reported today: a check-in without pain counts from tomorrow, and `freeToday` says
     // that one was made today already, which changed nothing.
-    tooSoon: lead.level === 3 && dayOf(lead.ms) === dayOf(nowMs),
-    freeToday: lead.level === 3 && dayOf(lead.ms) === dayOf(nowMs) && free.some((f) => f.ms > lead.ms),
+    tooSoon,
+    freeToday: tooSoon && free.some((f) => f.ms > Math.max(...ofToday.map((r) => r.ms))),
   }
 }
 
@@ -217,6 +250,24 @@ export function painPattern({ checkIns, runs, nowIso, profile } = {}) {
   const nowMs = toMs(nowIso)
   return patternFrom({ checkIns, runs, nowMs, usable: nowMs === null ? [] : credibleRuns(runs, nowMs).usable, profile })
 }
+
+/**
+ * Added to "you reported ..." when that was a week or two ago: why the answer has not changed with the days. "Since that
+ * day", because a check-in without pain on the very day is one they did make, and too soon to count.
+ */
+export const unheard = (care) => (care.overdue ? ' You have not told us since that day that it has gone.' : '')
+/** For somebody who was seen in the meantime. What they were told counts for more than anything here. */
+export const OVERDUE = 'If somebody has seen it already, go by what they told you.'
+/** The question that stands in place of an answer: "First tell us how your left knee is now." */
+export const askWords = (care) => `First tell us how ${care.name ? `your ${sideWord(care.side)}${care.name}` : 'that pain'} is now.`
+
+/** What sore pain asks for while it lasts, word for word the same on Today and in the week. */
+export const soreWords = (care, whom) => ({
+  headline: care.ask ? `Do not run yet. ${askWords(care)}` : 'Do not run until it has settled.',
+  text: `You reported ${care.told} ${care.when}. Do not run until it has settled. Then check in without pain. If it ${
+    care.overdue ? 'still hurts' : 'keeps coming back'
+  }, see ${whom}.${care.overdue ? `${unheard(care)} ${OVERDUE}` : ''}`,
+})
 
 /** When a check-in without pain will count, for pain that should be seen: in the same words in every answer. */
 export function freeWords(care) {
@@ -248,22 +299,27 @@ export function patternFrom({ checkIns, runs, nowMs, usable, profile }) {
   const { name, where, told, when, stage } = care
   const whom = whoToSee({ checkIns, nowMs })
   const sameArea = usableCheckIns(checkIns, nowMs).filter((c) => c.pain >= 1 && c.area === care.area)
-  const runsBefore = findRunsBefore(sameArea, usable)
+  // After 5 weeks without a word about this place, which runs came before it is old news.
+  const isRecent = sameArea[sameArea.length - 1].ms >= nowMs - LOOK_BACK_DAYS * DAY_MS
+  const runsBefore = isRecent ? findRunsBefore(sameArea, usable) : []
   const status = care.level === 3 && stage === 'rest' ? 'see_physio' : 'watch'
 
   let headline
   let detail
   if (status === 'see_physio') {
-    headline = `Please see ${whom} about your ${where}.`
+    headline = care.ask
+      ? `How is ${name ? `your ${sideWord(care.side)}${name}` : 'that pain'} now?`
+      : `Please see ${whom} about your ${where}.`
     const days = `${care.count} ${care.count === 1 ? 'day' : 'days'}`
     const why = {
       3: `You reported pain that made you stop a run ${when}.`,
-      2: `You reported it on ${days} within 3 weeks.`,
-      1: `You reported it on ${days} within 3 weeks, and it was worse the last time.`,
+      2: `You reported it on ${days} within 3 weeks${care.overdue ? `, the last time ${when}` : ''}.`,
+      1: `You reported it on ${days} within 3 weeks, and it was worse the last time${care.overdue ? `, ${when}` : ''}.`,
     }[care.rank]
-    detail = `${why} That is worth having checked in person. This site cannot tell you what is causing it. Until then, do not run. ${freeWords(care)}`
+    const seenBy = care.ask ? `If it still hurts, please see ${whom}.` : 'That is worth having checked in person.'
+    detail = `${why}${unheard(care)} ${seenBy} This site cannot tell you what is causing it. ${care.overdue ? `${OVERDUE} ` : ''}Until then, do not run. ${freeWords(care)}`
   } else {
-    headline = name ? `Keep an eye on your ${sideWord(care.side)}${name}.` : 'Keep an eye on that pain.'
+    headline = care.ask ? `How is ${name ? `your ${sideWord(care.side)}${name}` : 'that pain'} now?` : name ? `Keep an eye on your ${sideWord(care.side)}${name}.` : 'Keep an eye on that pain.'
     // With no run in 30 days there is no "short" to keep to: Today, the week and the plan all say to wait, so this does too.
     const waiting = stage === 'short' && !longestBetween(usable, nowMs - WINDOW_MS, nowMs) && !declaredLongest(profile, nowMs)
     const next = {
@@ -274,8 +330,9 @@ export function patternFrom({ checkIns, runs, nowMs, usable, profile }) {
       easy: 'Keep runs easy for now, and check in after each one.',
       no_hard: 'Leave hard efforts for later, and check in after each run.',
     }[stage]
-    const seen = care.level === 3 ? ` If it has not gone, do not run, and see ${whom}.` : ''
-    detail = `You reported ${told} ${when}. ${next}${seen}`
+    const seen =
+      care.level === 3 ? ` If it has not gone, do not run, and see ${whom}.` : care.overdue ? ` If it still hurts, see ${whom}. ${OVERDUE}` : ''
+    detail = `You reported ${told} ${when}.${unheard(care)} ${next}${seen}`
   }
   if (runsBefore.some((r) => isJump(r.distanceM, r.longestBeforeM))) {
     detail += ' A longer run than usual came shortly before it started. That does not prove it was the cause.'
