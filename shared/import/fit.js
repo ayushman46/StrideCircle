@@ -206,6 +206,18 @@ export function parseFitLegs(input) {
   return legs.length > 1 ? legs.map((leg) => readLeg(data, leg)) : [readLeg(data, legs[0])]
 }
 
+/**
+ * After a treadmill run the runner can correct the distance on the watch. The new total stands in the session only, and the
+ * points keep the guess of the watch. So they are stretched to end at the total. Outdoors the points are measured, and stay.
+ */
+function correctedIndoors(points, total) {
+  const guessed = lastDistance(points)
+  const ratio = total && guessed > 0 ? total / guessed : 1
+  // Beyond twice or half it is no correction, but two numbers that do not belong together.
+  if (ratio === 1 || ratio < 0.5 || ratio > 2) return points
+  return points.map((point) => (point.d === null ? point : { ...point, d: point.d * ratio }))
+}
+
 function readLeg(data, leg) {
   const sessions = sessionsOf(data)
   let session = leg ?? sessions[0] ?? null
@@ -271,7 +283,7 @@ function readLeg(data, leg) {
       raw.push({ t, d: total, alt: last.alt, hr: null })
     }
   }
-  const points = cleanPoints(raw)
+  const points = correctedIndoors(cleanPoints(raw), sessions.length <= 1 && sport === 'treadmill' ? total : null)
 
   const timerSec = positive(session?.total_timer_time)
   let pauses = timer.pauses

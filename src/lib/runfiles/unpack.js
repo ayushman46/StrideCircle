@@ -4,10 +4,14 @@ const isGzip = (bytes) => bytes[0] === 0x1f && bytes[1] === 0x8b
 
 /** Unpacks gzip when the bytes are gzip. It stops at the size limit, however much more a small file would become. */
 export async function unpack(bytes, most = MAX_FILE_BYTES) {
-  if (!isGzip(bytes)) return bytes
+  return isGzip(bytes) ? inflate(bytes, 'gzip', most) : bytes
+}
+
+/** `format` is one that DecompressionStream knows. */
+export async function inflate(bytes, format, most = MAX_FILE_BYTES) {
   const parts = []
   let size = 0
-  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader()
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format)).getReader()
   for (;;) {
     let part
     try {

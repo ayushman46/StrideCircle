@@ -2,7 +2,7 @@
 // read from one, is sent or kept. The readers are fetched only when a runner has chosen files.
 
 /** The endings these files have. A phone may not know them, so the file input of Plan check has no `accept`. */
-export const RUN_FILE_TYPES = '.fit,.tcx,.gpx,.csv,.gz'
+export const RUN_FILE_TYPES = '.fit,.tcx,.gpx,.csv,.gz,.zip'
 
 /**
  * `files` is a FileList or a list of File objects. Gives

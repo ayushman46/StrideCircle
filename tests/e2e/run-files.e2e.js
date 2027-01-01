@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { build } from 'vite'
-import { makeFit, makeTcx } from '../providers/helpers.js'
+import { makeFit, makeTcx, makeZip } from '../providers/helpers.js'
 import { expect, test } from './support/fixtures.js'
 
 // src/lib/runfiles.js in a real browser, on a page of the built site and under its security policy. Built
@@ -55,14 +55,14 @@ test('run files: chosen in the browser, read there, and nothing is sent', async 
   expect(asked.filter((line) => /(read|fit|tcx|gpx|xml)\.js$/.test(line)), 'the readers wait for files').toEqual([])
 
   const files = [
-    ['a.fit', makeFit()], ['b.tcx.gz', gzipSync(makeTcx({ start: '2026-12-22T06:00:00Z' }))], ['c.gpx', gpx], ['activities.csv', csv],
+    ['a.zip', makeZip({ 'a.fit': makeFit() })], ['b.tcx.gz', gzipSync(makeTcx({ start: '2026-12-22T06:00:00Z' }))], ['c.gpx', gpx], ['activities.csv', csv],
     ['ride.fit', makeFit({ sport: 2 })], ['export.zip', 'PK\u0003\u0004'], ['bomb.gz', gzipSync(Buffer.alloc(40_000_000))], ['cut.fit.gz', gzipSync(makeFit()).subarray(0, 500)],
   ].map(([name, content]) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(content) }))
   await page.locator('#run-files').setInputFiles(files)
   const { runs, skipped } = await page.evaluate(() => window.library.runsFromFiles(document.getElementById('run-files').files))
 
   expect(runs.map((run) => [run.startAt, run.utcOffsetMin, Math.round(run.distanceM / 10) * 10, run.source])).toEqual([
-    ['2026-12-20T06:00:00.000Z', 330, 4500, 'a.fit'],
+    ['2026-12-20T06:00:00.000Z', 330, 4500, 'a.zip'],
     ['2026-12-21T06:00:00.000Z', null, 3600, 'c.gpx'],
     ['2026-12-22T06:00:00.000Z', null, 4500, 'b.tcx.gz'],
     ['2026-12-24T06:00:00.000Z', null, 8000, 'activities.csv'],
@@ -71,7 +71,7 @@ test('run files: chosen in the browser, read there, and nothing is sent', async 
   expect(skipped).toEqual([
     { name: 'activities.csv', why: '1 activity in this file is not a run.' },
     { name: 'ride.fit', why: 'This is not a run.' },
-    { name: 'export.zip', why: 'This is a zip file. Unpack it first, then choose the run files that were inside it.' },
+    { name: 'export.zip', why: 'This zip file could not be opened here. Unpack it first, then choose the run files that were inside it.' },
     { name: 'bomb.gz', why: 'This file is too big to be one run. The limit is 15 MB.' },
     { name: 'cut.fit.gz', why: 'This file is damaged or cut short, so it could not be read.' },
   ])
