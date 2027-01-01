@@ -308,6 +308,20 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`needsWeeks`). One distance beside each week, with no word
   that says what it is, may be the long run or the whole week: the page asks (`needsBeside`). `at` of a row is where its distance stands
   in the text as it was pasted, so a changed distance leaves every other character alone.
+  A plan copied out of a chat or a mail is read without what the app put around it: the stamps with their dates, times,
+  names and phone numbers, notices such as "You deleted this message", the head of a mail and its ">" marks
+  (`fromChat`). A stamp says when a message was sent, so it is never the day or the distance of a run. Once a stamp is certain, all up to
+  the colon is a name, whatever it says ("Week 5 Crew", "Coach 10K"). What others tell or ask there ("Did 5 km today",
+  "Can I do 10 km instead?", a distance from somebody who names no day while another sender does) is shown as not
+  checked. "04/01/2027, 18:00 - Hyde Park:
+  8 km" may be a calendar, so such a stamp is dropped only where the rest of the text shows that it is a chat.
+  A distance that belongs to someone or something else is never a run. Two groups, names or levels side by side (on a line, in the
+  columns of a table, or as two plans under "Half group" and "Marathon group") are all listed as not checked, because nobody says which one is
+  the runner's. So is what follows a condition ("If missed, 10 km on Sunday"), a second thought ("make it 11 miles"), a likeness ("same loop
+  as 11 miles"), a distance that is added ("+2 km"), laps of a length with no sum ("2 loops of 6 km"), and "Next week: 16 km" under a week whose runs have
+  days. Each of these needs proof in the text itself: the word must stand right before or behind the distance, a heading of a group must
+  hold nothing but words of groups, races and plans, and only two such headings with the same weeks or days make two plans. One word such as
+  "group", "same" or "if" beside a run never takes the run away. A seeded test puts such words into plans whose runs are known.
 - `shared/engine/plan-check.js`, `checkPlan({ runs, longest, unit })`. The site's one rule, with safe.js's own sums (`limitFrom`,
   `planLevel`, `MARATHON_KM`): each run against the longest single run of the 30 days before it, plus 10%. The typed longest run
   counts as done the day before the plan's first week; runs of the plan count as done as written. Distances stay in the runner's
