@@ -1149,4 +1149,7 @@ Week 2: Tue 6 km, Sun 16 km`,
 1 6 km 5 x 1 km 5 km 15 km
 2 6 km 8 km 5 km 17 km`,
   'w1 Tue 6km, w1 Sat 5km, w1 Sun 15km, w2 Tue 6km, w2 Thu 8km, w2 Sat 5km, w2 Sun 17km', { missed: 'w1 Tue 6km, w1 Sat 5km, w1 Sun 15km' }],
+  ['numbered notes under a plan of weeks',
+    'Week 1: Tue 5 km, Sun 7 km\nWeek 2: Tue 5 km, Sun 8 km\nNotes:\n1. Run the long ones slowly\n2) Sleep well',
+    'w1 Tue 5km, w1 Sun 7km, w2 Tue 5km, w2 Sun 8km'],
 ]

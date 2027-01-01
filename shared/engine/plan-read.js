@@ -1434,6 +1434,9 @@ function spacedTables(lines, source) {
 /** Without a space at its start and end. */
 const trimmed = (line) => part(line, line.text.startsWith(' ') ? 1 : 0, line.text.length > 1 && line.text.endsWith(' ') ? line.text.length - 1 : line.text.length)
 
+/** The number of a note, with its dot or bracket: only words may follow it, all the way to the end. */
+const NOTE_NUMBER = /^\d{1,2}[.)] ?(?=\p{L}[^\d|\t]*$)/u
+
 /**
  * Lines that begin with 1, 2, 3 and so on: `weeks` when each of them is a week ("1: 5k, 8k, 12k", or a 1 on a line of
  * its own above its runs), or else a list, whose numbers are no distances. Null when they do not count from 1.
@@ -1496,6 +1499,8 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   const { lines: pasted, broken } = spacedTables(shortDays(joined.map(trimmed), source), source)
   const lines = pasted.map((line) => line.text)
   const counted = countedLines(lines)
+  // "1. Run this one slowly" under a plan is a note: its number stands before words only, and is no distance.
+  if (!counted) lines.forEach((line, i) => { if (NOTE_NUMBER.test(line)) lines[i] = line.replace(NOTE_NUMBER, (mark) => '-'.padEnd(mark.length)) })
   let rows = []
   // `given` and `givenDate`: a day or a date on a line of its own names the lines under it. `fresh`: the week was named
   // on the line above, so a table that starts here is of that week. `anchor`: the last week named by its first day.
