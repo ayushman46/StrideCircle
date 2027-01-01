@@ -13,9 +13,13 @@ export const UNIT_NAMES = { km: 'kilometres', mi: 'miles' }
 /** '18.0 km', '11.5 mi': rounded down like every distance a sum is shown with. */
 export const showDist = (dist, unit) => formatKmExact(dist * 1000).replace('km', unit)
 
-/** A distance as people type it, in the unit of the plan: '14', '14,5', '9 mi'. Null when it cannot be read. */
-export const parseDist = (typed, limits = OWN_LIMITS) =>
-  parseKm(String(typed).trim().replace(/ ?(?:km|k|mi|miles?)$/i, ''), limits)
+/** A distance as people type it, in the unit of the plan: '14', '14,5', '9 mi'. '8 km' in a plan in miles is 4.97. Null when it cannot be read. */
+export const parseDist = (typed, limits = OWN_LIMITS, unit = null) => {
+  const [, figure, said] = /^(.*?) ?(km|k|mi|miles?)?$/i.exec(String(typed).trim()) ?? []
+  const dist = parseKm(figure ?? '', limits)
+  const own = said ? (/^k/i.test(said) ? 'km' : 'mi') : unit
+  return dist === null || !unit || own === unit ? dist : distanceIn({ dist, unit: own }, unit)
+}
 
 /** A runner's own longest run, which we hold in kilometres, in the unit of the plan. Never rounded up. */
 export const fromKm = (km, unit) => (unit === 'mi' ? Math.floor((km / KM_PER_MILE) * 100) / 100 : km)
@@ -63,18 +67,20 @@ export const KNOCK_ON = 'A smaller run lowers the guide for the runs after it, s
 export const FIT_NOTE =
   'This is the smallest change that fits the guide, not a new plan. No run is made longer and none is added. Whoever wrote the plan may have reasons this page cannot see.'
 
-export function headlineOf(result) {
+/** The sentence at the top. With lines we could not read it speaks only of the runs we could: a jump may be in the rest. */
+export function headlineOf(result, skipped = 0) {
+  const none = skipped ? 'No run that we could read' : 'No run'
   const count = result.flags.length
   const far = result.beyond.length
   // Not "no run": some of them the guide could not judge at all.
   if (!count && !result.races.length && far) {
-    return `No run in this plan jumps past the guide. But ${far} ${far === 1 ? 'run is' : 'runs are'} past a marathon, where it cannot judge.`
+    return `${none} in this plan jumps past the guide. But ${far} ${far === 1 ? 'run is' : 'runs are'} past a marathon, where it cannot judge.`
   }
   if (count === 1) return `1 run in this plan jumps too far. It is in week ${result.flags[0].week}.`
   if (count) return `${count} runs in this plan jump too far. The first is in week ${result.flags[0].week}.`
-  if (result.races.some((run) => run.kind === 'race')) return 'No run before the race jumps past the guide. The race itself does.'
-  if (result.races.length) return 'No run before the last one jumps past the guide. The last run does.'
-  return 'No run in this plan jumps past the guide.'
+  if (result.races.some((run) => run.kind === 'race')) return `${none} before the race jumps past the guide. The race itself does.`
+  if (result.races.length) return `${none} before the last one jumps past the guide. The last run does.`
+  return `${none} in this plan jumps past the guide.`
 }
 
 /** What was checked, against what: the sentence under the headline. */
@@ -118,13 +124,13 @@ export function fitWords(result) {
  * Everything the page shows, from what is in its boxes. `edits` are the runner's corrections, by row id:
  * `{ off, week, pos, dist, race }`, where `dist` is as typed. Nothing here is stored or sent.
  */
-export function buildCheck({ text, unit: asked = null, dateOrder = null, beside = null, longest: typed = '', noRecent = false, edits = {} }) {
-  const read = readPlan(text, { unit: asked, dateOrder, beside })
+export function buildCheck({ text, unit: asked = null, dateOrder = null, beside = null, m = null, longest: typed = '', noRecent = false, edits = {} }) {
+  const read = readPlan(text, { unit: asked, dateOrder, beside, m })
   const unit = read.unit
   const rows = read.rows.map((row) => {
     const edit = edits[row.id] ?? {}
     const changed = edit.dist !== undefined && edit.dist !== ''
-    const dist = changed ? parseDist(edit.dist, { min: 0.1, max: 500 }) : row.dist === null ? null : distanceIn(row, unit)
+    const dist = changed ? parseDist(edit.dist, { min: 0.1, max: 500 }, unit) : row.dist === null ? null : distanceIn(row, unit)
     const pos = edit.pos !== undefined ? edit.pos : row.pos
     return {
       ...row,
@@ -135,6 +141,7 @@ export function buildCheck({ text, unit: asked = null, dateOrder = null, beside 
       written: row.dist,
       race: edit.race ?? Boolean(row.race),
       off: Boolean(edit.off),
+      edit,
       edited: Object.keys(edit).length > 0,
       badEdit: changed && dist === null,
       label: null,
@@ -143,10 +150,11 @@ export function buildCheck({ text, unit: asked = null, dateOrder = null, beside 
   for (const row of rows) row.label = whenOf(row)
   const runs = rows.filter((row) => row.dist !== null && !row.off)
   const skipped = rows.filter((row) => row.dist === null && !row.off).length
-  const longest = noRecent ? null : parseDist(typed)
+  const longest = noRecent ? null : parseDist(typed, OWN_LIMITS, unit)
   const placedByHand = rows.some((row) => row.edited)
   const waitsFor =
     (!text.trim() && 'text') ||
+    (read.needsM && 'm') ||
     (!runs.length && (read.beside === 'total' ? 'totals' : 'runs')) ||
     (read.needsUnit && 'unit') ||
     (read.needsDateOrder && 'dates') ||
@@ -164,7 +172,7 @@ export function buildCheck({ text, unit: asked = null, dateOrder = null, beside 
     longest,
     waitsFor,
     result,
-    headline: result ? headlineOf(result) : null,
+    headline: result ? headlineOf(result, skipped) : null,
     basis: result ? basisOf(result, { longest, skipped }) : null,
     weeksNote: result ? weeksNote(read) : null,
     placed: Boolean(result?.runs.some((run) => run.placed)),
@@ -190,31 +198,35 @@ function sayLike(old, dist, unit, was, wrote) {
 /**
  * The runner's own text, as it was pasted, with only the distances changed that have to change: the paces, the rest
  * days, the pictures and the coach's remarks stay as they are. Pasted back in, it has nothing past the guide but the
- * race. What only the page knows (a week, a day or a race the runner put right there) is not in the text.
+ * race. With `from` and `ran`, the weeks before `from` are left as they are (`rest` of planrest.js). What only the page knows (a week, a day or a race the runner put right there) is not in the text.
  */
-export function planWithChanges(check) {
-  const { read, rows, unit, result, longest } = check
+export function planWithChanges(check, { from = null, ran = {}, first = null, unread = [], longest = check.longest, result = check.result } = {}) {
+  const { read, rows, unit } = check
   if (!result) return ''
   const placeOf = new Map(rows.filter((row) => row.at).map((row) => [row.id, row.at.join(':')]))
   // "Mon, Wed, Fri: 8 km" is one distance for three runs: the shortest of them fits all three. That lowers the guide
   // for the runs after it, so the sums are done again until nothing changes.
-  let runs = result.runs
+  const whole = from ? rows.filter((row) => row.dist !== null && !row.off) : result.runs
+  let runs = whole
   for (let round = 0; round < 40; round++) {
-    const { runs: checked, fit } = round ? checkPlan({ runs, longest, unit }) : result
+    const { runs: checked, fit } = round ? checkPlan({ runs, longest, unit, from, ran, first, unread }) : result
     if (round && !fit.changes.length) break
     const least = new Map()
     for (const run of checked) {
       const place = placeOf.get(run.id)
       if (place) least.set(place, Math.min(run.fit, least.get(place) ?? Infinity))
     }
-    runs = checked.map((run) => ({ ...run, dist: least.get(placeOf.get(run.id)) ?? run.fit }))
+    const now = new Map(checked.map((run) => [run.id, least.get(placeOf.get(run.id)) ?? run.fit]))
+    runs = whole.map((run) => ({ ...run, dist: now.get(run.id) ?? run.dist }))
   }
   const last = new Map(runs.map((run) => [run.id, run.dist]))
   const changes = new Map()
   for (const row of rows) {
     const dist = last.get(row.id)
     if (dist === undefined || !row.at || (dist === row.dist && !row.edited)) continue
-    changes.set(placeOf.get(row.id), { at: row.at, dist, was: row.written, wrote: row.unit })
+    // One distance in the text can stand for several runs: the shortest of them fits all.
+    const place = placeOf.get(row.id)
+    if (dist < (changes.get(place)?.dist ?? Infinity)) changes.set(place, { at: row.at, dist, was: row.written, wrote: row.unit })
   }
   let text = read.text
   for (const { at: [from, to], dist, was, wrote } of [...changes.values()].sort((a, b) => b.at[0] - a.at[0])) {

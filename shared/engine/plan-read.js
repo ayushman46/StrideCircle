@@ -71,12 +71,22 @@ const BEFORE_NAME = set('to for my first your a the at before after pre post unt
 const NO_RACE_NEXT = set('pace effort simulation sim specific prep week weeks practice practise rehearsal gear kit shoes fuel fuelling fueling nutrition plan weight')
 const NO_RACE_LAST = set('before pre after post to until till for')
 
+// "2.5 m run": many people write miles so. Nobody runs 2.5 metres, and a repeat of 400 m is over 60. Not the minutes of
+// "1 h 30 m", a repeat ("4 x 50 m"), or what is counted in metres by its nature ("20 m sprints").
+const SMALL_M = /(?<![\d.,:/])(?<![x×*] ?)(?<!\dh(?:rs?|ours?)? ?(?:and )?)(?<!\d h(?:rs?|ours?)? ?(?:and )?)(\d{1,2}(?:[.,]\d{1,2})?)( ?)m(?![\p{L}\d/])(?! (?:\p{L}+ )?(?:sprint|stride|hill|climb|ascent|elev|gain|up|descent|swim))/giu
+// Past this an "m" is minutes far more often than miles. Such a line stays unread, and the page says so.
+const MOST_MILES = 27
+// "2 m run + strength" is a day with a run in it, whatever else is on it.
+const M_RUN = /(?<![\d.,:/])\d{1,2}(?:[.,]\d{1,2})? ?m (?:\p{L}+ )?(?:run|jog)(?!\p{L})/iu
+const isSmall = (figure) => Number(figure.replace(',', '.')) <= 60
+
 export const WHY = {
   time: 'A time, not a distance.',
   interval: 'Repeats with no total distance.',
   parts: 'Several parts and no total distance.',
   notRun: 'Not a run.',
   metres: '“m” could mean metres or miles.',
+  short: 'Metres, and no distance for the whole run.',
   none: 'No distance found.',
   size: 'A distance we could not use.',
   weekTotal: 'A weekly total. Weekly totals are not checked.',
@@ -1174,7 +1184,7 @@ function weekCuts(line) {
 }
 
 /**
- * readPlan(text, { unit, dateOrder, beside }) -> { text, rows, lines, unit, needsUnit, needsDateOrder, needsWeeks, needsBeside, beside, dateOrder, countdown, restarts, cut, rests }
+ * readPlan(text, { unit, dateOrder, beside, m }) -> { text, rows, lines, unit, needsUnit, needsM, m, needsDateOrder, needsWeeks, needsBeside, beside, dateOrder, countdown, restarts, cut, rests }
  *
  * `rows` are in the order of the text. A row with `dist` is a run: `week` (as written, or counted), `pos` (0 to 6,
  * its place in the week, or null when the plan names no day), `dow` (the weekday it names, or null), `when` (its date
@@ -1186,13 +1196,15 @@ function weekCuts(line) {
  *
  * `needsBeside`: "Week 1: 40 km, Week 2: 44 km" and no word that says whether that is the longest run of the week or all
  * of it. The two give opposite answers, so the caller asks, and passes `beside` as 'longest' or 'total'.
+ * `needsM`: "2.5 m run" may be miles, so the caller asks, and passes `m` as 'miles', 'minutes' or 'metres'.
  * `needsWeeks`: many runs and nothing that says when they are. `countdown`: the plan counts its weeks down ("12 weeks
  * to go"), and the number is what its first week is called; here that week is week 1. `restarts`: the plan starts
  * again at week 1, as after "Month 2", and here the weeks count on.
  */
-export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder = null, beside: askedBeside = null } = {}) {
+export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder = null, beside: askedBeside = null, m = null } = {}) {
   const source = String(text ?? '')
-  const all = splitLines(clean(source))
+  const cleaned = clean(source)
+  const all = splitLines(m === 'miles' ? swap(cleaned, SMALL_M, (found, figure, space) => (Number(figure.replace(',', '.')) <= MOST_MILES ? `${figure}${space}mi` : found)) : cleaned)
   const pasted = joinQuoted(all.slice(0, MAX_LINES)).map(trimmed)
   const lines = pasted.map((line) => line.text)
   const counted = countedLines(lines)
@@ -1877,6 +1889,8 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
       else week = row.week
     }
   }
+  const needsM = !m && rows.some((row) => (row.why === WHY.metres && [...row.text.matchAll(SMALL_M)].some(([, figure]) => isSmall(figure))) || (row.why === WHY.notRun && M_RUN.test(row.text)))
+  if (m === 'minutes' || m === 'metres') for (const row of rows) if (row.why === WHY.metres) row.why = m === 'minutes' ? WHY.time : WHY.short
   for (const row of rows) {
     for (const key of ['date', 'mark', 'early', 'head', 'plain', 'long', 'side', 'total', 'under', 'above']) delete row[key]
     if (row.dist === null || !row.span) continue
@@ -1907,6 +1921,8 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     lines,
     unit,
     needsUnit: bare > 0 && !bareUnit,
+    needsM,
+    m,
     needsDateOrder,
     // Two totals of a week, and nothing that says which week is which.
     needsWeeks: lost || (!ctx.marked && runs.length > 1 && runs.every((row) => row.dow === null && !row.date) && rows.filter((row) => row.why === WHY.weekTotal).length > 1) || (!ctx.marked && runs.length > MAX_LOOSE) || (ctx.unplaced && !ctx.marked && runs.length > 2),
