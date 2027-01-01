@@ -1,7 +1,7 @@
 import { feelsLike } from './explain.js'
 import { formatDay, formatKm, formatKmExact } from './format.js'
 import { BUILD_MS, jumpWords, recentBreak, recentJumps, WINDOW_MS } from './jumps.js'
-import { clearedLately, freeWords, patternFrom, whoToSee } from './pain.js'
+import { askWords, clearedLately, freeWords, patternFrom, soreWords, whoToSee } from './pain.js'
 import { bestEffort } from './race.js'
 import { countWords, MARATHON_KM, safeFrom, shortKmOf, shortRunM } from './safe.js'
 import {
@@ -108,11 +108,8 @@ function chooseAction(state, profile) {
   const said = care ? `You reported ${care.told} ${care.when}.` : null
   if (stage === 'rest') {
     if (care.level === 3) return { kind: 'see_physio', headline: pattern.headline, detail: pattern.detail }
-    return {
-      kind: 'ease_pain',
-      headline: 'Do not run until it has settled.',
-      detail: `${said} Do not run until it has settled. Then check in without pain. If it keeps coming back, see ${whom}.`,
-    }
+    const { headline, text } = soreWords(care, whom)
+    return { kind: 'ease_pain', headline, detail: text }
   }
   const seen = care?.level === 3 ? ` If it has not gone, do not run, and see ${whom}.` : ` If it stays or gets worse, see ${whom}.`
   if (stage === 'short' && safe.status !== 'ok') {
@@ -209,7 +206,8 @@ function chooseAction(state, profile) {
 
   const goalKm = longRunGoalKm(profile?.goalDistanceM)
   const longestMs = toMs(safe.longestAt)
-  if (goalKm !== null && safe.longestKm < goalKm && longestMs !== null && nowMs - longestMs > 5 * DAY_MS) {
+  // Not while the limit is held because the longest run has only just gone up: that was this week's step.
+  if (goalKm !== null && !safe.held && safe.longestKm < goalKm && longestMs !== null && nowMs - longestMs > 5 * DAY_MS) {
     const toKm = Math.min(safe.limitKm, goalKm)
     return {
       kind: 'stretch_long_run',
@@ -290,8 +288,8 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
       days: week,
       note:
         care.level === 3
-          ? `No runs planned. Please see ${state.whom} first. ${freeWords(care)}`
-          : 'No runs planned. Do not run until the pain has settled. Then check in without pain.',
+          ? `No runs planned. ${care.ask ? `${askWords(care)} If it still hurts, please see ${state.whom}.` : `Please see ${state.whom} first.`} ${freeWords(care)}`
+          : `No runs planned. ${care.ask ? `${askWords(care)} ` : ''}Do not run until the pain has settled. Then check in without pain.`,
     }
   }
 
@@ -315,11 +313,14 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   const action = chooseAction(state, profile)
   const perWeek = Math.min(5, Math.max(2, action.runCount ?? Math.round(lastFourWeeks.length / 4)))
 
+  // Just back from a break: with pain too, or a report of pain would give longer runs than none.
+  const backKm = gap ? Math.max(3, (gap.usualBeforeM / 1000) * 0.5) : Infinity
+
   if (stage === 'short') {
     // Short runs with a rest day between them, each 6 tenths of the usual: what Today calls short.
     // Never more than the figure in Today's headline, "Keep today short and easy: 4.8 km or less."
     const shortKm = shortKmOf(shortRunM(usable.filter((r) => r.startMs >= nowMs - WINDOW_MS), safe.longestKm * 1000))
-    const km = Math.min(fit(Math.min(recentKm, limitKm) * 0.6), shortKm)
+    const km = Math.min(fit(Math.min(recentKm, limitKm) * 0.6), shortKm, backKm)
     const indexes = startTomorrow ? [1, 4] : [0, 3, 6].slice(0, Math.max(2, Math.min(3, perWeek)))
     for (const index of indexes) put(index, 'easy', km, 'Only if it does not hurt. Stop if it does.')
     return { days: week, note: `Short, easy runs only, because ${said}.${care.level === 3 ? ` If it has not gone, do not run, and see ${state.whom}.` : ''}` }
@@ -332,7 +333,6 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   const enoughKm = goalKm === null ? Math.max(secondKm, recentKm * 1.5) : Math.max(goalKm, recentKm * 1.3)
   const isShort = goalKm !== null && safe.longestKm < goalKm && !action.easedOff
   const longKm = fit(isShort ? Math.min(limitKm, goalKm) : Math.min(safe.longestKm, enoughKm))
-  const backKm = gap ? Math.max(3, (gap.usualBeforeM / 1000) * 0.5) : Infinity
   const easyKm = fit(Math.min(recentKm, longKm * 0.75, backKm))
   const indexes = (startTomorrow ? DAYS_FROM_TOMORROW : DAYS_FROM_TODAY)[perWeek]
   const last = indexes[indexes.length - 1]

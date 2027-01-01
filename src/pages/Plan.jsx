@@ -33,6 +33,9 @@ const Week = ({ note, resting }) => {
           <h2 className="notice-title">{first}</h2>
         </div>
         {more && <p>{more}</p>}
+        <p>
+          <Link to="/check-in">Tell us how it is now</Link>
+        </p>
       </section>
     )
   }

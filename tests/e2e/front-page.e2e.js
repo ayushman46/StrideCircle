@@ -229,6 +229,11 @@ test.describe('React takes the front page over', () => {
     const main = page.getByRole('main')
     await expect(main.getByRole('button', { name: 'Try a sample runner' }).first()).toBeVisible()
     await expect(page.getByText(NOT_OPEN)).toBeVisible()
+    // The drawing measures its stage and its words once the fonts are in, and writes px where the HTML had a share.
+    // That belongs to the first drawing of the page, not to the answer, so it comes before the comparison.
+    await page.evaluate(() => document.fonts.ready)
+    await expect(page.locator('.lane-flag').first()).toHaveAttribute('x', /^[\d.]+$/)
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     const before = await page.locator('#root').innerHTML()
     answer()
     await page.waitForResponse('**/api/me')
