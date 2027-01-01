@@ -308,6 +308,11 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`needsWeeks`). One distance beside each week, with no word
   that says what it is, may be the long run or the whole week: the page asks (`needsBeside`). `at` of a row is where its distance stands
   in the text as it was pasted, so a changed distance leaves every other character alone.
+  A distance that belongs to someone or something else is never a run. Two groups, names or levels side by side (on a line, in the
+  columns of a table, or as two plans under "Half group" and "Marathon group") are all listed as not checked, because nobody says which one is
+  the runner's. So is what follows a condition ("If missed, 10 km on Sunday"), a second thought ("make it 11 miles"), a likeness ("same loop
+  as 11 miles"), and "Next week: 16 km" under a week whose runs have days. Under such a week a line with no day of its own is a run only when nothing but
+  words about a run stand before its distance. "Last 4 km" is a part of its run, in the languages whose days are read.
 - `shared/engine/plan-check.js`, `checkPlan({ runs, longest, unit })`. The site's one rule, with safe.js's own sums (`limitFrom`,
   `planLevel`, `MARATHON_KM`): each run against the longest single run of the 30 days before it, plus 10%. The typed longest run
   counts as done the day before the plan's first week; runs of the plan count as done as written. Distances stay in the runner's

@@ -140,6 +140,52 @@ describe('when a line leaves a doubt, no distance is taken from it', () => {
   })
 })
 
+describe('a distance that is not a run of this runner is never read as one', () => {
+  const show = (text) => readPlan(text, { unit: 'km' }).rows.map((row) => (row.dist === null ? `w${row.week}${row.pos === null ? '' : ` ${DAYS[row.pos]}`} -` : brief({ ...row, race: false })))
+  const under = (line) => `Week 1\nTue 7 km\nSun 15 km\n${line}`
+  const WEEK = ['w1 Tue 7km', 'w1 Sun 15km']
+  const CASES = {
+    'two groups on one line': [['Sun: A group 15, B group 11', 'w1 Sun -'], ['Sun 11/15 km (B/A)', 'w1 Sun -'], ['Week 1: Tue A 9 km / B 6 km, Sun A 15 km / B 11 km', 'w1 Tue -', 'w1 Sun -'], ['Tue Group 1 9 km, Group 2 6 km', 'w1 Tue -'],
+      ['Sun 15 km (beginners 11 km)', 'w1 Sun -'], ['Sun 11-15 km depending on group', 'w1 Sun -'], ['Improvers / Advanced\nSun 11/15 km', 'w1 -', 'w1 Sun -'], ['Sun 11/15 km', 'w1 Sun 11km', 'w1 Sun 15km'], ['Sun 15 km with the A group', 'w1 Sun 15km'],
+      ['Thu - 2k w/u, 4 x 1k, 2k c/d', 'w1 Thu -'], ['Sat 4 km am / 9 km pm', 'w1 Sat 4km', 'w1 Sat 9km']],
+    'a name for each distance': [['Sun: Ola 11 km, Per 15 km', 'w1 Sun -'], ['Sun 11 km (half) / 15 km (full)', 'w1 Sun -'], ['Sun: Blue 9 km, Black 13 km', 'w1 Sun -'], ['Sun: Trail 9 km, Road 4 km', 'w1 Sun 9km', 'w1 Sun 4km'], ['Sun: Ola 15 km', 'w1 Sun 15km']],
+    'a plan for each group under its heading': [['HALF GROUP\nWeek 1: Sun 11 km\nMARATHON GROUP\nWeek 1: Sun 17 km', 'w1 -', 'w1 Sun -', 'w1 -', 'w1 Sun -'], ['10K GROUP\nSun 9 km\nHALF MARATHON GROUP\nSun 13 km', 'w1 -', 'w1 Sun -', 'w1 -', 'w2 Sun -'],
+      ['Week 1 (beginner)\nSun 9 km\nWeek 1 (advanced)\nSun 13 km', 'w1 Sun -', 'w1 Sun -'], ['Marathon group\nWeek 1: Sun 15 km\nWeek 2: Sun 17 km', 'w1 -', 'w1 Sun 15km', 'w2 Sun 17km'], ['Week 1\nMARATHON GROUP\nSun 17 km', 'w1 -', 'w1 Sun 17km']],
+    'a table with a column for each group, or for whose the row is': [['Week\tGroup\tSun\n1\tA\t15 km\n1\tB\t11 km', 'w1 Sun -', 'w1 Sun -'], ['Week\tTue A\tTue B\tSun\n1\t9\t6\t15', 'w1 Tue -', 'w1 Tue -', 'w1 Sun 15km'], ['| Day | Half | Marathon |\n|---|---|---|\n| Sun | 11 km | 17 km |', 'w1 Sun -'],
+      ['Week\tPlan\tSun\n1\tBase\t15 km\n2\tBuild\t17 km', 'w1 Sun 15km', 'w2 Sun 17km']],
+    'the last part of a run, in other languages': [['Sun 15 km, letzte 4 km zügig', 'w1 Sun 15km'], ['So: 15 km\nletzte 4 km zügig\nDi: 7 km', 'w1 Sun 15km', 'w1 -', 'w2 Tue 7km'], ['Dimanche 15 km, derniers 4 km vite', 'w1 Sun 15km'], ['Domingo: 15 km, últimos 4 km fuertes', 'w1 Sun 15km'],
+      ['Domenica 15 km, ultimi 4 km forti', 'w1 Sun 15km'], ['zondag 15 km, laatste 4 km vlot', 'w1 Sun 15km'], ['Söndag: 15 km, sista 4 km snabbt', 'w1 Sun 15km'], ['sunnuntai 15 km, viimeiset 4 km', 'w1 Sun 15km']],
+    'a second thought and a likeness': [['Sun 9 miles, make it 11 miles if it feels good', 'w1 Sun 9mi', 'w1 Sun -'], ['Sun make it 16 km', 'w1 Sun 16km'], ['Sun 9 miles, same loop as 11 miles', 'w1 Sun 9mi'], ['Sun 9 miles, like the 11 miles last week', 'w1 Sun 9mi'], [under('make it 11 miles if it feels good'), ...WEEK, 'w1 -'], [under('same loop as 11 miles'), ...WEEK, 'w1 -']],
+    'what to do if a run is missed': [[under('If missed, 11 km on Monday'), ...WEEK, 'w1 -'], ['Week 1: Tue 7 km, Sun 15 km. If missed, 11 km on Monday.', ...WEEK, 'w1 -'], ['Week 1: 7 km, 15 km. If tired, 11 km', 'w1 7km', 'w1 15km', 'w1 -'], ['Sun 15 km, falls müde 11 km', 'w1 Sun 15km'], ['Sun 15 km, si estás cansado 11 km', 'w1 Sun 15km'], ['Sun 15 km / 11 km if tired', 'w1 Sun 15km'],
+      ['Tue 7 km, if possible, Sun 15 km', ...WEEK], ['Tue 7 km if you can, Sun 15 km', ...WEEK]],
+    'the week to come and the week before': [[under('Next week: 17 km'), ...WEEK, 'w1 -'], [under('Next week: 17 km long run\nWeek 2\nSun 17 km'), ...WEEK, 'w1 -', 'w2 Sun 17km'], [under('Volgende week: 17 km'), ...WEEK, 'w1 -'], [under('Next week: Sun 17 km'), ...WEEK, 'w2 Sun 17km'], [under('Last week you ran 13 km'), ...WEEK, 'w1 -']],
+    'a remark under runs that have their days': [[under('bring water for anything over 12 km'), ...WEEK, 'w1 -'], [under('The bus home leaves from 11 km'), ...WEEK, 'w1 -'], [under('Busy on Sunday? 11 km on Monday'), ...WEEK, 'w1 Sun -'], ['Sunday\n15 km\nparking is at the 2 km post\nTuesday\n7 km', 'w1 Sun 15km', 'w1 -', 'w2 Tue 7km'], [under('Easy 5 km'), ...WEEK, 'w1 5km']],
+    'how much more, and how far away': [['Sun 15 km, 2 km further than last time', 'w1 Sun 15km'], ['Sun 2 km longer than last week', 'w1 Sun -'], [under('Add 2 km each week'), ...WEEK, 'w1 -'], ['Sun 15 km, parking 2 km away', 'w1 Sun 15km'], ['Sun 15 km, sum 31 km, +3 km from last week', 'w1 Sun 15km']],
+    'laps, twice, and there and back': [['Sun 3 laps of the lake (4 km each)', 'w1 Sun -'], ['Tue & Thu 7 km each', 'w1 Tue 7km', 'w1 Thu 7km'], ['Sun 7 km twice', 'w1 Sun -'], ['Sun 7 km (x2)', 'w1 Sun -'], ['Sun 7 km out, 7 km back', 'w1 Sun -']],
+    'one of two': [['Sat 13 km or Sun 15 km', 'w1 Sat -', 'w1 Sun -'], ['Sun 13 km, or 15 km', 'w1 Sun 15km'], ['Sun 13 km - 15 km', 'w1 Sun 15km'], ['Sun 17 km, cut to 13 km', 'w1 Sun -']],
+    'the long run in brackets with no unit': [['Week 1: 35 km (long run 14)', 'w1 14km']],
+    'weeks that were lost or run together': [['Week 1 - 14\nWeek 2 - 16', 'w1 14km', 'w2 16km'], ['W1 14, W2 16', 'w1 14km', 'w2 16km'], ['Week 1 => 6 + 8 + 14', 'w1 6km', 'w1 8km', 'w1 14km'], ['Tue6kmThu8km', 'w1 Tue 6km', 'w1 Thu 8km'], ['Tue 7 km. On Sundays I run 15 km.', ...WEEK], ['terça 7 km, quinta 9 km', 'w1 Tue 7km', 'w1 Thu 9km']],
+  }
+  for (const [name, all] of Object.entries(CASES)) {
+    test(name, () => {
+      for (const [text, ...expected] of all) assert.deepEqual(show(text), expected, text)
+    })
+  }
+
+  test('each of those words is no slower than the rest', () => {
+    for (const piece of ['if missed, 5 ', '. If 5 km, 6 ', 'A 5 km / B ', 'Group 1 5 km ', 'Ola 5 km, ', 'same as 5 km ', 'make it 5 km ', 'Next week: 5 km\n', 'HALF GROUP\nWeek 1: 5 km\n', 'Week 1 - 5\n', 'W1 5 ', 'Sat 5 km or ', '5 km to ', 'twice ', '(x2) 5 km ', 'a, b, c\n', '1, 5, 6\n']) {
+      const text = `Week 1\nTue 5 km\n${piece.repeat(MAX_CHARS)}`.slice(0, MAX_CHARS)
+      const tries = []
+      do {
+        const started = performance.now()
+        readPlan(text)
+        tries.push(Math.round(performance.now() - started))
+      } while (tries.at(-1) >= 500 && tries.length < 3)
+      assert.ok(tries.at(-1) < 500, `${JSON.stringify(piece)}: ${tries.join(', ')} ms`)
+    }
+  })
+})
+
 describe('the newer layouts are not slow', () => {
   test('text built to make them crawl is read in a moment', () => {
     const nasty = ['7¹', '7 km¹\n¹ a\n', '5 km*\n* a\n', 'a* ', '5*|', '5*\t', '† ', '(1) ', '[1]', 'Week 1 Week 2 ', 'Week 1 Week 2\nTue 5 km Tue 6 km\n', 'Tu 5 km\nWe 6 km\n', 'Di: ', 'rest ', 'rest day ', '1 Rest ', '1-2 ',
