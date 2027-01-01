@@ -40,6 +40,7 @@ function asRun(parsed) {
     utcOffsetMin: parsed.utcOffsetMin, // toRun guesses one when the file has none
     distanceM: run.distanceM,
     movingSec: parsed.track || parsed.summary.timerSec ? run.timerSec : null,
+    ...(parsed.fromPoints && { fromPoints: true }),
   }
 }
 

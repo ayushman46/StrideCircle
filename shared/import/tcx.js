@@ -1,7 +1,7 @@
 import {
   ImportError, SHORTEST_RUN_M, cleanPoints, inTimeOrder, lastDistance, positive, rideStart, roundPosition, usableTrack,
 } from './limits.js'
-import { list, number, time, xmlReader } from './xml.js'
+import { list, number, time, xmlReader, MOST_IN_TAG } from './xml.js'
 
 const readXml = xmlReader('TCX', ['MultiSportSession', 'NextSport', 'Activity', 'Lap', 'Track', 'Trackpoint'])
 
@@ -16,8 +16,8 @@ function activitiesOf(root) {
 }
 
 /** Every activity in the file, the running ones first and of those the longest first. */
-function readActivities(input) {
-  const activities = activitiesOf(readXml(input))
+function readActivities(input, mostInTag) {
+  const activities = activitiesOf(readXml(input, mostInTag))
   if (!activities.length) throw new ImportError('TCX file has no activity', 'no-activity')
   const length = (activity) => lapSum(list(activity.Lap), 'DistanceMeters') ?? 0
   return [
@@ -34,7 +34,7 @@ export const parseTcx = (input) => readActivity(readActivities(input)[0])
  * week. Never empty: without a run it is the first activity.
  */
 export function parseTcxActivities(input) {
-  const all = readActivities(input)
+  const all = readActivities(input, MOST_IN_TAG)
   const running = all.filter(isRunning)
   return (running.length ? running : all.slice(0, 1)).map(readActivity)
 }

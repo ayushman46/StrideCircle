@@ -253,6 +253,11 @@ describe('TCX files', () => {
     assert.equal(parseTcx(text).track.points.at(-1).d, 300)
   })
 
+  test('a long tag is no fault: that limit is for the website', () => {
+    const text = makeTcx().replace('<Activity ', `<Activity a="${'x'.repeat(10_050)}" `)
+    assert.equal(parseTcx(text).track.points.at(-1).d, 4500)
+  })
+
   test('a file that is too large is refused', () => {
     assert.throws(() => parseTcx(' '.repeat(MAX_FILE_BYTES + 1)), /too large/)
     assert.throws(() => parseTcx(makeTcx({ seconds: 20 }).replace('?>', '?><!doctype x>')), /DOCTYPE/)

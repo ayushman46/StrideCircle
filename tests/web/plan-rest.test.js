@@ -178,7 +178,7 @@ describe('a plan kept in the browser', () => {
     try { work() } finally { if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage }
   }
   it('comes back as it was, goes when told, and broken data counts as nothing', () => using(local, () => {
-    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', noRecent: false, edits: { a: { off: true } }, start: '10', startBy: 'file', startDay: -3, started: '2026-12-07', from: 3, past: { 1: { ...done, typed: '' }, 2: { ...ran('8'), file: true, days: [1, 4] } } }
+    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', noRecent: false, edits: { a: { off: true } }, start: '10', startBy: 'file', startRuns: [[-20, 10_000], [-3, 4000]], startUnit: 'km', started: '2026-12-07', from: 3, past: { 1: { ...done, typed: '' }, 2: { ...ran('8'), file: true, first: 1, runs: [[2, 8000], [4, 3000]], unit: 'km' } } }
     assert.equal(readKept(), null)
     assert.equal(keep(plan), true)
     assert.deepEqual(readKept(), plan)
@@ -189,9 +189,9 @@ describe('a plan kept in the browser', () => {
     assert.deepEqual(readKept().past, { 1: { how: 'other', typed: '' } })
     store.set('stride-plan', JSON.stringify({ v: 1, text: 'x', start: '9', started: 'soon' }))
     assert.deepEqual([readKept().startBy, readKept().started], ['own', ''], 'a plan kept before run files could be read')
-    for (const days of [[4, 1], [0, 7], [1], 'x', [0.5, 2]]) {
-      store.set('stride-plan', JSON.stringify({ v: 1, text: 'x', start: '9', startBy: 'file', startDay: 3, past: { 1: { how: 'other', typed: '8', file: true, days } } }))
-      assert.deepEqual([readKept().startDay, readKept().past], [null, { 1: { how: 'other', typed: '8', file: true } }])
+    for (const runs of [[[4, 5000], [1, 3000]], [[0, 5000], [7, 3000]], [[1]], 'x', [[0.5, 2000]], [[1, -3]], [], [[1, 2000], [1, 1000]]]) {
+      store.set('stride-plan', JSON.stringify({ v: 1, text: 'x', start: '9', startBy: 'file', startRuns: [[3, 9000]], past: { 1: { how: 'other', typed: '8', file: true, first: 0, runs } } }))
+      assert.deepEqual([readKept().startRuns, readKept().past], [null, { 1: { how: 'other', typed: '8' } }])
     }
     keep({ ...plan, text: ' ' })
     assert.equal(store.size, 0, 'an emptied plan is not left behind')

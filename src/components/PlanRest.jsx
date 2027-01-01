@@ -57,6 +57,7 @@ const PastWeek = ({ item, found, unit, onAnswer }) => {
 /** What is still to be answered, by name: an empty box further up is easily missed. */
 function waitWords(rest, start, first) {
   if (rest.waitsFor === 'feeling') return 'One more question above: how are you now?'
+  if (rest.waitsFor === 'day') return 'No answer yet: the day and the week do not fit together.'
   if (rest.waitsFor !== 'weeks') return ''
   const week = rest.asked.find((item) => item.open)
   const missing = rest.asksStart && (start.trim() === '' || rest.startBad)
@@ -68,15 +69,15 @@ function waitWords(rest, start, first) {
 /**
  * The part of Plan check for a plan that is already under way. `rest` is what buildRest made of the answers;
  * `children` are the buttons that copy it or keep it, which belong to the page. So does `filesPart`, where run files are
- * chosen; `found` is what they say (fillFromRuns).
+ * chosen; `notice` says that the calendar does not fit the chosen week; `found` is what they say (fillFromRuns).
  */
-const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, filesPart, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onNextWeek, children }) => {
+const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notice, filesPart, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onNextWeek, children }) => {
   const weekId = useId()
   const startId = useId()
   const weeks = weeksAhead(check)
   const { first } = spanOf(check)
   const answered = rest.state && rest.state !== 'bad'
-  const aboutStart = startWords(found?.before, startByFile, start.trim() !== '', check.unit)
+  const aboutStart = startWords(found?.before, startByFile, start, check.unit)
   return (
     <section className="card plan-rest">
       <h2 className="title">Already started this plan?</h2>
@@ -99,6 +100,7 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, files
         </select>
       </div>
       {rest.asked.length > 0 && filesPart}
+      <div role="status">{notice && <p className="caution-note">{notice}</p>}</div>
       {rest.asksStart && (
         <div className="field">
           <label htmlFor={startId}>Your longest run in the 30 days before week {first}</label>

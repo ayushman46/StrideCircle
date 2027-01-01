@@ -21,11 +21,12 @@ const group = (page, number) => rest(page).locator('.past-week', { has: page.get
 const inWeek = (page, number) => rest(page).getByLabel(`Your longest run in week ${number}`)
 const before = (page) => rest(page).getByLabel('Your longest run in the 30 days before week 1')
 
-async function open(page, { plan = PLAN, from = '4' } = {}) {
+async function open(page, { plan = PLAN, from = '4', unit = null } = {}) {
   await page.clock.setFixedTime('2026-12-30T10:00:00+01:00')
   await page.goto('/plan-check')
   await expect(heading(page)).toHaveText('Check a plan before you run it')
   await page.getByLabel('Your plan').fill(plan)
+  if (unit) await page.getByLabel(unit).check()
   await rest(page).getByLabel('Which week starts next?').selectOption(from)
   await panel(page).getByRole('button', { name: 'Fill in from run files' }).click()
 }
@@ -56,6 +57,7 @@ test('plan check: past weeks are filled in from run files, and nothing is sent o
   await expect(panel(page)).toContainText('4 runs read. 3 are from the weeks below or the 30 days before week 1. 1 is from another day and was not used.')
   await expect(panel(page)).toContainText('3 runs have no time zone in the file, so we took the day from the clock of this device.')
   await expect(panel(page).locator('.files-skipped li')).toHaveText([/^activities\.csv: 1 activity in this file is not a run/, /^ride\.fit: This is not a run/, /^export\.zip: This is a zip file/])
+  await expect(panel(page).getByRole('status')).toContainText('3 files were left out, or a part of them.')
 
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await expect(rest(page).getByText('Answer each question above.')).toBeVisible()
@@ -80,8 +82,8 @@ test('plan check: past weeks are filled in from run files, and nothing is sent o
   // Kept when asked: the distances and the day, and nothing else of the files.
   await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
   const held = await page.evaluate(() => localStorage.getItem('stride-plan'))
-  expect(JSON.parse(held)).toMatchObject({ started: '2026-12-07', start: '9.87', startBy: 'file', past: { 1: { typed: '10' }, 2: { how: 'none' }, 3: { how: 'other', typed: '11.05', file: true } } })
-  expect(held).not.toMatch(/tcx|csv|fit|2026-12-(?!07)|T\d\d:|11059|utc|movingSec/i)
+  expect(JSON.parse(held)).toMatchObject({ started: '2026-12-07', start: '9.87', startBy: 'file', startRuns: [[-15, 9876]], past: { 1: { typed: '10' }, 2: { how: 'none' }, 3: { how: 'other', typed: '11.05', file: true, first: 0, runs: [[0, 11059]] } } })
+  expect(held).not.toMatch(/tcx|csv|fit|2026-12-(?!07)|T\d\d:|utc|movingSec/i)
   await page.reload()
   await expect(inWeek(page, 3)).toHaveValue('11.05')
   await expect(group(page, 3)).toContainText('Filled in from your files.')
@@ -117,6 +119,39 @@ test('plan check: a plan with dates gives the day itself, and ill takes every di
   await rest(page).getByLabel('Still ill, or something hurts').check()
   await expect(rest(page).getByText('No distances while you are ill or something hurts.')).toBeVisible()
   await expect(rest(page)).not.toContainText(/\d ?km/)
+})
+
+test('plan check: a break up to today, with a plan that was left weeks ago', async ({ page }) => {
+  await open(page)
+  await panel(page).getByLabel('The day week 1 started').fill('2026-11-16')
+  await choose(page, [file('last.tcx', makeTcx({ start: '2026-12-06T08:00:00Z' })), file('week1.tcx', makeTcx({ start: '2026-11-18T08:00:00Z' })), file('week2.tcx', makeTcx({ start: '2026-11-25T08:00:00Z' }))])
+  await before(page).fill('5')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await expect(rest(page).getByText(/week 4 should have begun on Monday,? 7 December/)).toBeVisible()
+  await expect(rest(page).getByText('Start again with a short, easy run.')).toBeVisible()
+  await expect(rest(page).getByText('The next two weeks')).toHaveCount(0)
+  // A day that cannot be right for the chosen week gives no answer, and says so.
+  await panel(page).getByLabel('The day week 1 started').fill('2026-12-21')
+  await expect(rest(page).getByText(/So it cannot be behind you/)).toBeVisible()
+  await expect(rest(page).locator('.rest-answer h3')).toHaveCount(0)
+})
+
+test('plan check: a kept plan in kilometres is turned into miles, and a new file takes nothing away', async ({ page }) => {
+  await open(page, { plan: PLAN.replaceAll(' km', ''), unit: 'Kilometres' })
+  await panel(page).getByLabel('The day week 1 started').fill('2026-12-07')
+  await choose(page, FILES())
+  await group(page, 2).getByLabel('No runs').check()
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
+  await page.reload()
+  await expect(inWeek(page, 3)).toHaveValue('11.05')
+  await panel(page).getByRole('button', { name: 'Fill in from run files' }).click()
+  await choose(page, [file('short.tcx', makeTcx({ start: '2026-12-24T08:00:00Z' }))])
+  await expect(group(page, 3)).toContainText('From the files you chose before. These say 4.5 km')
+  await expect(inWeek(page, 3)).toHaveValue('11.05')
+  await page.getByRole('group', { name: 'Are the distances in kilometres or miles?' }).getByLabel('Miles').check()
+  await expect(inWeek(page, 3)).toHaveValue('6.87')
+  await expect(before(page)).toHaveValue('6.13')
 })
 
 test('plan check: files with no run, runs of other days, and no connection', async ({ page, expected }) => {

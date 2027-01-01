@@ -1,7 +1,7 @@
 // The rest of a plan that is already under way: the weeks ahead, checked against what was really run. Every sentence of
 // that part of the page is made here. Nothing is stored here (see plankeep.js) and nothing is sent.
 import { checkPlan, WEEKS_BACK } from '../../shared/engine/plan-check.js'
-import { WHY } from '../../shared/engine/plan-read.js'
+import { KM_PER_MILE, WHY } from '../../shared/engine/plan-read.js'
 import { CANNOT_JUDGE, planLevel } from '../../shared/engine/safe.js'
 import { OWN_LIMITS } from './own.js'
 import { AFTER_BREAK, changeLine, fitWords, GUIDE, KNOCK_ON, NOT_CHECKED, parseDist, planWithChanges, showDist, unguidedLine, whenOf } from './plancheck.js'
@@ -100,6 +100,19 @@ export function weeksAhead(check) {
   return Array.from({ length: Math.max(0, last - first) }, (_, i) => first + 1 + i)
 }
 
+/** Metres in the unit of the plan, to two digits and never rounded up. */
+export const inUnit = (metres, unit) => Math.floor(metres / (unit === 'mi' ? KM_PER_MILE * 10 : 10) + 1e-6) / 100
+
+/**
+ * Runs from files, `[day, metres]`, as `[day, distance]` with the answer that stands in the box as the longest of them. The
+ * runner may have put it right: then it keeps its day, and none of the others is longer.
+ */
+export function runsWith(runs, dist, unit) {
+  const most = Math.max(...runs.map(([, metres]) => metres))
+  const at = runs.findLastIndex(([, metres]) => metres === most)
+  return runs.map(([day, metres], i) => [day, i === at ? dist : Math.min(dist, inUnit(metres, unit))])
+}
+
 /** The weeks we ask about: those behind the next one that can still hold a run that counts. */
 export function weeksAsked(check, from) {
   const { first } = spanOf(check)
@@ -120,15 +133,15 @@ export const nextLine = (run, unit) =>
  * buildRest(check, { from, past, feeling, start }) -> { asked, waitsFor, state, headline, basis, next, later, notes, words, changed, copied }
  *
  * `from` is the first week that was not started. `past[week]` is `{ how: 'done' | 'other' | 'none', typed, file }`, `file` when it came from run files
- * (planfill.js), with `days`: the first and the last day of that week with a run. `startDay` is the day of the last run before the plan when
- * files gave `start`, and `weekday` the one the plan's weeks began on. A break is then counted in real days. Only the weeks
+ * (planfill.js). An answer that files know the days of also has `first` and `runs`, and `startRuns` are those of the days before
+ * the plan. `weekday` and `today` (counted from the plan's first day, null when that day is not known) say what day it is. Only the weeks
  * that can still count are asked about (`asked`), and none is taken as done without an answer. `start`, as typed, is the
  * longest run of the 30 days before the plan, asked for only while it can count (`asksStart`); 0 is none. It is not the
  * number at the top of the page: that one is about the past 30 days, which here lie inside the plan.
  * `state`: 'bad' (ill or in pain: no distance at all), 'back' (after a break: none either), 'done', 'same', 'notes' (nothing to change, but a
  * run the guide cannot put right) or 'changed'.
  */
-export function buildRest(check, { from, past = {}, feeling = null, start = '', startDay = null, weekday = 0 }) {
+export function buildRest(check, { from, past = {}, feeling = null, start = '', startRuns = null, weekday = 0, today = null }) {
   const none = { asked: [], asksStart: false, startBad: false, waitsFor: null, state: null, headline: null, basis: null, next: [], later: [], notes: [], words: [], changed: '', copied: '' }
   if (feeling === 'bad') return { ...none, state: 'bad', headline: NOT_NOW.headline }
   if ((!check.result && check.waitsFor !== 'longest') || from === null) return { ...none, waitsFor: 'week' }
@@ -142,27 +155,28 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '', 
   const startBad = startOpen && start.trim() !== ''
   const asked = []
   const ran = {}
-  const days = {}
+  const weeks = {}
   for (const week of weeksAsked(check, from)) {
     const planned = Math.max(0, ...runs.filter((run) => run.week === week).map((run) => run.dist))
-    const { how = null, typed = '', file = false, days: realDays = null } = past[week] ?? {}
+    const { how = null, typed = '', file = false, first: firstDay, runs: known = null } = past[week] ?? {}
     const dist = how === 'other' ? parseDist(typed, OWN_LIMITS, unit) : null
     if (how === 'none') ran[week] = 0
     else if (dist !== null) {
       ran[week] = dist
-      if (file && realDays) days[week] = realDays
+      if (known?.length) weeks[week] = { first: firstDay, runs: runsWith(known, dist, unit) }
     }
     asked.push({ week, planned: planned || null, how, typed, file, bad: how === 'other' && typed.trim() !== '' && dist === null, open: !how || (how === 'other' && dist === null) || (how === 'done' && !planned) })
   }
   Object.assign(none, { asked, asksStart, startBad })
+  if (today !== null && today < (from - 1 - first) * 7) return { ...none, waitsFor: 'day' }
   if (startOpen || asked.some((week) => week.open)) return { ...none, waitsFor: 'weeks' }
   if (!feeling) return { ...none, waitsFor: 'feeling' }
   if (from > last) return { ...none, state: 'done', ...DONE }
 
   if (!runs.some((run) => run.week >= from)) return { ...none, state: 'done', headline: 'We could not read a distance in the weeks ahead.', basis: 'Add a distance to their lines on this page, and we check them.' }
   const unread = unreadRuns(check)
-  const before = longest === null ? null : startDay
-  const real = before !== null || Object.keys(days).length ? { days, before, weekday } : null
+  const before = longest !== null && startRuns?.length ? runsWith(startRuns, longest, unit) : null
+  const real = today !== null || before || Object.keys(weeks).length ? { weeks, before, weekday, today } : null
   const result = checkPlan({ runs, longest, unit, from, ran, first, unread, real })
   if (result.back) return { ...none, state: 'back', ...BACK, words: [BREAK_RULE] }
   const { changes } = result.fit

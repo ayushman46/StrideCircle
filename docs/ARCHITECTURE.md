@@ -303,7 +303,8 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   FIT, TCX and GPX, the same gzipped, and the `activities.csv` of a full export. Nothing is sent. The FIT, TCX and number rules are those of
   a linked watch: `shared/import/`, which needs no Node, and which `server/import/` adds unpacking to. The readers are fetched when a file is
   chosen. Only activities that say they are runs count, and everything left out is in `skipped` with a sentence. The table is read only when
-  its own numbers prove the unit of its distances. Limits: 15 MB unpacked and 400,000 points a file, 500 files, no DOCTYPE, no zip.
+  its own numbers prove the unit of its distances. A GPX file seldom says how far the run was: then it is worked out from the middles of each
+  15 seconds (`smoothDistance`), never more than every step added up, and the run is marked `fromPoints`. Limits: 15 MB unpacked and 400,000 points a file, 500 files, no DOCTYPE, no zip.
 - `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is sent or put in the address, and nothing is
   stored unless the runner asks for it
   (`tests/e2e/plan-check.e2e.js` watches the network and every store). The only request is for a signed-in runner: the answer Today
@@ -326,9 +327,14 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   has dates. Weeks are seven whole days from there, counted in calendar days, so a clock change moves nothing. A run belongs to the day
   it began on the runner's own clock; with no time zone in the file it is the clock of the device, and the page says so. A week gets its
   longest single run, rounded down. A week with no run in the files gets no answer, never "No runs" and never "As planned".
-  An answer from files also carries the real days of the first and last run of its week (`days`, 0 to 6), and `whatWasRun` counts a
-  break of 14 days in those (`real`). A typed answer, or one the runner changed, has none, and stands on the plan's long run day. The
-  30 day window still uses the plan's day for both. The runner's own answers win over the files (`withFiles`), and what
+  Such an answer also carries the runs themselves (`first`, and `runs` as `[day, metres]`), as few as the check needs (`few`), and
+  `checkPlan` gets them as `real`: they count on their own days and not as one run on the plan's long run day. A typed answer has
+  none, and stands on the plan's day. A distance the runner changes keeps the days. Metres are kept and turned into the unit of the
+  plan each time, so a change of unit cannot turn 11 km into 11 miles. Files read later are joined to what was kept. Runs from before a
+  14-day gap inside the 30 days before the plan do not count, and the page names the one it left out. With the day known, today counts
+  too (`onRealDays`): the next run is never before today, and with whole weeks lost the rest of the plan moves along. When the chosen
+  week does not fit the calendar, `dayNotice` says so, and when the week before it has not begun there is no answer at all.
+  `tests/web/plan-fill.test.js` compares 1,500 invented runners with a simple count by date. The runner's own answers win over the files (`withFiles`), and what
   the files say stands beside them. The runs are only in the page's state.
 - `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
   feels is never kept. With a kept plan, this part stands at the top of the page.

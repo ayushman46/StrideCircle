@@ -1,6 +1,6 @@
 // A plan kept in this browser, only when the runner asks for it. It never leaves the device. How the runner feels is
-// not kept, and of run files only the distances that were filled in, with the first and
-// last day of each week that had a run, for the break (see whatWasRun). A browser that allows no storage gives null or false, and the page works as before.
+// not kept. Of run files only the runs that the check needs are kept, as a day of the plan and a distance (see `few` in
+// planfill.js). A browser that allows no storage gives null or false, and the page works as before.
 import { MAX_CHARS } from '../../shared/engine/plan-read.js'
 
 const KEY = 'stride-plan'
@@ -8,8 +8,14 @@ const isMap = (value) => value !== null && typeof value === 'object' && !Array.i
 const oneOf = (value, ...allowed) => (allowed.includes(value) ? value : null)
 
 const isDay = (day, least, most) => Number.isInteger(day) && day >= least && day <= most
-const isDays = (days) => Array.isArray(days) && days.length === 2 && days.every((day) => isDay(day, 0, 6)) && days[0] <= days[1]
-const weekAnswer = ({ how, typed, file, days }) => ({ how: oneOf(how, 'done', 'other', 'none'), typed: typeof typed === 'string' ? typed : '', ...(file === true && { file, ...(isDays(days) && { days }) }) })
+/** `[day, metres]` of runs, the earliest first. */
+const areRuns = (runs, least, most) => Array.isArray(runs) && runs.length > 0 && runs.length <= most - least + 1 &&
+  runs.every((run, i) => Array.isArray(run) && run.length === 2 && isDay(run[0], least, most) && run[1] > 0 && Number.isInteger(run[1]) && (!i || run[0] > runs[i - 1][0]))
+const weekAnswer = ({ how, typed, file, first, runs, unit }) => ({
+  how: oneOf(how, 'done', 'other', 'none'),
+  typed: typeof typed === 'string' ? typed : '',
+  ...(how === 'other' && areRuns(runs, 0, 6) && isDay(first, 0, runs[0][0]) && { ...(file === true && { file }), first, runs, unit: oneOf(unit, 'km', 'mi') }),
+})
 const lineEdit = ({ dist, ...edit }) => (typeof dist === 'string' ? { ...edit, dist } : edit)
 
 /** What was kept, or null. Anything that is not as we wrote it counts as nothing. */
@@ -29,7 +35,8 @@ export function readKept() {
       edits: maps(kept.edits, lineEdit),
       start: typeof kept.start === 'string' ? kept.start : '',
       startBy: oneOf(kept.startBy, 'own', 'file') ?? (kept.start ? 'own' : null),
-      startDay: kept.startBy === 'file' && isDay(kept.startDay, -30, -1) ? kept.startDay : null,
+      startRuns: areRuns(kept.startRuns, -30, -1) ? kept.startRuns : null,
+      startUnit: oneOf(kept.startUnit, 'km', 'mi'),
       started: typeof kept.started === 'string' && /^\d{4}-\d\d-\d\d$/.test(kept.started) ? kept.started : '',
       from: Number.isInteger(kept.from) ? kept.from : null,
       past: maps(kept.past, weekAnswer),

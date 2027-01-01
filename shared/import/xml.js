@@ -1,7 +1,12 @@
 import { XMLParser } from 'fast-xml-parser'
 import { ImportError, MAX_FILE_BYTES } from './limits.js'
 
-/** A reader for one kind of XML file. `lists` are the names that can stand more than once. */
+/**
+ * A reader for one kind of XML file. `lists` are the names that can stand more than once. The website passes MOST_IN_TAG
+ * as `mostInTag`: it reads files of any origin on the runner's own phone. The server reads only what a brand sends.
+ */
+export const MOST_IN_TAG = 10_000
+
 export function xmlReader(kind, lists) {
   const names = new Set(lists)
   const parser = new XMLParser({
@@ -14,7 +19,7 @@ export function xmlReader(kind, lists) {
     maxNestedTags: 40,
     isArray: (name) => names.has(name),
   })
-  return (input) => {
+  return (input, mostInTag = Infinity) => {
     if (typeof input !== 'string') throw new ImportError(`Not a ${kind} file`)
     // A letter takes 1 to 3 bytes, so most files need not be measured exactly.
     if (input.length > MAX_FILE_BYTES || (input.length * 3 > MAX_FILE_BYTES && new TextEncoder().encode(input).length > MAX_FILE_BYTES)) {
@@ -23,7 +28,7 @@ export function xmlReader(kind, lists) {
     // These files never need a DOCTYPE. Refusing it removes entity expansion as an attack.
     if (/<!(DOCTYPE|ENTITY)/i.test(input)) throw new ImportError(`${kind} file has a DOCTYPE, which is not allowed`, 'doctype')
     // A million attributes on one element would keep the parser busy for seconds.
-    if (/<(?!!)[^<>]{10000}/.test(input)) throw new ImportError(`${kind} file is damaged`)
+    if (mostInTag < Infinity && new RegExp(`<(?!!)[^<>]{${mostInTag}}`).test(input)) throw new ImportError(`${kind} file is damaged`)
     try {
       return parser.parse(input, true)
     } catch {

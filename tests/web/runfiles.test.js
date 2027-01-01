@@ -125,6 +125,38 @@ describe('run files: the distance of a GPX track', () => {
   })
 })
 
+describe('run files: a GPX distance is the careful one', () => {
+  const rng = random(11)
+  const noise = (metres) => metres * Math.sqrt(-2 * Math.log(rng.next() + 1e-9)) * Math.cos(2 * Math.PI * rng.next())
+  const noisy = (off) => [seconds(0, 3600, (s) => at(s * 3 + noise(off), noise(off)))]
+  const read = async (text) => (await runsFromFiles([file('a.gpx', text)])).runs[0]
+
+  it('is not made longer by points that are some metres off, and says that it was worked out', async () => {
+    for (const off of [0, 1, 2, 5]) {
+      const run = await read(gpxFile(gpxTrack(noisy(off))))
+      assert.ok(run.distanceM <= 10_800 * 1.003 && run.distanceM >= 10_800 * 0.98, `${off} m off: ${run.distanceM}`)
+      assert.equal(run.fromPoints, true)
+    }
+  })
+
+  it('takes the distance in the file when there is one that can be true', async () => {
+    const text = gpxFile(gpxTrack(noisy(2)))
+    const total = (metres) => text.replace('<trkseg>', `<extensions><gpxtrkx:TrackStatsExtension><gpxtrkx:Distance>${metres}</gpxtrkx:Distance></gpxtrkx:TrackStatsExtension></extensions><trkseg>`)
+    const run = await read(total(10_750))
+    near(run.distanceM, 10_750, 0.005)
+    assert.equal(run.fromPoints, undefined)
+    assert.ok((await read(total(99_999))).distanceM < 16_000, 'never more than every step added up')
+    assert.equal((await read(total(10.75))).fromPoints, true, 'that was kilometres')
+    const last = text.replace(/<\/trkpt>(?=<\/trkseg>)/, '<extensions><gpxdata:distance>10760</gpxdata:distance></extensions></trkpt>')
+    near((await read(last)).distanceM, 10_760, 0.005)
+  })
+
+  it('gives way to the same run from a file that measured it', async () => {
+    const { runs } = await runsFromFiles([file('a.gpx', gpxFile(gpxTrack(noisy(3)))), file('a.tcx', makeTcx({ seconds: 3600, speed: 2.8 }))])
+    assert.deepEqual(runs.map((run) => [run.source, run.fromPoints]), [['a.tcx', undefined]])
+  })
+})
+
 describe('run files: only runs count', () => {
   it('says what a ride, a file without a sport and a planned route are', async () => {
     const points = [seconds(0, 1200, (s) => at(s * 3))]
@@ -312,6 +344,13 @@ describe('run files: what is refused', () => {
   })
 })
 
+test('run files: a tag with no end is refused, in TCX and in GPX', async () => {
+  const long = `a="${'x'.repeat(10_050)}"`
+  for (const [name, text] of [['a.tcx', makeTcx().replace('<Activity ', `<Activity ${long} `)], ['a.gpx', gpxFile(gpxTrack([seconds(0, 1200, (s) => at(s * 3))])).replace('<trk>', `<trk ${long}>`)]]) {
+    assert.deepEqual(why(await runsFromFiles([file(name, text)])), [WHY.damaged], name)
+  }
+})
+
 test('run files: damaged files of every kind end in an answer', async () => {
   const rng = random(41)
   const table = 'Activity Date,Activity Type,Distance,Distance,Moving Time\n"Dec 20, 2026, 6:00:00 AM",Run,4.50,4500,1500\n'
@@ -322,7 +361,7 @@ test('run files: damaged files of every kind end in an answer', async () => {
     const changed = i % 4 === 0 ? watch.fixChecksums(bytes) : bytes
     const { runs, skipped } = await runsFromFiles([file('x', i % 3 ? changed : gzipSync(changed))])
     for (const run of runs) {
-      assert.deepEqual(Object.keys(run), ['startAt', 'utcOffsetMin', 'distanceM', 'movingSec', 'source'])
+      assert.deepEqual(Object.keys(run).filter((key) => key !== 'fromPoints'), ['startAt', 'utcOffsetMin', 'distanceM', 'movingSec', 'source'])
       assert.ok(run.distanceM > 0 && run.distanceM <= 1_000_000 && Number.isFinite(Date.parse(run.startAt)))
     }
     for (const item of skipped) assert.equal(typeof item.why, 'string')

@@ -1,16 +1,17 @@
 import { useId, useRef, useState } from 'react'
-import { readWords, skippedLines } from '../lib/planfill.js'
+import { readWords, skippedCount, skippedLines } from '../lib/planfill.js'
 import { runsFromFiles } from '../lib/runfiles.js'
 
 /**
  * Fills in the past weeks from run files. `files` is what was read so far, or null, and `found` what it gives for the
- * weeks that are asked about. The files stay in the browser, and only what was read from them stays in the page.
+ * weeks that are asked about. `needed` opens it, because the day in it has to be looked at. The files stay in the browser, and only what was read from them stays in the page.
  */
-const PlanFiles = ({ first, files, found, started, fromPlan, problem, today, onStarted, onRead, onClear }) => {
+const PlanFiles = ({ needed, first, files, found, started, fromPlan, problem, today, onStarted, onRead, onClear }) => {
   const id = useId()
   const input = useRef(null)
   const button = useRef(null)
-  const [open, setOpen] = useState(files !== null)
+  const [chosenOpen, setOpen] = useState(null)
+  const open = chosenOpen ?? (files !== null || needed)
   const [reading, setReading] = useState(0)
   const [failed, setFailed] = useState(false)
   const choose = async (event) => {
@@ -82,6 +83,7 @@ const PlanFiles = ({ first, files, found, started, fromPlan, problem, today, onS
               {line}
             </p>
           ))}
+          {skipped.length > 0 && <p>{skippedCount(files.skipped)}</p>}
         </div>
         {failed && (
           <p className="field-error" role="alert">

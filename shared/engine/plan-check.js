@@ -11,7 +11,8 @@ import { limitFrom, MARATHON_KM, planLevel } from './safe.js'
 import { DAY_MS, wholePct } from './util.js'
 
 const WINDOW_DAYS = WINDOW_MS / DAY_MS
-const BREAK_DAYS = BREAK_MS / DAY_MS
+/** Days with no run that make a break. */
+export const BREAK_DAYS = BREAK_MS / DAY_MS
 /** How many weeks before a day can still hold a run that counts on it. */
 export const WEEKS_BACK = Math.ceil(WINDOW_DAYS / 7)
 
@@ -71,41 +72,55 @@ function longestBefore(done, day) {
 }
 
 /**
- * What was really run before week `from`, on the days of the plan. `ran[week]` is the longest run of that week as the
- * runner says it: a distance, or 0 for a week with no run. A week that is not in `ran` was run as planned. The longest
+ * The runs of the plan on the days they really fall on, when `real` says what day it is. In a week that began on a
+ * Wednesday, its Tuesday is the last day. What is ahead is never before today: with whole weeks gone by, week `from`
+ * starts this week and all after it move along, and a day of this week that has passed becomes today.
+ */
+function onRealDays(runs, { from, first, real }) {
+  if (!real) return runs
+  const { weekday = 0, today = null } = real
+  const late = today === null ? 0 : Math.max(0, Math.floor((today - (from - first) * 7) / 7)) * 7
+  return runs.map((run) => {
+    const isWeekday = weekday && run.pos !== null && run.pos !== undefined && !run.when && !/\bday ?#?\d/i.test(run.text ?? '')
+    const day = isWeekday ? (run.week - first) * 7 + ((run.pos - weekday + 7) % 7) : run.day
+    return { ...run, day: run.week < from ? day : Math.max(day + late, today ?? -Infinity) }
+  }).sort((a, b) => a.day - b.day)
+}
+
+/**
+ * What was really run before week `from`: `[{ day, dist }]`. `ran[week]` is the longest run of that week as the runner
+ * says it: a distance, or 0 for a week with no run. A week that is not in `ran` was run as planned. The longest
  * run of a changed week stands on the day the plan had its longest.
  *
  * Runs from before a break of 14 days or more are left out. The study does not say so; it is our own caution: without it,
- * 20 km from before two weeks in bed would still allow 22 km on the first day back.
+ * 20 km from before two weeks in bed would still allow 22 km on the first day back. The break can also be the one up to
+ * the next run, which is never before today.
  *
- * `real` is what run files know about the days, or null: `{ days, before, weekday }`. `days[week]` is `[first, last]`, the days
- * of that week (0 to 6) with its first and its last run; the last may be a shorter run than the longest. `before` is the day of the last run before the plan, -1
- * to -30, or null. `weekday` is the weekday its weeks begin on, 0 for Monday. They are only for the break.
+ * `real` is what is known about the days, or null: `{ weeks, before, weekday, today }`. `weeks[week]` is `{ first, runs }` from run
+ * files, and then these runs count and not one for the whole week: `runs` are `[day of the week, distance]`, and `first` is the
+ * day of the first run. `before` are the same runs from before the plan, days counted back from -1, with no break between them.
+ * `weekday` is the weekday the plan's weeks began on, 0 for Monday, and `today` is counted from the plan's first day.
  */
-export function whatWasRun({ placed, longest, from, first, ran = {}, unread = [], real = null }) {
-  // The day a break is counted from or to. With real days beside them, the days of the plan have to be real ones too:
-  // in a week that began on a Wednesday, its Tuesday is the last day.
-  const dayFor = ({ week, pos, when, text, day }) => {
-    const isWeekday = real?.weekday && pos !== null && pos !== undefined && !when && !/\bday ?#?\d/i.test(text ?? '')
-    return isWeekday ? (week - first) * 7 + ((pos - real.weekday + 7) % 7) : day
-  }
-  const entry = (run, dist = run.dist) => ({ day: run.day, dist, since: dayFor(run), until: dayFor(run) })
-  const all = longest > 0 ? [{ day: -1, dist: longest, since: real?.before ?? -1, until: real?.before ?? -1 }] : []
+function whatWasRun({ placed, longest, from, first, ran, unread, real }) {
+  const block = (runs, since = runs[0].day) => ({ runs, since, until: runs.at(-1).day })
+  const all = []
+  if (longest > 0) all.push(block(real?.before?.length ? real.before.map(([day, dist]) => ({ day, dist })) : [{ day: -1, dist: longest }]))
   for (let week = first; week < from; week++) {
     const list = placed.filter((run) => run.week === week)
-    if (ran[week] === undefined) all.push(...list.map((run) => entry(run)))
+    const begins = (week - first) * 7
+    const known = real?.weeks?.[week]
+    if (ran[week] === undefined) all.push(...list.map(({ day, dist }) => block([{ day, dist }])))
+    else if (ran[week] > 0 && known) all.push(block(known.runs.map(([day, dist]) => ({ day: begins + day, dist })), begins + known.first))
     else if (ran[week] > 0) {
       const top = list.reduce((best, run) => (!best || run.dist > best.dist ? run : best), null)
-      const [since, until] = real?.days?.[week]?.map((day) => (week - first) * 7 + day) ?? []
-      const planned = entry(top ?? { day: (week - first) * 7 + 6 }, ran[week])
-      all.push(since === undefined ? planned : { ...planned, since, until })
+      all.push(block([{ day: top?.day ?? begins + 6, dist: ran[week] }]))
     }
   }
   all.sort((a, b) => a.since - b.since)
   // The break ends with the first run ahead, in whatever week that is. A run we could not read ends it too, on its day.
-  const start = Math.min(...placed.filter((run) => run.week >= from).map(dayFor), ...unread.filter((run) => run.week >= from).map((run) => dayFor({ ...run, day: (run.week - first) * 7 + (run.pos ?? 6) })))
-  const lastBreak = all.findLastIndex((run, i) => (all[i + 1]?.since ?? start) - run.until >= BREAK_DAYS)
-  return all.slice(lastBreak + 1).map(({ day, dist }) => ({ day, dist }))
+  const start = Math.min(...[...placed, ...unread].filter((run) => run.week >= from).map((run) => run.day))
+  const lastBreak = all.findLastIndex((one, i) => (all[i + 1]?.since ?? start) - one.until >= BREAK_DAYS)
+  return all.slice(lastBreak + 1).flatMap((one) => one.runs)
 }
 
 /**
@@ -131,16 +146,19 @@ export function whatWasRun({ placed, longest, from, first, ran = {}, unread = []
  */
 export function checkPlan({ runs = [], longest = null, unit = 'km', from = null, ran = {}, first = null, unread = [], real = null } = {}) {
   const marathon = marathonIn(unit)
-  const placed = placeRuns(runs.filter((run) => run.dist > 0), first ?? Infinity)
-  const final = placed.at(-1)
-  const start = from && placed.length ? whatWasRun({ placed, longest, from, first: Math.min(first ?? Infinity, ...placed.map((run) => run.week)), ran, unread, real }) : longest > 0 ? [{ day: -1, dist: longest }] : []
+  const written = placeRuns(runs.filter((run) => run.dist > 0), first ?? Infinity)
+  const final = written.at(-1)?.id
+  const origin = Math.min(first ?? Infinity, ...written.map((run) => run.week))
+  const onDays = (list) => (from ? onRealDays(list, { from, first: origin, real }) : list)
+  const placed = onDays(written)
+  const start = from && placed.length ? whatWasRun({ placed, longest, from, first: origin, ran, real, unread: onDays(unread.map((run) => ({ ...run, day: (run.week - origin) * 7 + (run.pos ?? 6) }))) }) : longest > 0 ? [{ day: -1, dist: longest }] : []
   const back = Boolean(from) && !start.length
   const ahead = back ? [] : from ? placed.filter((run) => run.week >= from) : placed
   const stepOf = new Map()
   const done = [...start]
   const fitted = [...start]
   const out = ahead.map((run) => {
-    const kind = run.race ? 'race' : run === final ? 'last' : 'run'
+    const kind = run.race ? 'race' : run.id === final ? 'last' : 'run'
     const verdict = judge(run.dist, longestBefore(done, run.day), marathon)
     const inFit = judge(run.dist, longestBefore(fitted, run.day), marathon)
     let fit = inFit.state === 'past' && kind === 'run' ? inFit.guide : run.dist
