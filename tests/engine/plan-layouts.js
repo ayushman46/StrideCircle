@@ -933,7 +933,9 @@ Sun 14 km long`,
   ['a spaced table with a name for the week', `Week    Mon    Tue     Wed    Thu     Fri    Sat      Sun       Total
 1       Rest   5 km easy    XT     7 km tempo     Rest   5 km easy   13 km long   30 km
 2       Rest   5 km easy    XT     8 km tempo     Rest   5 km easy   15 km long   33 km`,
-  'w1 Tue 5km, w1 Thu 7km, w1 Sat 5km, w1 Sun 13km, w2 Tue 5km, w2 Thu 8km, w2 Sat 5km, w2 Sun 15km'],
+  'w1 Tue 5km, w1 Thu 7km, w1 Sat 5km, w1 Sun 13km, w2 Tue 5km, w2 Thu 8km, w2 Sat 5km, w2 Sun 15km',
+  // Its cells do not stand under their days, so a day could be missing.
+  { missed: 'w1 Tue 5km, w1 Thu 7km, w1 Sat 5km, w1 Sun 13km, w2 Tue 5km, w2 Thu 8km, w2 Sat 5km, w2 Sun 15km' }],
 
   ['phases as rows between the weeks', `Week\tTue\tThu\tSun
 BASE\t\t\t
@@ -1045,4 +1047,106 @@ Week 2: Tue 5 km, Sun 13 km
   ['a whole-week line in words', `In week 1 you run 5 km on Tuesday, 6 km on Thursday and 12 km on Sunday.
 In week 2 you run 5 km on Tuesday, 7 km on Thursday and 13 km on Sunday.`,
   'w1 Tue 5km, w1 Thu 6km, w1 Sun 12km, w2 Tue 5km, w2 Thu 7km, w2 Sun 13km'],
+
+  ['Austria: a mail with the days cut short inside each line', `Servus! Hier der Plan, alles locker ausser Do.
+Woche 1: Di 7 km, Do 9 km mit 3 km zügig, Sa 5 km, So 15 km
+Woche 2: Di 7 km, Do 9 km mit 4 km zügig, So 17 km`,
+  'w1 Tue 7km, w1 Thu 9km, w1 Sat 5km, w1 Sun 15km, w2 Tue 7km, w2 Thu 9km, w2 Sun 17km'],
+  ['a scanned plan with letters for figures', `Week 1: Tue 8 km, Thu 1O km, Sun l6 km
+Week 2: Tue 8 km, Thu 11 km, Sun I8 km`,
+  'w1 Tue 8km, w1 Thu 10km, w1 Sun 16km, w2 Tue 8km, w2 Thu 11km, w2 Sun 18km', { missed: 'w1 Thu 10km, w1 Sun 16km, w2 Sun 18km', summed: true }],
+  ['a voice note written down', `next week do 6k on tuesday, 8k on thursday and 15k on sunday
+the week after that: 6k on tuesday, 9k on thursday and 17k on sunday`,
+  'w1 Tue 6km, w1 Thu 8km, w1 Sun 15km, w2 Tue 6km, w2 Thu 9km, w2 Sun 17km'],
+  ['a run put off to another day', `Week 1
+Tue 6 km
+Thu 8 km -> moved to Fri
+Sun 14 km
+Week 2
+Tue 6 km
+Sun 16 km`,
+  'w1 Tue 6km, w1 Fri 8km, w1 Sun 14km, w2 Tue 6km, w2 Sun 16km', { missed: 'w1 Fri 8km' }],
+  ['a fuel table under the plan', `Week 1: Tue 8 km, Sun 20 km
+Week 2: Tue 8 km, Sun 22 km
+
+Fuel for the long runs
+5 km: water
+10 km: gel
+15 km: gel and water`,
+  'w1 Tue 8km, w1 Sun 20km, w2 Tue 8km, w2 Sun 22km'],
+  ['a pace table under the plan', `Week 1: Tue 5 mi, Sat 11 mi
+Week 2: Tue 5 mi, Sat 12 mi
+
+Race pace for a 4:00 marathon
+5 km  28:26
+10 km  56:53
+Half  2:00:00`,
+  'w1 Tue 5mi, w1 Sat 11mi, w2 Tue 5mi, w2 Sat 12mi'],
+  ['weeks by letter of the block', `A1: Tue 8 km, Sun 16 km
+A2: Tue 8 km, Sun 18 km
+A3: Tue 7 km, Sun 13 km`,
+  'w1 Tue 8km, w1 Sun 16km, w2 Tue 8km, w2 Sun 18km, w3 Tue 7km, w3 Sun 13km'],
+  ['a table that says "Same as week 1"', `Week\tTue\tThu\tSun
+1\t6 km\t8 km\t14 km
+2\tSame as week 1
+3\t7 km\t9 km\t17 km`,
+  'w1 Tue 6km, w1 Thu 8km, w1 Sun 14km, w3 Tue 7km, w3 Thu 9km, w3 Sun 17km'],
+  ['laps of a track and of a park', `Week 1
+Tue 20 laps of the track (8 km)
+Sun 3 x 5 km loop = 15 km
+Week 2
+Tue 22 laps of the track (8.8 km)
+Sun 16 km`,
+  'w1 Tue 8km, w1 Sun 15km, w2 Tue 8.8km, w2 Sun 16km'],
+  ['a run to a race and back', `Week 1: Tue 6 km, Sun 5 km jog to the start, 10 km race, 3 km home
+Week 2: Tue 6 km, Sun 18 km`,
+  'w1 Tue 6km, w2 Tue 6km, w2 Sun 18km'],
+  ['a beginner and an improver column', `Week\tDay\tBeginner\tImprover
+1\tTue\t4 km\t6 km
+1\tSun\t8 km\t12 km
+2\tTue\t4 km\t7 km
+2\tSun\t9 km\t14 km`,
+  'w1 Tue 4km, w1 Sun 8km, w2 Tue 4km, w2 Sun 9km', { missed: 'w1 Tue 4km, w1 Sun 8km, w2 Tue 4km, w2 Sun 9km' }],
+  ['Finland: viikko and its days', `Viikko 1
+ti 6 km
+to 8 km
+su 14 km
+Viikko 2
+ti 6 km
+to 9 km
+su 16 km`,
+  'w1 Tue 6km, w1 Thu 8km, w1 Sun 14km, w2 Tue 6km, w2 Thu 9km, w2 Sun 16km'],
+  ['Canada: both units and a holiday', `Week 1 (Jan 4-10): Tues 8 km (5 mi), Thurs 10 km (6.2 mi), Sun 19 km (12 mi)
+Week 2 (Jan 11-17): Tues 8 km (5 mi), Thurs off - holiday, Sun 21 km (13 mi)`,
+  'w1 Tue 8km, w1 Thu 10km, w1 Sun 19km, w2 Tue 8km, w2 Sun 21km'],
+  ['South Africa: hours on one day, distance on the next', `Week 1
+Sat: 2 hrs easy
+Sun: 24 km incl 10 km at 5:40
+Week 2
+Sat: 2 hrs 15 easy
+Sun: 28 km incl 12 km at 5:40`,
+  'w1 Sun 24km, w2 Sun 28km'],
+  ['a table with ticks for what was done', `| Week | Tue | Done | Sun | Done |
+|---|---|---|---|---|
+| 1 | 6 km | ✅ 6.1 | 14 km | ✅ 20.2 |
+| 2 | 6 km | | 16 km | |`,
+  'w1 Tue 6km, w1 Sun 14km, w2 Tue 6km, w2 Sun 16km'],
+  ['a long run in two parts on one day', `Week 1: Sun 10 km am + 12 km pm
+Week 2: Sun 24 km in one go`,
+  'w1 Sun 10km, w1 Sun 12km, w2 Sun 24km'],
+  ['a cutback written as a percentage', `Week 1: Tue 10 km, Sun 20 km
+Week 2: Tue 10 km, Sun 22 km
+Week 3: 70% of week 2: Tue 7 km, Sun 15 km`,
+  'w1 Tue 10km, w1 Sun 20km, w2 Tue 10km, w2 Sun 22km, w3 Tue 7km, w3 Sun 15km'],
+  ['Norway: a table with its days cut short', `Uke\tMan\tTir\tOns\tTor\tFre\tLør\tSøn
+1\thvile\t6 km\thvile\t8 km\thvile\thvile\t14 km
+2\thvile\t6 km\thvile\t9 km\thvile\thvile\t16 km`,
+  'w1 Tue 6km, w1 Thu 8km, w1 Sun 14km, w2 Tue 6km, w2 Thu 9km, w2 Sun 16km'],
+  ['corrections by the coach behind the run', `Week 1: Tue 6 km, Sun 18 km (sorry, 14 km!)
+Week 2: Tue 6 km, Sun 16 km`,
+  'w1 Tue 6km, w1 Sun 14km, w2 Tue 6km, w2 Sun 16km', { missed: 'w1 Sun 14km' }],
+  ['a table of spaces with a repeat session in it', `Week Tue Thu Sat Sun
+1 6 km 5 x 1 km 5 km 15 km
+2 6 km 8 km 5 km 17 km`,
+  'w1 Tue 6km, w1 Sat 5km, w1 Sun 15km, w2 Tue 6km, w2 Thu 8km, w2 Sat 5km, w2 Sun 17km', { missed: 'w1 Tue 6km, w1 Sat 5km, w1 Sun 15km' }],
 ]

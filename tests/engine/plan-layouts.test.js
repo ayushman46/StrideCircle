@@ -105,10 +105,40 @@ describe('one invented plan in each of the newer layouts', () => {
   })
 })
 
+describe('when a line leaves a doubt, no distance is taken from it', () => {
+  const show = (text, options) => readPlan(text, { unit: 'km', ...options }).rows.map((row) => (row.dist === null ? `w${row.week}${row.pos === null ? '' : ` ${DAYS[row.pos]}`} -` : brief({ ...row, race: false })))
+  const CASES = {
+    'repeats in minutes beside a bare number': [['Tue 40 w/ 6 x 2 min hard', 'w1 Tue -'], ["Tue 35 with 8 x 1' quick", 'w1 Tue -'], ['Thu 12 km w/ 4 x 1 km at 4:45', 'w1 Thu 12km']],
+    'what comes next is not what was run': [['Sat 4 km gentle, once done 17 km steady', 'w1 Sat -'], ['Sat 4 km gentle and after that ran 17 km', 'w1 Sat -'], ['Sat 16 km, did 14.8 km', 'w1 Sat 16km']],
+    'letters that stand for figures': [['Sat 2O km', 'w1 Sat -'], ['Sat l7 km', 'w1 Sat -'], ['Sat I4 km', 'w1 Sat -'], ['Sat 1 7 km', 'w1 Sat -'], ['Sat 17 km, 1l of water', 'w1 Sat 17km']],
+    'raised fractions': [['Wed 7 ¹/₂ miles', 'w1 Wed 7.5mi'], ['Wed 7¹⁄₂ miles', 'w1 Wed 7.5mi'], ['Wed 7¹ miles', 'w1 Wed 7mi']],
+    'what is struck out': [['Sat ~~21 km~~ 16 km', 'w1 Sat 16km'], ['Sat 16 km ~~21 km~~', 'w1 Sat 16km'], ['~~Sat 16 km~~', 'w1 Sat 16km'], ['Sat <del>21 km</del> 16 km', 'w1 Sat 16km']],
+    'short days further on in a line': [['Di 7 km, Do 9 km, So 17 km', 'w1 Tue 7km', 'w1 Thu 9km', 'w1 Sun 17km'], ['lu 4 km, me 7 km, di 13 km', 'w1 Mon 4km', 'w1 Wed 7km', 'w1 Sun 13km'], ['Tue 7 km, do 5 strides', 'w1 Tue 7km']],
+    'days that are mistyped': [['tue 7k thrs 9k sun 15k', 'w1 Tue 7km', 'w1 Thu 9km', 'w1 Sun 15km'], ['Tuesady 7 km, Saturady 15 km', 'w1 Tue 7km', 'w1 Sat 15km']],
+    'weeks that are named from the week before': [['this week: tue 7k, sat 13k; week after: tue 8k, saturday 15k', 'w1 Tue 7km', 'w1 Sat 13km', 'w2 Tue 8km', 'w2 Sat 15km'], ['Week 1: Sat 13 km\nNext week: Sat 15 km', 'w1 Sat 13km', 'w2 Sat 15km']],
+    'a run that is moved': [['Thu 9 km, moved to Fri, Sun 17 km', 'w1 Thu -', 'w1 Sun 17km'], ['Thu moved to Fri 9 km', 'w1 Thu -', 'w1 Fri 9km']],
+    'a German header is no unit': [['Mo;Di;Mi;Do;Fr;Sa;So\n-;7;-;9;-;-;15', 'w1 Tue 7km', 'w1 Thu 9km', 'w1 Sun 15km']],
+    'a repeat in a row of cells': [['Week Mon Tue Wed Thu Fri Sat Sun\n1 5 km 8 x 1 km 6 km rest 13 km', 'w1 -']],
+    'footnotes by letter': [['Week 1: Tue 7 km, Sun 15 km (b)\nb: 4 km at goal pace', 'w1 Tue 7km', 'w1 Sun 15km', 'w1 -']],
+    'a table in minutes': [['Minutes of running each day\n\nWeek\tTue\tSun\n1\t30\t50', 'w1 -', 'w1 Tue -', 'w1 Sun -']],
+  }
+  for (const [name, all] of Object.entries(CASES)) {
+    test(name, () => {
+      for (const [text, ...expected] of all) assert.deepEqual(show(text), expected, text)
+    })
+  }
+
+  test('two runs in one paragraph of a PDF are not read as the first of them', () => {
+    const days = 'MONDAY TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY SUNDAY'.split(' ').join('\n\n')
+    assert.deepEqual(show(`${days}\n\nWEEK 1\n\nRest\n\n7 km\n7 km easy\n\nRest\n\n9 km\n\nRest\n\nRest\n\n4 km\n17 km long`), ['w1 Tue 7km', 'w1 Thu 9km', 'w1 Sun -'])
+  })
+})
+
 describe('the newer layouts are not slow', () => {
   test('text built to make them crawl is read in a moment', () => {
     const nasty = ['7¹', '7 km¹\n¹ a\n', '5 km*\n* a\n', 'a* ', '5*|', '5*\t', '† ', '(1) ', '[1]', 'Week 1 Week 2 ', 'Week 1 Week 2\nTue 5 km Tue 6 km\n', 'Tu 5 km\nWe 6 km\n', 'Di: ', 'rest ', 'rest day ', '1 Rest ', '1-2 ',
-      '- ', '5 - ', '5.5-', '1. week\n', 'did 5 ', '9 w/ 5 x 600 @ 5K ', 'MONDAY\n\nTUESDAY\n\n', 'WEEK 1\n\n5km\n5km Easy\n\n', 'half ', 'cross train ']
+      '- ', '5 - ', '5.5-', '1. week\n', 'did 5 ', '9 w/ 5 x 600 @ 5K ', 'MONDAY\n\nTUESDAY\n\n', 'WEEK 1\n\n5km\n5km Easy\n\n', 'half ', 'cross train ',
+      '~~', '~~5 km~~ ', '~~ 5', '<s>', '2O ', 'lO', 'l8 km ', 'moved to Wed ', '5 km moved ', 'week after: ', '5 km; the week after: ', 'next week ', 'so for and then ', 'Di 8 km, ', 'So ', '¹/₂ ', '5 ¹', 'Tuesady ', 'viikko 1\n', 'A1: Tue 5 km\n', 'a) ', '5a (b) ', '\nPace\n\n5 km 28:26', 'wek 1\n', '5 km ran 5 km ']
     for (const piece of nasty) {
       for (const before of ['', 'Week Mon Tue Wed Thu Fri Sat Sun\n1 ', 'Week 1 Week 2\nTue ', 'Week\tMon\tTue\tWed\n1-', 'MONDAY\n\nTUESDAY\n\nWEDNESDAY\n\nTHURSDAY\n\nFRIDAY\n\nSATURDAY\n\nSUNDAY\n\nWEEK 1\n\n']) {
         const text = (before + piece.repeat(MAX_CHARS)).slice(0, MAX_CHARS)
