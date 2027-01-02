@@ -354,6 +354,25 @@ describe('the day a plan starts, from the plan', () => {
     for (const words of ['Next plan starts Mon 8 Feb', 'Marathon plan starts 8 Feb', 'Plan 2 starts 8 Feb', 'Training for the full starts 8 Feb', 'Injured, started 20 Dec']) assert.equal(readPlan(`${WEEKS}\n${words}`).starts, null, words)
   })
 
+  it('is read under the heading of a club, with more about the plan behind it', () => {
+    for (const words of [
+      '*HM BATCH \u2013 16 WEEK PLAN*\nStarts Mon 4 Jan. Race Sun 25 April. Reporting 5:15 AM Cubbon Park, Queen\u2019s statue gate. Carry water.\nMon - rest. Wed - strength 30 mins (Coach Priya). Fri - rest.',
+      'HM BATCH \u2013 16 WEEK PLAN\nStarts Mon 4 Jan, reporting 5:15 AM Cubbon Park', 'BEGINNER GROUP\nStarts Mon 4 Jan, all runs easy.', 'HM BATCH\nStarts Mon 4 Jan | Tue Thu Sat Sun | 5:30 AM',
+      'HSR RUNNERS - HALF MARATHON PROGRAMME\nStarts Mon 4 Jan, 16 weeks, race day Sun 25 April.', '10K group plan\nStart: Mon 4 Jan. Timing 5.30 AM, KBR Park gate 2.', 'JAYANAGAR JAGUARS HM GROUP\nStarts Mon 4 Jan. Mon and Fri rest.',
+      'Namaste team, HM training plan. Starts Mon 4 Jan. Hydrate well, sleep 7 hrs.', 'HM BATCH: plan starts Mon 4 Jan. Carry water.',
+    ]) assert.equal(start(`${words}\n${WEEKS}`, '2027-01-08'), '2027-01-04', words)
+  })
+
+  it('is left empty under any other heading, and when what follows puts it in doubt', () => {
+    for (const words of [
+      'Mumbai Marathon\nStarts Sun 17 Jan. Reporting 5:15 AM.', 'Vasai Half Marathon - Group B\nStarts Sun 17 Jan. Reporting 5:15 AM.', 'YOGA BATCH\nStarts Mon 4 Jan. Timing 6 AM.', 'Keto plan\nStarts Mon 4 Jan. Carry water.',
+      'Runners physio group\nStarts Mon 4 Jan', 'HM batch registration\nStarts Mon 4 Jan. Carry ID.', 'Starts Mon 4 Jan. Reporting 9 AM at the new company.', 'NEXT HM BATCH\nStarts Mon 4 Jan. Carry water.',
+      'HM BATCH\nStarts Mon 4 Jan. Beginners from Mon 11 Jan.', 'HM BATCH\nStarts Mon 4 Jan. Monday 11 for beginners.', 'HM BATCH\nStarts Mon 4 Jan. Probably.', 'HM BATCH\nStarts Mon 4 Jan. Shifted to 11 Jan.', 'HM BATCH\nStarts Mon 4 Jan. Half 11 Jan.',
+      'HM BATCH\nStarts Mon 4 Jan. Carry water.\nFM BATCH\nStarts Mon 11 Jan. Carry water.', 'HM BATCH\nAntibiotics from Mon 4 Jan. Carry water.',
+    ]) assert.equal(readPlan(`${words}\n${WEEKS}`).starts, null, words)
+    for (const words of ['HM BATCH PLAN\nStarts Mon 8 Feb', 'HYDERABAD FM BATCH\nStart date: Mon 8 Feb. Carry water.']) assert.equal(readPlan(`${WEEKS}\n${words}`).starts, null, words)
+  })
+
   it('with no year and another weekday it is no answer, now or for a calendar', () => {
     for (const today of ['2027-01-02', '2027-01-08']) {
       assert.equal(start(`Starts Tue 4 Jan\n${WEEKS}`, today), '')

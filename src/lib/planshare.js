@@ -39,6 +39,15 @@ function beginOf({ starts }) {
   return { y: starts.y, m: starts.m, d: starts.d, dow: starts.y === null ? (starts.dow ?? null) : null }
 }
 
+/** The same from a day that the sender gave, '2027-01-04', for the day week 1 begins. */
+function beginOn(day) {
+  const [y, m, d] = (day ?? '').split('-').map(Number)
+  return d ? { y, m, d, dow: null } : null
+}
+
+/** Whether the one who opens the link could not know which week it is: the plan has no dates and no first day. */
+export const needsDay = (check) => !beginOf(check.read) && !check.rows.some((row) => row.dist !== null && !row.off && row.when)
+
 /** The last run of the plan, when its words say that it is training. The check must not take it for the race (`checkPlan`). */
 function trainingEnd(list) {
   const last = placeRuns(list).at(-1)
@@ -50,7 +59,7 @@ function trainingEnd(list) {
  * that week 1 begins by the words of a plan without. `left` is how many lines could not be checked. Null when a link
  * cannot hold it: some runs have a date and others have none, or the plan does not begin with a run that could be read.
  */
-function planOf({ rows, unit, read, skipped }) {
+function planOf({ rows, unit, read, skipped }, begin = null) {
   const list = rows.filter((row) => row.dist !== null && !row.off)
   const dated = list.filter((row) => row.when)
   if (!list.length || (dated.length && dated.length < list.length)) return null
@@ -59,7 +68,7 @@ function planOf({ rows, unit, read, skipped }) {
     week: row.week, pos: row.pos ?? null, dist: row.dist, race: row.race,
     training: row.id === end?.id ? (/(?<!\p{L})(?:long|lr|lsd)/iu.test(row.text) ? 'long' : 'steady') : null,
   })).sort((a, b) => a.week - b.week)
-  if (!dated.length) return { unit, start: null, begin: beginOf(read), runs, left: skipped }
+  if (!dated.length) return { unit, start: null, begin: beginOf(read) ?? beginOn(begin), runs, left: skipped }
   // Its days are counted from the first run, here and where the link is opened.
   if (dayOf(runs[0]) !== 0) return null
   const [day, month] = dated[0].when.split(' ')
@@ -145,10 +154,11 @@ export const canLink = (check) => Boolean(check.result) || ['longest', 'when'].i
  * The link of the plan on the page: `{ url, left }`, where `left` is how many lines it leaves out, or `{ problem }` with
  * a sentence. Null while there is no plan, or a question about it is open. The link is opened here first: it is given
  * only when everything the answer is made from is the same there, so that the same longest run gets the same answer.
+ * `begin` is the day week 1 begins, '2027-01-04', when the sender gave it and the plan does not.
  */
-export function linkOf(check, origin) {
+export function linkOf(check, origin, begin = null) {
   if (!canLink(check)) return null
-  const plan = planOf(check)
+  const plan = planOf(check, begin)
   const data = plan && pack(plan)
   const url = `${origin}${PATH}${MARK}${data}`
   if (check.read.cut || url.length > MAX_LINK) return { problem: 'This plan is too long for a link. Copy its text and send that instead.' }

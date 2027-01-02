@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it, mock } from 'node:test'
 import { hasKept } from '../../src/lib/keptkey.js'
+import { markRoom } from '../../src/lib/keptroom.js'
 import { ageOf, canFinish, canStart, changesDone, endedOn, firstLines, keptCheck, longestKnown, lookAt, namedChanges, openedAt, plannedLine, startsLine, weekAnswer, weekNow, weekTitle, withChanges, withPast, withStart, withWeek } from '../../src/lib/keptplan.js'
 import { keys } from '../../src/lib/keys.js'
 import { dayNumber, dayProblem, filesNotice, fillFromRuns, isoOf } from '../../src/lib/planfill.js'
@@ -387,5 +388,32 @@ describe('one runner, one answer: the card and Plan check', () => {
     store.set('stride-plan', '{"v":1,"text":5}')
     assert.equal(await draw(), '')
     mock.timers.reset()
+  })
+})
+
+describe('the room for the card', () => {
+  it('goes by what the card will say today, and is none without a plan', () => {
+    const names = new Set()
+    const html = { classList: { [Symbol.iterator]: () => names.values(), add: (...all) => all.forEach((one) => names.add(one)), remove: (one) => names.delete(one) } }
+    const had = [globalThis.document, globalThis.location]
+    globalThis.document = { documentElement: html }
+    globalThis.location = { pathname: '/' }
+    mock.timers.enable({ apis: ['Date'], now: new Date(2027, 0, 4, 12) })
+    try {
+      const room = (more) => { store.set('stride-plan', JSON.stringify({ v: 1, ...kept(more) })); names.delete('has-kept'); markRoom(); return [...names].join(' ') }
+      const start = (days) => isoOf(dayNumber('2027-01-04') - days)
+      for (const [more, state] of [
+        [{ from: null, started: start(-3) }, 'before'], [{ from: null, started: start(2) }, 'first'], [{ from: null, started: null }, 'noday'],
+        [{ from: 5, started: start(35) }, 'ask'], [{ from: 6, started: start(35) }, 'feel'], [{ from: 10, started: start(70) }, 'over'], [{ from: 11, started: start(70) }, 'done'],
+        [{ from: 2, started: start(21), span: [1, 3] }, 'over'], [{ from: 5, started: null, since: start(7) }, 'ask'], [{ from: 5, started: null, since: start(0) }, 'feel'],
+      ]) assert.equal(room(more), `has-kept kept-${state}`, JSON.stringify(more))
+      store.clear()
+      names.clear()
+      markRoom()
+      assert.equal(names.size, 0)
+    } finally {
+      mock.timers.reset()
+      ;[globalThis.document, globalThis.location] = had
+    }
   })
 })

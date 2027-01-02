@@ -130,7 +130,8 @@ describe('the front page in the HTML, on a site with only the sample runner', ()
   it('needs nothing the content policy blocks: no script or style of its own, no style attribute', () => {
     // A link leads away only when it is pressed. Nothing else may name another site.
     assert.doesNotMatch(sample.front.replace(/<a href="https:/g, '<a href="'), /<script(?![^>]*\bsrc=)[^>]*>|<style|\sstyle=|\son[a-z]+=|(src|href)="https?:|<template/i)
-    assert.equal(sample.front.match(/<script /g).length, 1)
+    // The page itself, and the small file that makes room for the card of a kept plan before the first paint.
+    assert.deepEqual(sample.front.match(/<script [^>]*src="[^"]+/g).map((tag) => /assets\/([a-z]+)-/.exec(tag)[1]).sort(), ['index', 'room'])
   })
 
   it('asks in the HTML for the styles and scripts of the page, and each of them is in the build', () => {

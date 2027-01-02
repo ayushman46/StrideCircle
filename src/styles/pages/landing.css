@@ -10,20 +10,133 @@
   overflow-anchor: none;
 }
 
+/*
+ * What the card needs in each state of the plan (keptroom.js), from the narrowest phone to a desk. Measured: when the card grows, measure again.
+ */
+.kept-ask {
+  --kept-room: 27rem;
+}
+
+.kept-feel {
+  --kept-room: 29.7rem;
+}
+
+.kept-noday {
+  --kept-room: 23.4rem;
+}
+
+.kept-before {
+  --kept-room: 21.5rem;
+}
+
+.kept-first {
+  --kept-room: 26.6rem;
+}
+
+.kept-over {
+  --kept-room: 32.7rem;
+}
+
+.kept-done {
+  --kept-room: 25.3rem;
+}
+
+@media (min-width: 24rem) {
+  .kept-ask {
+    --kept-room: 25.9rem;
+  }
+
+  .kept-feel {
+    --kept-room: 23.7rem;
+  }
+
+  .kept-noday {
+    --kept-room: 20.2rem;
+  }
+
+  .kept-before {
+    --kept-room: 20.4rem;
+  }
+
+  .kept-first {
+    --kept-room: 25rem;
+  }
+
+  .kept-over {
+    --kept-room: 29.7rem;
+  }
+
+  .kept-done {
+    --kept-room: 22.3rem;
+  }
+}
+
+@media (min-width: 26.5rem) {
+  .kept-ask {
+    --kept-room: 22.4rem;
+  }
+
+  .kept-feel {
+    --kept-room: 20.7rem;
+  }
+
+  .kept-noday {
+    --kept-room: 17.2rem;
+  }
+
+  .kept-before {
+    --kept-room: 15.75rem;
+  }
+
+  .kept-first {
+    --kept-room: 20.4rem;
+  }
+
+  .kept-over {
+    --kept-room: 27.4rem;
+  }
+
+  .kept-done {
+    --kept-room: 20.4rem;
+  }
+}
+
+@media (min-width: 45rem) {
+  .kept-ask {
+    --kept-room: 20.9rem;
+  }
+
+  .kept-feel {
+    --kept-room: 20.9rem;
+  }
+
+  .kept-noday {
+    --kept-room: 14rem;
+  }
+
+  .kept-before {
+    --kept-room: 14rem;
+  }
+
+  .kept-first {
+    --kept-room: 15rem;
+  }
+
+  .kept-over {
+    --kept-room: 24rem;
+  }
+
+  .kept-done {
+    --kept-room: 16rem;
+  }
+}
+
 /* The card of a kept plan, and its place while it is on its way: at first in the HTML, where nobody knew of it (main.jsx). */
 .has-kept .landing-page::before,
 .landing-page .kept-place:not(:empty) {
   display: grid;
-  min-height: 24.5rem;
+  min-height: var(--kept-room, 21rem);
   content: '';
-}
-
-/* The narrowest phones, and very large text: the answers of the card stand one under the other. */
-@media (max-width: 23.99rem) {
-  .has-kept .landing-page::before,
-  .landing-page .kept-place:not(:empty) {
-    min-height: 30rem;
-  }
 }
 
 /* A plan that another tab deleted leaves one line. */
@@ -61,6 +174,11 @@
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
+}
+
+/* A link inside a sentence, with the height of a thumb: the lines stay where they are. */
+.landing-page .hero-next .tall {
+  padding-block: 0.8125rem;
 }
 
 .landing-page .hero-next .unknown {

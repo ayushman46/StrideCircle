@@ -179,7 +179,7 @@ const Privacy = () => {
           to us. It goes when you log out, leave the sample or delete everything, and when we find that nobody is signed in.
         </p>
         <p>
-          On Plan check you can ask your browser to keep a plan, with how its weeks went, the day it starts or started, the first
+          On Plan check you can ask your browser to keep a plan, with the longest run you typed, any very long distance you said was one run, how its weeks went, the day it starts or started, the first
           day of each of those weeks, and the day you last said which week comes next. If you filled the weeks in from run files, it also keeps the few runs that the
           answer needs, at most one for a day: how far each was, in metres, and how many days after the start of its
           week, or before the start of the plan. For each week it keeps the day of your first run too. That gives the
@@ -202,7 +202,7 @@ const Privacy = () => {
         </p>
         <p>
           You can also share a plan from Plan check as a link. The link itself holds the plan: its weeks, days or dates,
-          distances and races, the day it starts when the plan says so, and how many lines could not be checked. It does not hold your longest run, your answers, names or notes. Your browser does not send
+          distances and races, the day it starts when the plan or you say so, and how many lines could not be checked. It does not hold your longest run, your answers, names or notes. Your browser does not send
           that part of the link to us, so we do not get the plan. The app you send it with does, and anyone with the link
           can read the plan. We cannot take a link back once you have sent it. A browser that opens it may keep it in its history.
           When you open such a link, your browser also remembers the plan with that page, in that tab, so that it is still there after a reload or Back. What you type

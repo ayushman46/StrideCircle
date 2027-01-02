@@ -250,7 +250,7 @@ test('a little pain holds the limit of Today down: Plan check, the card of a kep
   })
   await page.goto('/')
   const card = page.locator('.kept-plan')
-  const stay = card.getByRole('button', { name: /Not over yet/ })
+  const stay = card.getByRole('button', { name: /not over yet/ })
   if (await stay.count()) await stay.click()
   await card.getByLabel('Well, and nothing hurts').check()
   await expect(card).toContainText(line)

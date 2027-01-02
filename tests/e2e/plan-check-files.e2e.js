@@ -220,7 +220,7 @@ test('plan check: a kept plan whose date is changed or emptied never answers for
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await expect(rest(page).getByText('Start again with a short, easy run.')).toBeVisible()
   await panel(page).getByLabel('The day week 1 started').fill('')
-  await expect(rest(page).getByText('One more answer above: the day week 1 started.')).toBeVisible()
+  await expect(rest(page).getByText('One more answer: the day week 1 started.')).toBeVisible()
   await expect(rest(page).locator('.rest-answer h3')).toHaveCount(0)
   await panel(page).getByLabel('The day week 1 started').fill('2026-12-08')
   await expect(rest(page).getByText('We cleared the answers that were about the old ones.')).toBeVisible()

@@ -15,7 +15,7 @@ let postponedBy = null
 /** On every page of the sample, not only the first: none of these figures belong to the visitor. */
 const SampleNote = () => (
   <p className="sample-note small">
-    You are looking at a sample runner with made-up runs. <Link to="/settings#leave">Leave the sample</Link>
+    You are looking at a sample runner with <span className="keep">made-up</span> runs. <Link to="/settings#leave">Leave the sample</Link>
   </p>
 )
 

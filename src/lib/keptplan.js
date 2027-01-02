@@ -16,7 +16,7 @@ export function keptCheck(kept) {
   const { read, rows, unit: found } = buildCheck({ text, unit, dateOrder, beside, m })
   const known = read.needsUnit || read.needsM || !rows.length ? null : found
   const longest = typedIn(unitSaid({ dist: kept.longest, unit: kept.longestUnit, early: kept.longestEarly }, known), known)
-  return buildCheck({ text, unit, dateOrder, beside, m, longest, when: kept.when, noRecent, edits: editsIn(editsSaid(kept.edits, known), known), left: kept.left, ...daysOf(kept.started ?? kept.held?.day, kept.longestOn, kept.whenFor) })
+  return buildCheck({ text, unit, dateOrder, beside, m, longest, when: kept.when, noRecent, edits: editsIn(editsSaid(kept.edits, known), known), left: kept.left, oneRun: kept.oneRun, ...daysOf(kept.started ?? kept.held?.day, kept.longestOn, kept.whenFor) })
 }
 
 /** Plan check can look at the weeks ahead. Without it a question about the plan itself is open. */
@@ -72,7 +72,7 @@ export function lookAt(kept, check, { today, feeling = null, pain = null }) {
   const held = heldDay(check, today, kept.held, from)
   const given = inUnitOf({ past, start, startBy, startRuns, startUnit, startDay, startLost }, check.unit)
   const now = planNow({ check, files: null, from, given, started, held, today })
-  const rest = buildRest(check, { from, feeling, pain, ...now.answers, startWhen: kept.startWhen, startLast: kept.startLast ?? null, askWhen: kept.askWhen, told: kept.told, weekday: now.weekday, today: now.today, lastRun: kept.lastRun ?? '', date: today })
+  const rest = buildRest(check, { from, feeling, pain, ...now.answers, startWhen: kept.startWhen, startLast: kept.startLast ?? null, askWhen: kept.askWhen, told: kept.told, weekday: now.weekday, today: now.today, lastRun: kept.lastRun ?? '', date: today, oneRun: kept.oneRun })
   return { held, now, rest }
 }
 

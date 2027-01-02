@@ -7,6 +7,7 @@ import Answer from '../components/Answer.jsx'
 import DistanceLane from '../components/DistanceLane.jsx'
 import FormError from '../components/FormError.jsx'
 import KmField from '../components/KmField.jsx'
+import OneRun from '../components/OneRun.jsx'
 import { PLAN_ERROR, PLAN_LABEL, PlanVerdict } from '../components/PlanInput.jsx'
 import RangeLane from '../components/RangeLane.jsx'
 import SampleButton from '../components/SampleButton.jsx'
@@ -17,7 +18,7 @@ import Unconfirmed from '../components/Unconfirmed.jsx'
 import Unsure from '../components/Unsure.jsx'
 import { wantsInvite } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
-import { formatKmExact, OWN_LIMITS, readTyped } from '../lib/format.js'
+import { asksOneRun, formatKmExact, OWN_LIMITS, readTyped } from '../lib/format.js'
 import { useInBrowser, useTitle } from '../lib/hooks.js'
 import { ownAnswer, ownProblem } from '../lib/own.js'
 import { hasKept } from '../lib/keptkey.js'
@@ -128,7 +129,7 @@ const wasDeletedHere = () =>
 
 // `plan` and `longest` are what stands in the two boxes at first. Only a test gives them: it has no browser to type in.
 // `Kept` is the place of the card of a kept plan. It comes from App.jsx, whose script every page has, so that this one stays small.
-const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) => {
+const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest, sure: startSure = [] }) => {
   useTitle(null)
   const [{ sample, ...example }] = useState(buildExample)
   // This page is also drawn when the site is built, for the HTML a new visitor gets (src/front.jsx). That drawing
@@ -164,7 +165,11 @@ const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) =>
   const plan = readTyped(typed)
   const plannedKm = plan.km
   const invalid = plannedKm === null && typed.trim() !== ''
-  const own = isTheirs ? ownAnswer({ typed: longest }) : null
+  // A week's total would give a limit that is no limit: no answer before they say that it was one run.
+  const [sure, setSure] = useState(startSure)
+  const typedKm = isTheirs ? readTyped(longest, OWN_LIMITS).km : null
+  const isOpen = asksOneRun(typedKm, 'km', sure)
+  const own = isTheirs && !isOpen ? ownAnswer({ typed: longest }) : null
   const shown = isTheirs ? (own ?? NO_ANSWER) : safe
   // The answers are in kilometres. Miles are taken too, and then the page says what they come to.
   const inMiles = [readTyped(longest, OWN_LIMITS), plan].filter(({ said }) => said?.endsWith('mi'))
@@ -176,7 +181,7 @@ const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) =>
     <div className="tool-top">
       {/* Changes once, when the numbers become the visitor's own: not at every key. */}
       <p className="example-note" aria-live="polite">
-        {isTheirs ? 'Your own limit. Nothing is saved or sent.' : `A made-up runner’s numbers${hasOwnPlan ? ', not from your plan' : ''}. Type your own.`} For miles, write 6 mi.
+        {isTheirs ? 'Your own limit. Nothing is saved or sent.' : <>A <span className="keep">made-up</span> runner’s numbers{hasOwnPlan && ', not from your plan'}. Type your own.</>} For miles, write 6 mi.
       </p>
       <div className="tool-fields">
         <KmField
@@ -190,6 +195,10 @@ const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) =>
         />
         <KmField label={PLAN_LABEL} value={typed} onChange={setTyped} error={invalid ? PLAN_ERROR : null} />
       </div>
+      <OneRun dist={isOpen ? typedKm : null} unit="km" onYes={(km) => {
+          setSure([...sure, km])
+          document.querySelector('.tool-fields input')?.focus()
+        }} />
       {inMiles.length > 0 && (
         <p className="example-note">{glue(`${inMiles.map(({ said, km }) => `${said} is ${formatKmExact(km * 1000)}`).join(', and ')}. `)}The answer is in kilometres.</p>
       )}
@@ -264,7 +273,7 @@ const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) =>
             </p>
           )}
           <p>
-            <Link to="/my-runs">Use files from your watch</Link> and get your own answers, with no account.
+            <Link className="tall" to="/my-runs">Use files from your watch</Link> and get your own answers, with no account.
           </p>
           {wantsInvite(me) && <p className="muted small">For now, a new account needs an invite code.</p>}
         </div>
@@ -305,7 +314,7 @@ const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) =>
       {!stop && !silent && !isQuiet && (
       <div className={unknown ? 'examples unknown' : 'examples'}>
         <p className="example-note">
-          Two more answers, for a made-up runner.
+          Two more answers, for a <span className="keep">made-up</span> runner.
         </p>
         <Answer question="Why did yesterday’s run go that way?" answer={why} level={2} brief>
           {heat && <HeatScene numbers={heat.numbers} />}
@@ -342,7 +351,7 @@ const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) =>
                   <Link to="/my-runs">Your own runs</Link>, from files that your watch or running app exported. Your browser reads them, and
                   nothing is sent.
                 </li>
-                <li>The sample runner, for a look at every answer with made-up runs.</li>
+                <li>The sample runner, for a look at every answer with <span className="keep">made-up</span> runs.</li>
                 <li>Linking your own watch is not open yet, so there is nothing to sign up for.</li>
               </ul>
             </>
@@ -355,7 +364,7 @@ const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) =>
         <p>
           {linkingOpen
             ? 'You sign in on your watch brand’s page, so we never see your password. You can delete everything at any time.'
-            : 'See which runs jump too far, and what would fit. Or look at every page with a made-up runner’s numbers.'}
+            : <>See which runs jump too far, and what would fit. Or look at every page with a <span className="keep">made-up</span> runner’s numbers.</>}
         </p>
         {linkingOpen ? (
           <Start account={account} on="panel" />

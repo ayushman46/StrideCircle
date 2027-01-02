@@ -9,6 +9,26 @@
   display: none;
 }
 
+/* The next long run of a shared plan. */
+.plan-check-page .plan-next > * + * {
+  margin-top: var(--space-3);
+}
+
+.plan-check-page .plan-next > p {
+  max-width: var(--measure);
+}
+
+.plan-check-page .plan-next .next-numbers {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  line-height: var(--lh-lg);
+}
+
+.plan-check-page .plan-next .next-later {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 4px solid var(--caution-solid);
+}
+
 @media print {
   .plan-check-page .plan-share {
     display: none;

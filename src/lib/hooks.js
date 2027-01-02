@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { useLocation, useNavigationType } from 'react-router-dom'
 import { localDay } from './dates.js'
 import { canonicalFor, nameIn, titleFor } from './site.js'
@@ -226,6 +227,35 @@ export function useFocusOnChange(value) {
     ref.current?.focus()
   }, [value])
   return ref
+}
+
+const SETTLED_MS = 700
+/** The questions that hang on a number, as `useSettled` takes them: what `rest` asks, what was typed, and everything else that was answered. */
+export const asksOf = (rest, from) => [
+  ['Start', 'When', 'Near', 'Last'].filter((name) => rest?.[`asks${name}`]).join(),
+  `${rest?.start ?? ''} ${(rest?.asked ?? []).map(({ typed }) => typed).join(' ')}`,
+  `${from} ${(rest?.asked ?? []).map(({ how }) => how).join(' ')}`,
+]
+/**
+ * Which questions stand there (`asks`), while a number is typed that they hang on. After "1" on the way to "12" a question came in above the
+ * field and went again. So they wait until nothing was typed for a moment, and then what has the focus stays where it stands. What is not
+ * `typed` but chosen (`about`) changes them at once.
+ */
+export function useSettled([asks, typed, about], box) {
+  const [now, setNow] = useState({ asks, typed, about })
+  const isTyped = typed !== now.typed && about === now.about
+  if (asks === now.asks ? typed !== now.typed || about !== now.about : !isTyped) setNow({ asks, typed, about })
+  useEffect(() => {
+    if (asks === now.asks) return undefined
+    const timer = setTimeout(() => {
+      const at = box.current?.contains(document.activeElement) ? document.activeElement : null
+      const stood = at?.getBoundingClientRect().top
+      flushSync(() => setNow({ asks, typed, about }))
+      if (at?.isConnected) window.scrollBy({ top: at.getBoundingClientRect().top - stood, behavior: 'instant' })
+    }, SETTLED_MS)
+    return () => clearTimeout(timer)
+  }, [asks, typed, about, now, box])
+  return { isSettled: asks === now.asks, shows: (name) => now.asks.split(',').includes(name) }
 }
 
 /**

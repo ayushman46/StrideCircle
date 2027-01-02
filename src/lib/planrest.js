@@ -3,7 +3,7 @@
 import { BREAK_DAYS, checkPlan, dayOnCalendar, needsAgo, placeRuns, WEEKS_BACK, whatCounts } from '../../shared/engine/plan-check.js'
 import { DAY_NAMES, KM_PER_MILE, WHY } from '../../shared/engine/plan-read.js'
 import { CANNOT_JUDGE, planLevel } from '../../shared/engine/safe.js'
-import { formatDay } from './format.js'
+import { asksOneRun, formatDay } from './format.js'
 import { OWN_LIMITS } from './own.js'
 import { painLine } from './words.js'
 import { AFTER_BREAK, agoOf, changeLine, fitWords, GUIDE, KNOCK_ON, NOT_CHECKED, parseDist, planWithChanges, showDist, unguidedLine, whenOf } from './plancheck.js'
@@ -345,8 +345,8 @@ export const beganOn = (real, weekday) => ({ weeks: real?.weeks ?? {}, before: r
  * `state`: 'bad' (ill or in pain: no distance at all), 'back' (after a break: none either), 'done', 'same', 'notes' (nothing to change, but a
  * run the guide cannot put right), 'changed', or 'easy' (the first week after an illness, or a week with that pain: nothing is said of the weeks after it).
  */
-export function buildRest(check, { from, past = {}, feeling = null, start = '', startWhen = null, startLast = null, startRuns = null, startLost = false, weekday = 0, today = null, lastRun = '', date = null, told = {}, askWhen = false, pain = null }) {
-  const none = { asked: [], asksStart: false, asksWhen: false, asksNear: false, startBad: false, asksLast: false, lastBad: null, waitsFor: null, state: null, headline: null, basis: null, next: [], later: [], notes: [], words: [], changed: '', copied: '' }
+export function buildRest(check, { from, past = {}, feeling = null, start = '', startWhen = null, startLast = null, startRuns = null, startLost = false, weekday = 0, today = null, lastRun = '', date = null, told = {}, askWhen = false, pain = null, startBy = null, oneRun = [] }) {
+  const none = { asked: [], asksStart: false, asksWhen: false, asksNear: false, startBad: false, startOne: null, asksLast: false, lastBad: null, waitsFor: null, state: null, headline: null, basis: null, next: [], later: [], notes: [], words: [], changed: '', copied: '' }
   if (feeling === 'bad') return { ...none, state: 'bad', headline: NOT_NOW.headline }
   if ((!check.result && !['longest', 'when'].includes(check.waitsFor)) || from === null) return { ...none, waitsFor: 'week' }
   const { unit } = check
@@ -354,11 +354,14 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '', 
   const { first, last } = spanOf(check)
   const asksStart = countsStart(check, from)
   const noStart = /^0(?:[.,]0*)?$/.test(start.trim())
-  const said = asksStart && !noStart ? parseDist(start, OWN_LIMITS, unit) : null
+  const typedStart = asksStart && !noStart ? parseDist(start, OWN_LIMITS, unit) : null
+  // A distance that is hardly one run counts once the runner says that it was. One from a run file is one run.
+  const startOne = startBy !== 'file' && asksOneRun(typedStart, unit, oneRun) ? typedStart : null
+  const said = startOne === null ? typedStart : null
   // The files have that run before two weeks with no run (`withFiles`): what counts is the longest after them.
   const longest = said !== null && startLost && startRuns?.length ? Math.min(said, inUnit(Math.max(...startRuns.map(([, metres]) => metres)), unit)) : said
   const startOpen = asksStart && !noStart && longest === null
-  const startBad = startOpen && start.trim() !== ''
+  const startBad = startOpen && startOne === null && start.trim() !== ''
   const asked = []
   const ran = {}
   const weeks = {}
@@ -368,16 +371,18 @@ export function buildRest(check, { from, past = {}, feeling = null, start = '', 
     const { how: given = null, typed = '', file = false, first: firstDay, runs: known = null } = past[week] ?? {}
     // "As in the plan" is there where we gave a shorter distance, and only then. What the runner ran is theirs to say.
     const how = ['done', 'plan'].includes(given) ? (choice === null ? null : choice === planned ? 'done' : given) : given
-    const dist = how === 'other' ? parseDist(typed, OWN_LIMITS, unit) : null
+    const typedDist = how === 'other' ? parseDist(typed, OWN_LIMITS, unit) : null
+    const one = !file && asksOneRun(typedDist, unit, oneRun) ? typedDist : null
+    const dist = one === null ? typedDist : null
     if (how === 'none') ran[week] = 0
     else if (how === 'done' && choice < planned) ran[week] = choice
     else if (dist !== null) {
       ran[week] = dist
       if (known?.length) weeks[week] = { first: firstDay, last: known.at(-1)[0], runs: runsWith(known, dist, unit, 0) }
     }
-    asked.push({ week, planned: planned || null, choice, how, typed, file, bad: how === 'other' && typed.trim() !== '' && dist === null, open: !how || (how === 'other' && dist === null) })
+    asked.push({ week, planned: planned || null, choice, how, typed, file, one, bad: how === 'other' && typed.trim() !== '' && typedDist === null, open: !how || (how === 'other' && dist === null) })
   }
-  Object.assign(none, { asked, asksStart, startBad })
+  Object.assign(none, { asked, asksStart, startBad, startOne })
   const isOver = !runs.some((run) => run.week >= from)
   if (isOver) none.counted = whatCounts({ runs, longest, from, ran, first, real: today === null ? null : { weeks, weekday, today } })
   if (today !== null && today < (from - 1 - first) * 7) return { ...none, waitsFor: 'day' }

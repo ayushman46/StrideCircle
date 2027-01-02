@@ -3,9 +3,13 @@ import { flushSync } from 'react-dom'
 import { AFTER_BREAK, agoOf, GUIDE_IS, showDist, WHEN, WHEN_HINT } from '../lib/plancheck.js'
 import { startWords, weekWords } from '../lib/planfill.js'
 import { FEELINGS, HOW, nextTitle, NO_MAKING_UP, restLines, restMore, spanOf, weeksAhead } from '../lib/planrest.js'
+import { asksOf, useSettled } from '../lib/hooks.js'
 import { glue, weeksSaid } from '../lib/words.js'
 import Choices from './Choices.jsx'
+import Drawer from './Drawer.jsx'
+import OneRun from './OneRun.jsx'
 import { PainLine } from './OwnToday.jsx'
+import PlanNext from './PlanNext.jsx'
 
 const hintOf = ({ planned, choice }, unit) =>
   !planned ? 'The plan has no distance that we could read in this week.'
@@ -24,7 +28,7 @@ const optionsOf = ({ planned, choice }, unit) =>
       ]
 
 /** How one past week went: see `choice` in buildRest. */
-export const PastWeek = ({ item, found, unit, onAnswer }) => {
+export const PastWeek = ({ item, found, unit, onAnswer, onOneRun }) => {
   const id = useId()
   const words = weekWords(found, item, unit)
   return (
@@ -61,6 +65,7 @@ export const PastWeek = ({ item, found, unit, onAnswer }) => {
               Enter a distance from 0.5 to 250, such as 8 or 8.5.
             </p>
           )}
+          <OneRun dist={item.one} unit={unit} field={id} onYes={onOneRun} />
         </div>
       )}
       {words && (
@@ -77,22 +82,24 @@ export const StartWhen = ({ first, value, onChange }) => (
   <Choices legend={`How long before week ${first} was that run?`} hint={WHEN_HINT} columns="two" options={WHEN} value={value} onChange={onChange} />
 )
 
-/** The last run before the plan, no older than the longest one. Asked only where there may have been two weeks with no run after it. */
+/** The last run before the plan, no older than the longest one, as the days without a run. Asked only where there may have been two weeks with no run after it. */
+const daysOff = WHEN.map(({ value, label }) => ({ value, label: label.replace(/ before$/, '') }))
 export const StartLast = ({ first, value, startWhen, onChange }) => (
-  <Choices legend={`How long before week ${first} was your last run?`} hint={WHEN_HINT} columns="two" options={WHEN.filter((when) => Number(when.value) <= agoOf(startWhen))} value={value} onChange={onChange} />
+  <Choices legend={`Before week ${first} began, how many days had you not run?`} hint="Two weeks without a run change what counts. If you are not sure, take the longer time." columns="two" options={daysOff.filter((when) => Number(when.value) <= agoOf(startWhen))} value={value} onChange={onChange} />
 )
 
 /** What is still to be answered, by name: an empty box further up is easily missed. */
 function waitWords(rest, start, first) {
-  if (rest.waitsFor === 'start') return `One more answer above: the day week ${first} started. Without it we cannot tell how long ago your runs were.`
+  if (rest.waitsFor === 'start') return `One more answer: the day week ${first} started. Without it we cannot tell how long ago your runs were.`
   if (rest.waitsFor === 'when') return `One more question above: how long before week ${first} was your longest run?`
-  if (rest.waitsFor === 'near') return `One more question above: how long before week ${first} was your last run?`
+  if (rest.waitsFor === 'near') return `One more question above: how many days had you not run before week ${first} began?`
   if (rest.waitsFor === 'last') return 'One more answer above: the day of your last run. The plan does not say how long ago it was.'
   if (rest.waitsFor === 'feeling') return 'One more question above: how are you now?'
   if (rest.waitsFor === 'files') return 'No answer yet: your files and the chosen week do not fit together.'
   if (rest.waitsFor === 'day') return 'No answer yet: the day and the week do not fit together.'
   if (rest.waitsFor !== 'weeks') return ''
   const week = rest.asked.find((item) => item.open)
+  if (rest.startOne !== null || rest.asked.some((item) => item.one !== null)) return 'One more answer above: was that long distance one run?'
   const missing = rest.asksStart && (start.trim() === '' || rest.startBad)
     ? `your longest run in the 30 days before week ${first}`
     : week?.how === 'other' ? `your longest run in week ${week.week}` : week ? `how week ${week.week} went` : null
@@ -100,7 +107,7 @@ function waitWords(rest, start, first) {
 }
 
 /** The longest run from before the plan, asked for only while it can still count. */
-export const StartRun = ({ first, value, bad, about, unit, onChange }) => {
+export const StartRun = ({ first, value, bad, one, about, unit, onChange, onOneRun }) => {
   const id = useId()
   return (
     <div className="field">
@@ -129,6 +136,7 @@ export const StartRun = ({ first, value, bad, about, unit, onChange }) => {
           Enter a distance from 0.5 to 250, or 0 for none.
         </p>
       )}
+      <OneRun dist={one} unit={unit} field={id} onYes={onOneRun} />
       {about && (
         <p className="hint" id={`${id}-files`}>
           {about}
@@ -207,9 +215,9 @@ const SeeAnswer = ({ answerRef }) => {
  * `children` are the buttons that copy it, and `keepPart` the one that keeps it, which belong to the page. So does `filesPart`, where run files are
  * chosen. What was answered before this part was opened, for a kept plan, is one line until the runner wants to change it, so that the open question
  * stands near the top. `weekNote` says why another week is chosen than last time. `clash` is what the files say against the chosen week (filesNotice),
- * and `onClash` takes the week of the files. `notices` say that the calendar does not fit the chosen week or the answers; `found` is what they say (fillFromRuns).
+ * and `onClash` takes the week of the files. `next` is the next long run of a shared plan (plannext.js): it stands first, and the rest folds under it. `notices` say that the calendar does not fit the chosen week or the answers; `found` is what they say (fillFromRuns).
  */
-const PlanRest = ({ check, rest, from, feeling, start, startWhen, startLast, startByFile, startNote, found, notices, weekNote = null, clash = null, onClash, filesPart, keepPart, isKept, lastRun, today, pain, answerRef, weekRef, onFrom, onStart, onStartWhen, onStartLast, onAnswer, onFeeling, onLastRun, onNextWeek, children }) => {
+const PlanRest = ({ check, rest, from, feeling, start, startWhen, startLast, startByFile, startNote, found, notices, weekNote = null, clash = null, onClash, filesPart, dayPart, keepPart, isKept, lastRun, today, pain, next = null, answerRef, weekRef, onFrom, onStart, onStartWhen, onStartLast, onAnswer, onFeeling, onLastRun, onNextWeek, onOneRun, children }) => {
   const weekId = useId()
   const weeks = weeksAhead(check)
   const { first, last } = spanOf(check)
@@ -217,7 +225,9 @@ const PlanRest = ({ check, rest, from, feeling, start, startWhen, startLast, sta
   const answered = rest.state && rest.state !== 'bad'
   const sectionRef = useRef(null)
   const [isBack] = useState(from !== null)
-  const startOpen = rest.startBad || start.trim() === ''
+  // A question that hangs on a number comes and goes once that is typed, and not at every key.
+  const { isSettled, shows } = useSettled(asksOf({ ...rest, start }, from), sectionRef)
+  const startOpen = rest.startBad || rest.startOne !== null || start.trim() === ''
   const [folded, setFolded] = useState(() => ({ weeks: rest.asked.filter((item) => !item.open).map((item) => item.week), start: !startOpen, when: startWhen !== null, last: startLast !== null }))
   // A question that is open again, because something else was changed, comes out by itself.
   // So does every answer while run files are in the page or a day does not fit: the runner has to see what stands there.
@@ -232,6 +242,50 @@ const PlanRest = ({ check, rest, from, feeling, start, startWhen, startLast, sta
   }
   const isLastDone = ['done', 'plan'].includes(rest.asked.at(-1)?.how)
   const aboutStart = startWords(found?.before, startByFile, start, check.unit) ?? startNote
+  const whole = answered && (
+    <>
+      {rest.next.length > 0 && (
+        <section className="found">
+          <h3 className="title">{nextTitle(rest)}</h3>
+          <ul className="plain-list">
+            {rest.next.map((run) => (
+              <li key={run.id}>{run.changed ? <b>{glue(run.text)}</b> : glue(run.text)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {rest.later.length > 0 && (
+        <section className="found">
+          <h3 className="title">Later changes</h3>
+          <ul className="plain-list">
+            {rest.later.map((line) => (
+              <li key={line}>{glue(line)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {rest.notes.map((note) => (
+        <section className={note.far ? 'found clay' : 'found'} key={note.id}>
+          <h3 className="title">{note.title}</h3>
+          {note.lines.map((line) => (
+            <p key={line}>{glue(line)}</p>
+          ))}
+        </section>
+      ))}
+      {/* After a week that went as planned nobody thinks of making up for it. */}
+      {restMore(rest).filter((line) => !(isLastDone && line === NO_MAKING_UP)).map((line) => (
+        <p key={line}>{glue(line)}</p>
+      ))}
+      {rest.state === 'back' && <p className="caution-note">{AFTER_BREAK}</p>}
+      {children}
+      {!next && keepPart}
+      {rest.state !== 'done' && (
+        <button type="button" className="button tonal compact" onClick={onNextWeek}>
+          I have finished week {from}
+        </button>
+      )}
+    </>
+  )
   return (
     <section className="card plan-rest" ref={sectionRef}>
       <h2 className="title">{isOver ? 'Your plan is over' : isBack ? 'The weeks ahead of you' : 'Already started this plan?'}</h2>
@@ -281,13 +335,13 @@ const PlanRest = ({ check, rest, from, feeling, start, startWhen, startLast, sta
           </button>
         </p>
       )}
-      {rest.asksStart && !(hidesStart && answeredWeeks.length > 0) && <StartRun first={first} value={start} bad={rest.startBad} about={aboutStart} unit={check.unit} onChange={onStart} />}
-      {rest.asksWhen && !(folded.when && startWhen !== null && answeredWeeks.length > 0) && <StartWhen first={first} value={startWhen} onChange={onStartWhen} />}
-      {rest.asksNear && !(folded.last && startLast !== null && answeredWeeks.length > 0) && <StartLast first={first} value={startLast} startWhen={startWhen} onChange={onStartLast} />}
+      {shows('Start') && !(hidesStart && answeredWeeks.length > 0) && <StartRun first={first} value={start} bad={rest.startBad} one={rest.startOne} about={aboutStart} unit={check.unit} onChange={onStart} onOneRun={onOneRun} />}
+      {shows('When') && !(folded.when && startWhen !== null && answeredWeeks.length > 0) && <StartWhen first={first} value={startWhen} onChange={onStartWhen} />}
+      {shows('Near') && !(folded.last && startLast !== null && answeredWeeks.length > 0) && <StartLast first={first} value={startLast} startWhen={startWhen} onChange={onStartLast} />}
       {rest.asked.filter((item) => !answeredWeeks.includes(item.week)).map((item) => (
-        <PastWeek key={item.week} item={item} found={found?.weeks[item.week]} unit={check.unit} onAnswer={onAnswer} />
+        <PastWeek key={item.week} item={item} found={found?.weeks[item.week]} unit={check.unit} onAnswer={onAnswer} onOneRun={onOneRun} />
       ))}
-      {rest.asksLast && <LastRun value={lastRun} bad={rest.lastBad} today={today} onChange={onLastRun} />}
+      {shows('Last') && <LastRun value={lastRun} bad={rest.lastBad} today={today} onChange={onLastRun} />}
       {from !== null && (
         <Choices
           legend="How are you now?"
@@ -299,61 +353,32 @@ const PlanRest = ({ check, rest, from, feeling, start, startWhen, startLast, sta
         />
       )}
       <p className="muted small rest-waits" role="status">
-        {from === null || isOver ? '' : waitWords(rest, start, first)}
+        {from === null || isOver || !isSettled ? '' : waitWords(rest, start, first)}
       </p>
+      {dayPart}
 
       {rest.headline && <SeeAnswer answerRef={answerRef} />}
       <div className="rest-answer" ref={answerRef} tabIndex={-1} aria-live="polite">
         {pain && answered && <PainLine pain={pain} />}
-        {rest.headline && <h3 className="voice second">{glue(rest.headline)}</h3>}
-        {/* After an illness, what to do is said with the answer: "carry on" alone is not all of it. */}
-        {restLines(rest).map((line) => <p key={line}>{glue(line)}</p>)}
-        {answered && rest.state !== 'done' && <p className="muted small">{glue(GUIDE_IS)}</p>}
+        {next ? <PlanNext next={next} Title="h3" /> : (
+          <>
+            {rest.headline && <h3 className="voice second">{glue(rest.headline)}</h3>}
+            {/* After an illness, what to do is said with the answer: "carry on" alone is not all of it. */}
+            {restLines(rest).map((line) => <p key={line}>{glue(line)}</p>)}
+            {answered && rest.state !== 'done' && <p className="muted small">{glue(GUIDE_IS)}</p>}
+          </>
+        )}
       </div>
-      {answered && (
+      {answered && (next ? (
         <>
-          {rest.next.length > 0 && (
-            <section className="found">
-              <h3 className="title">{nextTitle(rest)}</h3>
-              <ul className="plain-list">
-                {rest.next.map((run) => (
-                  <li key={run.id}>{run.changed ? <b>{glue(run.text)}</b> : glue(run.text)}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {rest.later.length > 0 && (
-            <section className="found">
-              <h3 className="title">Later changes</h3>
-              <ul className="plain-list">
-                {rest.later.map((line) => (
-                  <li key={line}>{glue(line)}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {rest.notes.map((note) => (
-            <section className={note.far ? 'found clay' : 'found'} key={note.id}>
-              <h3 className="title">{note.title}</h3>
-              {note.lines.map((line) => (
-                <p key={line}>{glue(line)}</p>
-              ))}
-            </section>
-          ))}
-          {/* After a week that went as planned nobody thinks of making up for it. */}
-          {restMore(rest).filter((line) => !(isLastDone && line === NO_MAKING_UP)).map((line) => (
-            <p key={line}>{glue(line)}</p>
-          ))}
-          {rest.state === 'back' && <p className="caution-note">{AFTER_BREAK}</p>}
-          {children}
+          <Drawer label="See the whole check of the weeks ahead">
+            <h3 className="title">{glue(rest.headline)}</h3>
+            {restLines(rest).map((line) => <p key={line}>{glue(line)}</p>)}
+            {whole}
+          </Drawer>
           {keepPart}
-          {rest.state !== 'done' && (
-            <button type="button" className="button tonal compact" onClick={onNextWeek}>
-              I have finished week {from}
-            </button>
-          )}
         </>
-      )}
+      ) : whole)}
       {/* The questions left can wait: what is kept is what was answered. */}
       {/* Before the plan has begun it stands with the first check. A kept plan whose first check still waits has it here. */}
       {(from !== null || (isKept && !check.result)) && !rest.state && keepPart}

@@ -436,6 +436,12 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`tests/e2e/plan-check.e2e.js` watches the network and every store). The only request is for a signed-in runner: the answer Today
   already asks for, to put their own longest run in the box. A runner who is stopped gets the notice and no distances. Weekly totals
   are not judged, and the page says why.
+- `src/lib/plannext.js`: for a plan that came in a link, the longest run of the week that is next, with its day, its distance and the guide, and what to do. The sums are those of `checkPlan`, but
+  "Your guide" counts only what the runner told us: the longest run typed, the answered weeks, and run files. No other run of the plan raises it, whether its day is past or to come (`skip`). So it can be
+  lower than in the whole check, which takes each run of the plan as done. Without a start day the run is taken on the last day of its week, and "longer before" as too long ago. Where the answer changes with the
+  age of the longest run, that is asked. With nothing to count there is no distance. The biggest jump that comes later is always named, and a run that cannot be judged too. All else is one press away.
+- A longest run over 60 km, or 40 miles in a plan in miles, is asked about before it counts ("180 km in one run?"): it may be a week's total (`asksOneRun` in `src/lib/format.js`). The limit is our own choice and no
+  finding. "Yes, one run" is remembered for that number, with a kept plan too (`oneRun`). Runs from files are not asked about. The box on the front page asks the same.
 
 The rest of a plan that is under way (the same page, "Already started this plan?"):
 
@@ -475,7 +481,8 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   day of its week, when it is a Saturday or a Sunday; a Saturday or a Sunday under "Date" or "Week" could be either, and the page asks.
   A plan with no dates of its own may say it in words ("Plan starts Mon 4 Jan", `startSaid`). Two days, a day that could be 4 January or
   1 April, or another weekday than the date has give no start day. Every word of that line must be a known one, so the start of an
-  injury, a job or a race is never taken. Where only some lines have a date, each of them must fall in its week by that day.
+  injury, a job or a race is never taken. A heading above it may name the plan or its batch (`isPlanHead`),
+  and where, when and what to bring may follow in a new sentence (`goesOn`). Where only some lines have a date, each of them must fall in its week by that day.
   Greetings, strength and rest are left out of the lines that were not checked (`isQuiet`).
   The name of a row (`id`) holds its line, week and day, because the runner's corrections are kept by it: one that fits no row any more
   counts nowhere, is in `check.lost`, and the page says so (`src/lib/planedits.js`, also for names of older versions).
@@ -577,7 +584,7 @@ The card of a kept plan at the top of the front page (`src/components/KeptPlan.j
   typed: when keeping, on the card, for the run files or for the calendar. It may be a day to come. Plan check opens a kept plan on that week too (`openedAt`),
   and follows the calendar until the runner chooses a week. When run files have runs in weeks that are said to be ahead, it gives no answer until one of the two is changed
   (`filesNotice`). With no day, and a week that the runner once called next, it is counted from `since`, the day on which the runner last said
-  which week comes next, which `keep` writes. That is a guess. The card has a button "Not over yet" then, and when only one week has gone by; it holds for that day (`still`). Opening the card changes nothing that is kept.
+  which week comes next, which `keep` writes. That is a guess. The card has a button "Week 5 is not over yet" then, and when only one week has gone by; it holds for that day (`still`). Opening the card changes nothing that is kept.
 - The answer shows this week: its runs, the longest run we count, and how to begin after a week off. What is about later weeks, and how the guide is made, is in a drawer under it. While a plan is kept, the
   made-up distance in the front page's own box is left out (`hasOwnPlan` in `Landing.jsx`): it would read as the runner's.
 - Ill, hurt, or back after a break: no distance, also not the planned one. A signed-in runner who is stopped gets no card, and one whom Today tells
@@ -592,10 +599,12 @@ The card of a kept plan at the top of the front page (`src/components/KeptPlan.j
 - Two tabs: whoever writes first compares what is kept now with what they read (`revision`). When it is not the same they write nothing and take over what is there
   (`useOtherTabs`: the `storage` event, and a look when the tab is shown again), and say so in a line. Plan check writes only after something the runner did, never because it
   was opened or a day went by. A plan that was typed and not kept stays in its tab.
-- The HTML of the front page cannot know of a kept plan. `makeRoom` (`src/lib/keptkey.js`, called by `main.jsx`) keeps room for the card before React takes
-  the page over, mostly before the first paint, and `KeptPlace` holds it until the card is there. With scripts later than the first paint the page moves
-  once, before its buttons can be pressed, and not at all for somebody who scrolls, types or presses. The heights are in `landing.css`: when the card
-  grows, measure again (`tests/e2e/kept-plan.e2e.js`). A visitor without a plan gets none of the card's script.
+- The HTML of the front page cannot know of a kept plan. `assets/room-*.js`, made by the build from `src/lib/keptroom.js`, stands in its head and runs before the first
+  paint: it reads the record and keeps as much room as the card needs in that state of the plan (before, first week, a week to answer, over). It is a file because the
+  site allows no script inside a page. `span` in the record is the first and last week. `KeptPlace` holds the room until the card is there. The heights are in
+  `landing.css`: when the card grows, measure again (`tests/e2e/kept-plan.e2e.js`). `makeRoom` (`keptkey.js`) does the same later, if that file did not arrive.
+- A question that hangs on a typed number comes or goes once nothing was typed for a moment, and the field keeps its place (`useSettled`).
+- A visitor without a plan gets none of the card's script.
 - "“m” in a plan" may be miles, minutes or metres: the page asks (`needsM`). With lines that could not be read, no headline says that
   the whole plan is inside the guide.
 
