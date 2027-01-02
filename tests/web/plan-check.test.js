@@ -179,7 +179,7 @@ describe('the plan check page: one set of figures', () => {
       'Your longest in the 30 days before it: 14.0 km. That is 14% more.',
       GUIDE_IS,
       'The largest jump comes later: week 8, Sunday, 20.0 km. That is 18% more.',
-      'In all, 2 training runs are past the guide, and so is the race. This is the first of them in the plan. The others are below, by size.',
+      'In all, 2 training runs are past the guide, and so is the race. This is the first of them in the plan. The other one is below.',
       'It starts from your own number. It does not mean that the plan is wrong.',
     ])
     assert.ok(text(html).includes('This starts from your own number: 11.0 km. With a longer run behind you, the same plan can give another answer.'))

@@ -62,6 +62,12 @@ export function parseKm(text, { min = 0.1, max = 300 } = {}) {
 // The same limits as the server puts on a longest run.
 export const OWN_LIMITS = { min: 0.5, max: 250 }
 
+// Hardly anybody runs further than this at once, and a week's total is often more. Our own choice, and only for asking: see `asksOneRun`.
+const ONE_RUN = { km: 60, mi: 40 }
+export const kmOf = (dist, unit) => (unit === 'mi' ? distanceIn({ dist, unit: 'mi' }, 'km') : dist)
+/** Whether to ask if a typed distance was one run. `sure` are the distances, in kilometres, of which the runner said so already. */
+export const asksOneRun = (dist, unit, sure = []) => dist !== null && dist > ONE_RUN[unit] && !sure.some((km) => Math.abs(km - kmOf(dist, unit)) < 0.05)
+
 /** A distance as people type it, in the unit of the plan: '14', '14,5', '9 mi'. '8 km' in a plan in miles is 4.97. Null when it cannot be read. */
 export const parseDist = (typed, limits = OWN_LIMITS, unit = null) => {
   const [, figure, said] = /^(.*?) ?(km|k|mi|miles?)?$/i.exec(String(typed).trim()) ?? []

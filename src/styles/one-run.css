@@ -1,0 +1,6 @@
+/* A distance that is hardly one run: asked about beside its box. */
+.one-run:not(:empty) {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}

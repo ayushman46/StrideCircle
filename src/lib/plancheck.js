@@ -9,7 +9,7 @@ import { wholePct } from '../../shared/engine/util.js'
 import { readCalendar } from './planfile.js'
 import { OWN_LIMITS } from './own.js'
 import { placeEdits } from './planedits.js'
-import { parseDist } from './format.js'
+import { asksOneRun, parseDist } from './format.js'
 
 export { parseDist }
 
@@ -124,7 +124,7 @@ export function verdictOf({ flags, races = [], unguided = [], unit }) {
   if (early !== lead) also.push(`Before it comes a smaller jump: ${inWords(early, unit)}. That is ${overWords(early, unit)} the guide.`)
   if (others.length && ratio(others[0]) > ratio(lead)) also.push(`The largest jump comes later: ${inWords(others[0], unit)}. That is ${more(others[0].pct)}.`)
   const end = races[0] && (races[0].kind === 'race' ? 'the race' : 'the last run of the plan')
-  if (others.length) also.push(`In all, ${flags.length} ${end ? 'training runs' : 'runs'} are past the guide${end ? `, and so is ${end}` : ''}. This is the first of them in the plan${early === lead ? '' : ` that is past it by more than 0.1 ${unit}`}. The others are below, by size.`)
+  if (others.length) also.push(`In all, ${flags.length} ${end ? 'training runs' : 'runs'} are past the guide${end ? `, and so is ${end}` : ''}. This is the first of them in the plan${early === lead ? '' : ` that is past it by more than 0.1 ${unit}`}. ${others.length === 1 ? 'The other one is below.' : 'The others are below, by size.'}`)
   else if (end) also.push(`${end.replace('t', 'T')} is past the guide too. It is below.`)
   if (unguided.length) also.push(`${unguided.length === 1 ? '1 run has' : `${unguided.length} runs have`} nothing to compare with: ${unguided.length === 1 ? '' : 'the first is '}${inWords(unguided[0], unit)}.`)
   const groups = BANDS.map(({ key, title, note }) => {
@@ -259,9 +259,10 @@ export function fitWords(result) {
  * `{ off, week, pos, dist, race }`, where `dist` is as typed. `left` is how many lines a shared link left out of `text`: they were
  * not checked either. `lead` is how many days before the plan's first day the longest run was said (`leadDays`): it is from the 30 days before that day, so it is
  * older than it was by as much. `weekday` is the day on which its weeks begin, 0 for Monday,
- * and `moved` how many days later it starts now than when `when` was said (all three: `daysOf`). Nothing here is stored or sent.
+ * `oneRun` are long distances, in kilometres, that the runner said were one run (`asksOneRun`): without that `asksOne` is the distance to ask about.
+ * And `moved` is how many days later it starts now than when `when` was said (all three: `daysOf`). Nothing here is stored or sent.
  */
-export function buildCheck({ text: given, unit: asked = null, dateOrder = null, beside = null, m = null, longest: typed = '', when = null, noRecent = false, edits = {}, left = 0, lead = 0, weekday = 0, moved = 0 }) {
+export function buildCheck({ text: given, unit: asked = null, dateOrder = null, beside = null, m = null, longest: typed = '', when = null, noRecent = false, edits = {}, left = 0, lead = 0, weekday = 0, moved = 0, oneRun = [] }) {
   const text = readCalendar(given)?.text ?? given
   const read = readPlan(text, { unit: asked, dateOrder, beside, m })
   const unit = read.unit
@@ -294,7 +295,10 @@ export function buildCheck({ text: given, unit: asked = null, dateOrder = null, 
   const end = rows.indexOf(runs.at(-1))
   if (end >= 0 && rows.slice(end + 1).some((row) => row.dist === null && !row.off && (row.why === WHY.none || row.why === WHY.raceName) && (row.pos !== null || /\d[/.-]\d|(?<!\p{L})(?:race|marathon)(?!\p{L})/iu.test(row.text)))) runs.at(-1).training = true
   const skipped = rows.filter((row) => row.dist === null && !row.off).length + left
-  const longest = noRecent ? null : parseDist(typed, OWN_LIMITS, unit)
+  const said = noRecent ? null : parseDist(typed, OWN_LIMITS, unit)
+  // A week's total in this box would allow every run of the plan. So it counts for nothing until the runner says that it was one run.
+  const isOpen = asksOneRun(said, unit, oneRun)
+  const longest = isOpen ? null : said
   const placedByHand = rows.some((row) => row.edited)
   // By the time the plan starts, the run is at least as old as what was said of it. An answer that is younger than that is not taken.
   const least = Math.max(1, lead)
@@ -322,8 +326,10 @@ export function buildCheck({ text: given, unit: asked = null, dateOrder = null, 
     skipped,
     lost,
     longest,
+    asksOne: isOpen ? said : null,
     ago,
     least,
+    most,
     real,
     when,
     needsWhen,

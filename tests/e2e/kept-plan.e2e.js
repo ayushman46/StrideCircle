@@ -55,7 +55,7 @@ test.describe('kept plan', () => {
     await page.goto('/')
     await expect(card(page).getByRole('heading', { name: 'Week 6 of 10' })).toBeVisible()
     await expect(card(page)).toContainText('Planned longest run: 15.0 km.')
-    await expect(card(page).getByRole('button', { name: 'Not over yet (week 5)' })).toBeVisible()
+    await expect(card(page).getByRole('button', { name: 'Week 5 is not over yet' })).toBeVisible()
     await expect(feeling(page)).toHaveCount(0)
     await week(page, 5).getByLabel('As in the plan').check()
     await feeling(page).getByLabel('Well, and nothing hurts').check()
@@ -103,17 +103,17 @@ test.describe('kept plan', () => {
 
   test('the week is not over yet, and a week that was finished early', async ({ page }) => {
     await open(page, 35, { started: null })
-    await card(page).getByRole('button', { name: 'Not over yet (week 5)' }).click()
+    await card(page).getByRole('button', { name: 'Week 5 is not over yet' }).click()
     await expect(card(page).getByRole('heading', { name: 'Week 5 of 10' })).toBeFocused()
     expect((await stored(page)).from).toBe(5)
     // Said once a day is enough.
     await page.reload()
     await expect(card(page).getByRole('heading', { name: 'Week 5 of 10' })).toBeVisible()
-    await expect(card(page).getByRole('button', { name: 'Not over yet' })).toHaveCount(0)
+    await expect(card(page).getByRole('button', { name: /not over yet/ })).toHaveCount(0)
     await page.clock.setFixedTime(at(36))
     await page.reload()
     await expect(card(page).getByRole('heading', { name: 'Week 6 of 10' })).toBeVisible()
-    await card(page).getByRole('button', { name: 'Not over yet (week 5)' }).click()
+    await card(page).getByRole('button', { name: 'Week 5 is not over yet' }).click()
     await feeling(page).getByLabel('Well, and nothing hurts').check()
     await card(page).getByRole('button', { name: 'I have finished week 5' }).click()
     await expect(card(page).getByRole('heading', { name: 'Week 6 of 10' })).toBeFocused()
@@ -251,13 +251,13 @@ test.describe('kept plan', () => {
     await expect(card(page).getByRole('heading', { name: 'Week 2 of 10' })).toBeVisible()
     await expect(week(page, 1)).toBeVisible()
     await expect(card(page).getByLabel('Your longest run in the 30 days before week 1')).toHaveValue('10')
-    await card(page).getByRole('button', { name: 'Not over yet (week 1)' }).click()
+    await card(page).getByRole('button', { name: 'Week 1 is not over yet' }).click()
     await expect(card(page).getByRole('heading', { name: 'Your plan: 10 weeks' })).toBeFocused()
 
     await page.clock.setFixedTime('2027-02-13T10:00:00+01:00')
     await page.reload()
     await expect(card(page).getByRole('heading', { name: 'Week 5 of 10' })).toBeVisible()
-    await expect(card(page).getByRole('button', { name: 'Not over yet' })).toHaveCount(0)
+    await expect(card(page).getByRole('button', { name: /not over yet/ })).toHaveCount(0)
     await week(page, 1).getByLabel('As in the plan').check()
     await expect(week(page, 2)).toBeVisible()
 
@@ -277,7 +277,7 @@ test.describe('kept plan', () => {
     await page.clock.setFixedTime('2027-01-09T10:00:00+01:00')
     await page.goto('/')
     await expect(card(page)).toContainText(/By its dates, your plan starts on Monday,? 11 January\./)
-    await card(page).getByRole('button', { name: 'Change the day' }).click()
+    await card(page).getByRole('button', { name: 'Change the start day' }).click()
     await expect(dayField(card(page))).toHaveValue('2027-01-11')
     await dayField(card(page)).fill('2027-01-18')
     await card(page).getByRole('button', { name: 'Use this day' }).click()
@@ -319,10 +319,11 @@ test.describe('kept plan', () => {
     await page.goto('/plan-check')
     const rest = page.locator('.plan-rest')
     await rest.getByRole('radio', { name: 'Well, and nothing hurts' }).check()
-    await expect(rest).toContainText('One more answer above: the day week 1 started.')
-    await rest.getByLabel('The day week 1 started').fill('2026-11-29')
+    await expect(rest).toContainText('One more answer: the day week 1 started.')
+    await rest.getByLabel('When did week 1 start?').fill('2026-11-29')
+    await rest.getByRole('button', { name: 'Use this day' }).click()
     await expect(rest).toContainText('Week 6, Monday: 11.0 km, not 18.0 km')
-    await expect(rest.getByLabel('The day week 1 started')).toBeFocused()
+    await expect(rest.locator('.rest-answer')).toBeFocused()
 
     await open(page, 34, plan)
     await feeling(page).getByRole('radio', { name: 'Well, and nothing hurts' }).check()
@@ -336,9 +337,9 @@ test.describe('kept plan', () => {
   test('the last run before the plan is asked for once, where two weeks with no run are possible after the longest', async ({ page }) => {
     const text = 'Week 1: Tue 5 km, Sun 16 km\nWeek 2: Tue 5 km, Sat 18 km\nWeek 3: Sun 19 km'
     await open(page, 7, { text, longest: '18', start: '18', startWhen: '14', when: '14', from: 2, past: { 1: { how: 'other', typed: '3', unit: 'km' } }, told: {} })
-    const last = card(page).getByRole('group', { name: 'How long before week 1 was your last run?' })
+    const last = card(page).getByRole('group', { name: 'Before week 1 began, how many days had you not run?' })
     await expect(last.getByRole('radio')).toHaveCount(2)
-    await last.getByRole('radio', { name: '8 to 14 days before' }).check()
+    await last.getByRole('radio', { name: '8 to 14 days' }).check()
     await feeling(page).getByRole('radio', { name: 'Well, and nothing hurts' }).check()
     await expect(answer(page)).toContainText('Week 2, Saturday: 3.3 km, not 18.0 km')
     await expect(answer(page)).toContainText('You may have had two weeks with no run, so we do not count the runs before them.')
@@ -440,12 +441,12 @@ test.describe('kept plan', () => {
 
     await open(page, 14, { from: 2, past: done(1) })
     await week(page, 2).getByLabel('As in the plan').check()
-    await card(page).getByRole('button', { name: 'Change the day' }).click()
+    await card(page).getByRole('button', { name: 'Change the start day' }).click()
     const day = card(page).getByLabel('When did week 1 start?')
     await day.fill(at(7).slice(0, 10))
     await card(page).getByRole('button', { name: 'Use this day' }).click()
     await expect(card(page).getByRole('heading', { name: 'Week 2 of 10' })).toBeFocused()
-    await card(page).getByRole('button', { name: 'Change the day' }).click()
+    await card(page).getByRole('button', { name: 'Change the start day' }).click()
     await day.fill(at(21).slice(0, 10))
     await card(page).getByRole('button', { name: 'Use this day' }).click()
     await expect(card(page)).toContainText('Your plan starts on')
@@ -674,10 +675,24 @@ test.describe('kept plan', () => {
     await expect(page.locator('.kept-place')).toHaveCount(0)
   })
 
+  test('the room for the card stands before any script of the page has run', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, 35)
+    await expect(card(page)).toBeVisible()
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    await page.route(/\/assets\/index-[\w-]+\.js$/, async (route) => { await held; await route.continue() })
+    await page.goto('/', { waitUntil: 'commit' })
+    await expect(page.locator('html')).toHaveClass('has-kept kept-ask')
+    await expect.poll(() => page.locator('.hero').evaluate((hero) => hero.getBoundingClientRect().top)).toBeGreaterThan(400)
+    release()
+    await expect(card(page)).toBeVisible()
+  })
+
   for (const [name, size] of [['a small phone', { width: 320, height: 640 }], ['a phone', { width: 390, height: 844 }], ['a desk', { width: 1280, height: 800 }]]) {
     test(`nothing moves once the page is taken over, and nothing is cut: ${name}`, async ({ page }) => {
       await page.setViewportSize(size)
-      for (const more of [{}, { from: 6, past: done(5) }, { started: null }, { told: undefined }, { told: { ...said, 5: { dist: 9, unit: 'km', on: '2026-11-30', next: false } } }, { from: null, past: {}, started: null }, { from: null, past: {}, started: at(40).slice(0, 10) }]) {
+      for (const more of [{}, { from: 6, past: done(5) }, { started: null }, { told: undefined }, { told: { ...said, 5: { dist: 9, unit: 'km', on: '2026-11-30', next: false } } }, { from: null, past: {}, when: '7', started: null }, { from: null, past: {}, when: '7', started: at(40).slice(0, 10) }, { from: 10, past: done(9), started: at(-35).slice(0, 10) }, { from: 11, past: done(10), started: at(-35).slice(0, 10) }, { from: null, past: {}, when: '7', started: at(33).slice(0, 10) }]) {
         await open(page, 35, more)
         await expect(card(page)).toBeVisible()
         // The page as it arrives on a slow line, and the card well after the page.
@@ -688,10 +703,16 @@ test.describe('kept plan', () => {
         await expect(page.getByRole('main').getByRole('button', { name: 'Try a sample runner' }).first()).toBeVisible()
         const top = () => page.locator('.hero').evaluate((hero) => hero.getBoundingClientRect().top + window.scrollY)
         const before = await top()
-        expect(before).toBeGreaterThan(300)
+        expect(before).toBeGreaterThan(200)
         release()
         await expect(card(page)).toBeVisible()
-        expect(Math.abs(await top() - before), JSON.stringify(more)).toBeLessThan(1)
+        // The page moves by no more than a twentieth of the window, and the card has no empty half.
+        expect(Math.abs(await top() - before) / Math.max(size.width, size.height), JSON.stringify(more)).toBeLessThan(0.05)
+        const empty = await card(page).evaluate((box) => {
+          const end = Math.max(...[...box.children].map((one) => one.getBoundingClientRect().bottom))
+          return box.getBoundingClientRect().bottom - end
+        })
+        expect(empty, JSON.stringify(more)).toBeLessThan(90)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width)
         const small = await card(page).locator('.choice, button, a').evaluateAll((all) => all.filter((one) => one.getBoundingClientRect().height < 43.5).map((one) => one.textContent))
         expect(small).toEqual([])

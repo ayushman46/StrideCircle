@@ -2490,7 +2490,7 @@ const NO_START = /(?<!\p{L})(?:if|or|not|no|don'?t|was|moved?|now|instead|next|l
 const NEW_DAY = /(?<!\p{L})(?:moved?|postponed|pushed|delayed|instead|sorry|correction|changed?|actually)(?!\p{L})/iu
 // A line that gives the start holds these words and no other, so nothing about a person, a job or another event is taken for it.
 const AT_START = set('hi hello hey dear thanks thank cheers namaste welcome regards enjoy good great morning evening luck well done all everyone everybody team folks guys runners coach you your our my we the a to for of is are here s and have fun very much so soon see there any questions question just shout ask me know let ' +
-  'plan programme program schedule training half full marathon run running beginner beginners novice intermediate advanced couch sub hour hours start starts starting begin begins beginning date commencing commences kick kicks off race day on from until till end ends finish finishes with week weeks wk wks w km k at am pm will in it')
+  'plan programme program schedule training half full marathon run runs running easy beginner beginners novice intermediate advanced couch sub hour hours start starts starting begin begins beginning date commencing commences kick kicks off race day on from until till end ends finish finishes with week weeks wk wks w km k at am pm will in it')
 const SOME_DATE = new RegExp(`\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})?|\\d{1,2}(?:st|nd|rd|th)?(?: of)?[ -](?:${MONTH})(?!\\p{L})|(?<!\\p{L})(?:${MONTH})\\.? \\d{1,2}(?:st|nd|rd|th)?`, 'giu')
 const SOME_DATE_IN = new RegExp(SOME_DATE.source, 'iu')
 // The day of the race, or the last day of the plan.
@@ -2504,6 +2504,39 @@ function isOnlyStart(text, anyDay = false) {
   for (const m of anyDay ? [] : plain.matchAll(SOME_DATE)) if (!END_DAY.test(plain.slice(0, m.index))) return false
   return [...plain.replace(SOME_DATE, ' ').toLowerCase().matchAll(/\p{L}+/gu)].every(([word]) => AT_START.has(word) || ORDINAL.has(word) || DAY_WORDS[word] !== undefined)
 }
+// "HM BATCH - 16 WEEK PLAN", "JAYANAGAR JAGUARS HM GROUP": a heading that names the plan or those who follow it.
+const HEADED = /(?<!\p{L})(?:plan|programme?|schedule|training|batch|group)(?!\p{L})/iu
+const HEADING_WORDS = set('batch group hm fm runner below')
+const HEAD_RUNS = /(?<!\p{L})(?:hm|fm|half|marathon|(?:5|10|21|42)(?:\.\d)? ?k|runn(?:ers?|ing))(?![\p{L}\d])/iu
+// A batch of another kind, or the plan of somebody else.
+const NOT_RUNNING = /(?<!\p{L})(?:yoga|zumba|pilates|gym|strength|swim\p{L}*|cycl\p{L}*|bike|triathlon|walk\p{L}*|meals?|diet|food|nutrition|keto|fast(?:ing)?|ramadan|weight|payments?|fees?|fund\p{L}*|travel|trip|tour|hotel|expo|dinner|party|recovery|post|after|her|his|their|son|daughter|wife|husband|kids?|school|college|office|volunteers?|pacers?|crew|support|registrations?|sale|race|event|trail|competition|parkrun)(?!\p{L})|(?<!runner|beginner)['\u2019]s(?!\p{L})|(?<!\p{L})group [a-z](?!\p{L})/iu
+// What a new sentence behind the day must not hold: another start, another batch, or a doubt about the day.
+const NOT_BEHIND = /(?<!\p{L})(?:start\p{L}*|begin(?:s|ning)?|commenc\p{L}*|from|join\p{L}*|batch(?:es)?|groups?|later|earlier|following|tentative\p{L}*|tb[acd]|confirm\p{L}*|subject|depend\p{L}*|unless|but|except|only|cancel\p{L}*|shift\p{L}*|resched\p{L}*|wait|update|first|after|exact|when|(?<!race )(?:date|day)|nahin?|shayad|hr|office|interview|exams?|school|college)(?!\p{L})|(?<![\d:.])\d{1,2}(?:st|nd|rd|th)(?!\p{L})/iu
+// "Monday 11", "Tuesday for beginners"
+const DAY_NUMBER = new RegExp(`(?<!\\p{L})${DAY_WORD}(?: for(?!\\p{L})| ?\\d{1,2})(?![\\d:.]| ?(?:k|kms?|am|pm|mi|miles?|mins?)(?!\\p{L}))`, 'iu')
+// What such a sentence begins with when it is about the runs: where, when, what to bring.
+const ABOUT_RUNS = new RegExp(`^[^\\p{L}\\d]*(?:reporting|report at|timings?|time|venue|place|location|meet(?:ing point)?|assembl[ey]|parking|carry|bring|wear|hydrate|drink|sleep|stretch|warm ?up|shoes|contact|call|long runs?|easy runs?|all runs|strength|please (?:be|come|carry|bring|reach)|any doubts?|let.?s go|${DAY_WORD})(?!\\p{L})`, 'iu')
+// "Half 11 Jan" under the name of a batch may be when those of the half start.
+const HALF_ON = new RegExp(`(?<!\\p{L})(?:half|full|marathon)[ :-]*(?:${DAY_WORD}[ ,]*)?\\d`, 'iu')
+const RACE_ON = new RegExp(`(?<!\\p{L})(?:race|ends?|finish(?:es)?)(?: day| date)?(?: is)?(?: on)?[ :-]*(?:${DAY_WORD}[ ,]*)?$`, 'iu')
+
+function isPlanHead(text) {
+  if (text.length > 120 || !HEADED.test(text) || NO_START.test(text) || NOT_RUNNING.test(text) || SOME_DATE_IN.test(text)) return false
+  const isKnown = (part) => [...part.toLowerCase().matchAll(/\p{L}+/gu)].every(([word]) => AT_START.has(word) || HEADING_WORDS.has(word) || DAY_WORDS[word] !== undefined)
+  if (isKnown(text)) return /\p{L}[^\p{L}]+\p{L}/u.test(text)
+  // The name of a club or a town stands before what they run for.
+  const run = HEAD_RUNS.exec(text)
+  return run !== null && isKnown(text.slice(run.index + run[0].length))
+}
+
+/** Whether `after`, which stands behind the day of a plan with a name, goes on about the plan: "Reporting 5:15 AM Cubbon Park. Carry water." */
+function goesOn(after) {
+  const [, same, behind] = /^([^.!;|]*?)(?:[.!;|]|(?:^|,? )(?=(?:reporting|report at|timings?|venue|assembl[ey]|meet)(?!\p{L}))|$)(.*)$/isu.exec(after)
+  // "5.30 AM" is no day.
+  const more = behind.replace(/(?<!\d)\d{1,2}[.:]\d{2} ?[ap]m(?!\p{L})/giu, ' ')
+  if (!isOnlyStart(same) || NOT_BEHIND.test(more) || NEW_DAY.test(more) || DAY_NUMBER.test(more.replace(SOME_DATE, ',')) || ![...more.matchAll(SOME_DATE)].every((m) => RACE_ON.test(more.slice(0, m.index)))) return false
+  return more.split(/[.!;|]/).every((part) => isOnlyStart(part) || ABOUT_RUNS.test(part))
+}
 // The weekday behind the date: "4 January (Monday)", and not that of the first run, as in "Week 3 starts 18 Jan: Tue 5 km".
 const DAY_BEHIND = new RegExp(`^\\(?(${DAY_WORD})(?!\\p{L})(?:\\)|[.;]|\\s*$)`, 'iu')
 
@@ -2511,9 +2544,9 @@ const DAY_BEHIND = new RegExp(`^\\(?(${DAY_WORD})(?!\\p{L})(?:\\)|[.;]|\\s*$)`, 
  * The day on which the plan says that it starts, outside its weeks: `{ week, y, m, d, dow }`, `dow` being the weekday beside it. It is
  * given as `said`, with the `line` it stands on. Null
  * when it gives two days, when the day could be 4 January and 1 April, or when the weekday beside it is another one. `on` has
- * the lines its runs and days stand on.
+ * the lines its runs and days stand on, `run` the line of the first distance.
  */
-function startSaid(lines, on) {
+function startSaid(lines, on, run) {
   const found = []
   const unsure = []
   const [first, last] = [Math.min(...on), Math.max(...on)]
@@ -2543,23 +2576,32 @@ function startSaid(lines, on) {
       const whose = STARTER.exec(clause) ?? PLAN_ONLY.exec(clause)
       const isWeek = Boolean(whose?.[1]) || (named && !whose)
       const after = line.slice(m.index + m[0].length + behind.length - rest.length)
+      // Under the runs a heading is that of the next plan.
+      const isAbove = i < run
+      const headed = isAbove && (before.trim() ? before.split(/[.!:|]/).some(isPlanHead) : isPlanHead(above))
+      const isBefore = isOnlyStart(before) || (isAbove && before.split(/[.!:|]/).every((part) => isOnlyStart(part) || isPlanHead(part)))
       // "Week 3 starts 18 Jan: Tue 5 km easy": what stands behind it are the runs of the week.
-      const isSure = !NO_START.test(line) && isOnlyStart(before) && (isWeek ? !SOME_DATE_IN.test(after) : isOnlyStart(after)) && !(/ed/i.test(m[0]) && (!whose || /training$/i.test(clause)))
+      const isAfter = isWeek ? !SOME_DATE_IN.test(after) : (isOnlyStart(after) && !(headed && HALF_ON.test(after)) && !DAY_NUMBER.test(after.replace(SOME_DATE, ','))) || (isAbove && (whose || headed) && goesOn((/\.\s*$/.test(tail) ? '.' : '') + after))
+      const isSure = !NO_START.test(line) && isBefore && isAfter && !(/ed/i.test(m[0]) && (!whose || /training$/i.test(clause)))
       if (!isSure) {
         // "Plan starts 4 Jan", and "Actually the plan starts 11 Jan" on another line.
-        if (whose && !/(?<!\p{L})(?:next|then|after)(?!\p{L})/iu.test(line)) unsure.push(at.date)
+        if ((whose || headed || (isAbove && !before.trim() && HEADED.test(above) && HEAD_RUNS.test(above))) && !/(?<!\p{L})(?:next|then|after)(?!\p{L})/iu.test(line)) unsure.push(at.date)
         continue
       }
       if (!whose && !/^(?:(?:we|you|will)(?: |$))*$/i.test(clause)) continue
-      if (!whose && OTHER_START.test(before) && !PLAN_WORD.test(before)) continue
+      if (!whose && !headed && OTHER_START.test(before) && !PLAN_WORD.test(before)) continue
       // "Pune Half Marathon" on a line of its own, and "Starts 25 April" under it. "New job" or "Injured" above it.
-      if (!whose && !before.trim() && !on.includes(i) && ((!/date/i.test(m[0]) && OTHER_START.test(above) && !PLAN_WORD.test(above)) || NO_START.test(above) || !isOnlyStart(above, true))) continue
+      if (!whose && !headed && !before.trim() && !on.includes(i) && ((!/date/i.test(m[0]) && OTHER_START.test(above) && !PLAN_WORD.test(above)) || NO_START.test(above) || !isOnlyStart(above, true))) continue
       // Under the last week a plan of another kind is the next one.
       if (i + 1 > last && !/^(?:(?:the|this|your|our|my) )?(?:plan|programme?|schedule)?$/i.test(clause) && !isWeek) continue
       let week = whose?.[1] ? Number(whose[1]) : 1
       if (!whose) {
         if (named || (under !== null && !on.some((row) => row >= head && row <= i))) week = under
-        else if (i + 1 > first && !(i + 1 > last && /date/i.test(m[0]))) continue
+        else if (i + 1 > first && !(i + 1 > last && /date/i.test(m[0]))) {
+          // "FM BATCH" and its own start, above the first week.
+          if (isAbove) unsure.push(at.date)
+          continue
+        }
       }
       if (/^(?:or|and)(?!\p{L})|^\//iu.test(rest) || (!/[,.] ?$/.test(tail) && OTHER_START.test(rest.split(/[,.;|\t]/, 1)[0]))) continue
       const day = lead?.[0] ?? DAY_BEHIND.exec(rest)?.[1]
@@ -3839,7 +3881,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   let startLine = null
   if (!dated && !allBegun && !(isDown && starts) && rows.length) {
     const on = rows.filter((row) => row.pos !== null || row.dist !== null).map((row) => row.line)
-    const { said, line } = startSaid(lines, on)
+    const { said, line } = startSaid(lines, on, Math.min(...rows.filter((row) => row.dist !== null).map((row) => row.line)))
     // Weeks that count down or start again have other numbers here than in the plan.
     if (said && (said.week === 1 || !(isDown || restarts))) {
       const isOn = (row) => {

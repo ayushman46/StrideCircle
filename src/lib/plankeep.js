@@ -116,6 +116,8 @@ export function readKept() {
       ...(kept.isFitted === true && { isFitted: true }),
       // The day of the last run, or that the runner is not sure of it.
       ...((kept.lastRun === 'unsure' || isoDay(kept.lastRun)) && { lastRun: kept.lastRun }),
+      // Long distances, in kilometres, that the runner said were one run (`asksOneRun`).
+      ...(Array.isArray(kept.oneRun) && { oneRun: kept.oneRun.filter((km) => typeof km === 'number' && km > 0 && km <= 500).slice(-20) }),
       // How many lines a shared link left out (planshare.js).
       ...(Number.isInteger(kept.left) && kept.left > 0 && { left: kept.left }),
       // The name of the calendar reminder (planremind.js), once one was made.

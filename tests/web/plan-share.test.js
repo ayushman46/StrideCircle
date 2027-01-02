@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { after, before, describe, it } from 'node:test'
 import { parseAst } from 'vite'
 import { buildCheck as build, copyText, costOf, EXAMPLE_PLAN, verdictOf } from '../../src/lib/plancheck.js'
-import { linkOf, MAX_LINK, planInLink, SHARE_TEXT } from '../../src/lib/planshare.js'
+import { linkOf, needsDay, MAX_LINK, planInLink, SHARE_TEXT } from '../../src/lib/planshare.js'
 import { seeded } from '../engine/helpers.js'
 import { worked } from '../support/worked.js'
 import { answered, openSite } from './draw-page.js'
@@ -157,6 +157,18 @@ describe('a plan in a link', () => {
     assert.equal(opened.left, 3)
     assert.equal(linkOf(buildCheck(opened), ORIGIN).url, link.url)
     assert.match(buildCheck({ ...opened, longest: '12' }).headline, /^No run that we could read/)
+  })
+
+  it('takes the first day from the sender when the plan has none, and only then', () => {
+    const plain = buildCheck({ text: 'Week 1: Sun 8 km\nWeek 2: Sun 9 km' })
+    assert.equal(needsDay(plain), true)
+    assert.equal(hashOf(linkOf(plain, ORIGIN, '2027-01-04')), '#plan=1kb20270104w1g8w2g9z')
+    assert.match(planInLink(hashOf(linkOf(plain, ORIGIN, '2027-01-04'))).text, /^Plan starts 4 January 2027\n/)
+    for (const text of ['Plan starts Mon 4 Jan 2027\nWeek 1: Sun 8 km', '2027-01-10: 8 km\n2027-01-17: 9 km']) {
+      const check = buildCheck({ text })
+      assert.equal(needsDay(check), false)
+      assert.equal(linkOf(check, ORIGIN, '2027-02-01').url, linkOf(check, ORIGIN).url)
+    }
   })
 
   it('keeps a run with no day beside the days of its week, in any order', () => {

@@ -1,5 +1,7 @@
 import { expect, test } from './support/fixtures.js'
 import { heading } from './support/steps.js'
+import { buildCheck } from '../../src/lib/plancheck.js'
+import { linkOf } from '../../src/lib/planshare.js'
 
 // A plan in a link, from the one who sends it to the one who opens it. Nobody has an account, and every plan is invented.
 test.use({ siteEnv: { STORE: 'sample' } })
@@ -10,7 +12,7 @@ const LINK = `/plan-check#plan=${DATA}`
 const SHARED = 'A plan was shared with you'
 const JUMPS = 'One run to look at: week 3, Sunday, 18.25 km.'
 
-const answer = (page) => page.locator('.plan-result h2.voice')
+const answer = (page) => page.locator('.card.answer h2.voice')
 const box = (page) => page.getByLabel('Your plan')
 const longest = (page) => page.getByLabel('Your longest run in the past 30 days')
 /** The longest run, and that it was in the week before the plan. */
@@ -18,8 +20,13 @@ async function ranLast(page, dist) {
   await longest(page).fill(dist)
   await page.getByRole('group', { name: 'How long before the plan was that run?' }).getByLabel('Up to 7 days before').check()
 }
+/** Who opened a link sees the next long run first, and all the rest after one press. */
+const whole = (page) => page.getByRole('button', { name: 'See the whole check' }).click()
 const shareCard = (page) => page.locator('.plan-share')
-const unfold = (page) => shareCard(page).locator('> summary').click()
+const unfold = async (page) => {
+  await shareCard(page).locator('> summary').click()
+  await shareCard(page).getByRole('button', { name: 'Share without a day' }).click()
+}
 const address = (page) => page.evaluate(() => window.location.pathname + window.location.search + window.location.hash)
 const plain = async (page) => expect.poll(() => address(page)).toBe('/plan-check')
 
@@ -59,6 +66,7 @@ for (const size of [{ width: 390, height: 664 }, { width: 320, height: 568 }]) {
       const sample = page.getByRole('banner').getByRole('button', { name: 'Try a sample runner' })
       await expect(sample).toHaveCount(0)
       await ranLast(page, '11')
+      await whole(page)
       await expect(answer(page)).toHaveText(JUMPS)
       await expect(sample).toHaveCount(0)
       await expect(shareCard(page)).toHaveCount(1)
@@ -115,7 +123,7 @@ test('plan share: closing the list of apps says nothing, and a browser that refu
   await canShare(page, 'AbortError')
   await paste(page)
   await unfold(page)
-  await shareCard(page).getByRole('button').click()
+  await shareCard(page).getByRole('button', { name: 'Share the plan as a link' }).click()
   await expect.poll(() => page.evaluate(() => window.shares.length)).toBe(1)
   await expect(shareCard(page).getByRole('button', { name: 'Share the plan as a link' })).toBeVisible()
   await expect(shareCard(page).getByRole('alert')).toHaveCount(0)
@@ -123,7 +131,7 @@ test('plan share: closing the list of apps says nothing, and a browser that refu
   await canShare(page, 'NotAllowedError')
   await paste(page)
   await unfold(page)
-  await shareCard(page).getByRole('button').click()
+  await shareCard(page).getByRole('button', { name: 'Share the plan as a link' }).click()
   await expect(shareCard(page).getByRole('alert')).toHaveText('This browser could not share it. Copy the link instead.')
   await expect(shareCard(page).getByRole('button', { name: 'Copy the plan as a link' })).toBeVisible()
 })
@@ -156,6 +164,7 @@ test('plan share: nothing of the plan reaches the server, and the page looks the
   const response = await page.goto(LINK)
   await expect(page.getByRole('heading', { name: SHARED })).toBeVisible()
   await ranLast(page, '11')
+  await whole(page)
   await expect(answer(page)).toHaveText(JUMPS)
   await plain(page)
   await page.getByRole('link', { name: 'Privacy' }).first().click()
@@ -186,11 +195,13 @@ test('plan share: the plan is still there after a reload, and after Back, until 
   await there()
   // Back from a page of ours: what was typed is still there too.
   await ranLast(page, '11')
+  await whole(page)
   await page.getByRole('link', { name: 'Privacy' }).first().click()
   await expect(box(page)).toHaveCount(0)
   await page.goBack()
   await there()
   await expect(longest(page)).toHaveValue('11')
+  await whole(page)
   await expect(answer(page)).toHaveText(JUMPS)
   // And from somewhere else. What was typed is stored nowhere.
   expect(await page.evaluate(() => JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }]))).not.toMatch(/longest|"11"/)
@@ -214,12 +225,13 @@ test('plan share: the answer is the one the sender has, also for a last run that
   await expect(answer(page)).toHaveText('One run to look at: week 3, Sunday, 20.0 km.')
   const sender = await said()
   await unfold(page)
-  await shareCard(page).getByRole('button').click()
+  await shareCard(page).getByRole('button', { name: 'Share the plan as a link' }).click()
   const [{ url }] = await page.evaluate(() => window.shares)
   await page.goto('about:blank')
   await page.goto(url)
   await expect(page.getByText('1 line of the plan could not be checked and is not here. Ask for the whole plan too.')).toBeVisible()
   await ranLast(page, '10')
+  await whole(page)
   await expect(answer(page)).toHaveText('One run to look at: week 3, Sunday, 20.0 km.')
   expect(await said()).toEqual(sender)
 })
@@ -250,6 +262,7 @@ test('plan share: a kept plan stays until the runner says otherwise', async ({ p
   await page.getByRole('button', { name: 'Open the shared plan' }).click()
   await expect(page.getByText('4 weeks, 7 runs.')).toBeVisible()
   await ranLast(page, '11')
+  await whole(page)
   await expect(answer(page)).toHaveText(JUMPS)
   expect(await kept()).toBe(own)
   // Only this press takes its place, and it says so.
@@ -289,3 +302,160 @@ test('plan share: a link that is damaged, too long or not ours opens nothing', a
   await box(page).fill('Week 1: Sun 7 km')
   await expect(answer(page)).toBeVisible()
 })
+
+const TODAY = '2027-01-02T09:00:00'
+const PHONES = [{ width: 390, height: 844 }, { width: 320, height: 568 }]
+const nextRun = (page) => page.locator('.plan-next')
+const open = async (page, text) => {
+  await page.clock.setFixedTime(TODAY)
+  await page.goto(linkOf(buildCheck({ text }), '').url)
+  await expect(page.getByRole('heading', { name: SHARED })).toBeVisible()
+}
+const fitsThePhone = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+const shot = async (page, name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}-${page.viewportSize().width}.png`, fullPage: true })
+const BEFORE = '2027-01-04: 5 km\n2027-01-10: 8 km\n2027-01-17: 9 km\n2027-01-24: 14 km\n2027-01-31: 15 km'
+const UNDER_WAY = '2026-12-14: 5 km\n2026-12-20: 8 km\n2026-12-27: 9 km\n2027-01-03: 11 km\n2027-01-10: 16 km'
+
+for (const size of PHONES) {
+  test.describe(`next run, ${size.width} px wide`, () => {
+    test.use({ viewport: size })
+
+    test(`plan share: the next long run comes first, and all else is one press away, ${size.width} px`, async ({ page }) => {
+      await open(page, BEFORE)
+      await ranLast(page, '6')
+      await expect(nextRun(page).getByRole('heading')).toHaveText('Your next long run: Sunday 10 January.')
+      await expect(nextRun(page)).toContainText('Plan: 8.0 km. Your guide: 6.6 km.')
+      await expect(nextRun(page)).toContainText('It is past your guide. Tell whoever shared the plan before Sunday 10 January.')
+      await expect(nextRun(page)).toContainText('A bigger jump comes later: week 3, 24 January, 14.0 km.')
+      for (const later of ['.card.answer', '.plan-cost', '.plan-take', '.read-rows', '.plan-rest']) await expect(page.locator(later), later).toHaveCount(0)
+      await expect(nextRun(page).getByRole('button', { name: 'Keep this plan in this browser' })).toBeVisible()
+      await fitsThePhone(page)
+      await shot(page, 'past')
+      const button = page.getByRole('button', { name: 'See the whole check' })
+      expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      await button.press('Enter')
+      await expect(answer(page)).toHaveText('Look at this run first: week 1, 10 January, 8.0 km.')
+      await expect(page.locator('.plan-rest')).toHaveCount(1)
+      await expect(page.getByRole('heading', { name: 'What this check is, and is not' })).toBeVisible()
+      await page.getByRole('button', { name: 'Hide the whole check' }).click()
+      await expect(page.locator('.card.answer')).toHaveCount(0)
+
+      await ranLast(page, '8')
+      await expect(nextRun(page)).toContainText('Plan: 8.0 km. Your guide: 8.8 km.')
+      await expect(nextRun(page)).toContainText('It fits, if you are well.')
+      await expect(nextRun(page)).toContainText('Ill, or something hurts? Then do not go by this page.')
+      await expect(nextRun(page).locator('.next-later')).toContainText('14.0 km')
+      await shot(page, 'fits')
+
+      await page.getByLabel('I have not run in the past 30 days').check()
+      await expect(nextRun(page)).toContainText('We give no distance.')
+      await expect(nextRun(page)).toContainText('begin with a short, easy run')
+      await expect(nextRun(page)).not.toContainText('Your guide:')
+      await shot(page, 'none')
+    })
+
+    test(`plan share: a plan under way asks about the weeks behind first, ${size.width} px`, async ({ page }) => {
+      await open(page, UNDER_WAY)
+      const rest = page.locator('.plan-rest')
+      await expect(rest.getByLabel('Which week starts next?')).toHaveValue('3')
+      await expect(rest).toContainText('By the dates of the plan, week 3 is next.')
+      await expect(nextRun(page)).toHaveCount(0)
+      await rest.getByLabel('Your longest run in the 30 days before week 1').fill('8')
+      for (const week of [1, 2]) await rest.getByRole('group', { name: `How did week ${week} go?` }).getByLabel('As in the plan').check()
+      await expect(nextRun(page)).toHaveCount(0)
+      const when = rest.getByRole('group', { name: /How long before week 1/ })
+      const well = rest.getByLabel('Well, and nothing hurts')
+      await well.check()
+      if (await when.count()) await when.first().getByLabel('Up to 7 days before').check()
+      await expect(nextRun(page).getByRole('heading')).toHaveText('Your next long run: Sunday 3 January.')
+      await expect(nextRun(page)).toContainText('Plan: 11.0 km. Your guide: 9.9 km.')
+      await expect(nextRun(page)).toContainText('Tell whoever shared the plan before Sunday 3 January.')
+      await expect(rest.getByText('The next two weeks')).toBeHidden()
+      await fitsThePhone(page)
+      await shot(page, 'underway')
+      await rest.getByText('See the whole check of the weeks ahead').click()
+      await expect(rest.getByText('The next two weeks')).toBeVisible()
+
+      await rest.getByLabel('Still ill, or something hurts').check()
+      await expect(nextRun(page)).toHaveCount(0)
+      await expect(page.getByText('No distances while you are ill or something hurts.').first()).toBeVisible()
+      await shot(page, 'ill')
+    })
+  })
+}
+
+test('plan share: with no dates it is week 1, in miles too, and the way to another week is there', async ({ page }) => {
+  await open(page, 'Week 1: Tue 3 mi, Sun 8 mi\nWeek 2: Sun 8 mi\nWeek 3: Sun 9 mi')
+  await ranLast(page, '6')
+  await expect(nextRun(page)).toContainText('Your next long run: week 1, Sunday.')
+  await expect(nextRun(page)).toContainText('Plan: 8.0 mi. Your guide: 6.6 mi.')
+  await expect(nextRun(page)).toContainText('The plan does not say when it starts, so this is its first week, week 1.')
+  await page.getByRole('button', { name: /^Already started, or missed some runs/ }).click()
+  await expect(page.getByLabel('Which week starts next?')).toBeFocused()
+})
+
+test('plan share: whoever pastes a plan sees the page as it was', async ({ page }) => {
+  await paste(page, 'Week 1: Tue 5 km, Sun 8 km\nWeek 2: Sun 9 km')
+  await ranLast(page, '6')
+  await expect(answer(page)).toHaveText('One run to look at: week 1, Sunday, 8.0 km.')
+  await expect(nextRun(page)).toHaveCount(0)
+})
+
+test('plan share: the sender is asked when week 1 starts, and the link holds that day', async ({ page }) => {
+  await page.clock.setFixedTime(TODAY)
+  await cannotShare(page)
+  await paste(page, 'Week 1: Tue 5 km, Sun 8 km\nWeek 2: Sun 9 km')
+  await shareCard(page).locator('> summary').click()
+  await expect(shareCard(page).getByRole('button', { name: 'Copy the plan as a link' })).toHaveCount(0)
+  await shareCard(page).getByLabel('When does week 1 start?').fill('2027-01-04')
+  await shareCard(page).getByRole('button', { name: 'Use this day' }).click()
+  await expect(shareCard(page)).toContainText('Week 1 starts on Monday, 4 January 2027.')
+  await expect(shareCard(page).getByRole('button', { name: 'Copy the plan as a link' })).toBeVisible()
+  await page.goto('about:blank')
+  await page.goto('/plan-check#plan=1kb20270104w1b5g8w2g9z')
+  await ranLast(page, '8')
+  await expect(nextRun(page).getByRole('heading')).toHaveText('Your next long run: Sunday 10 January.')
+  // It is kept from here, and comes back on the front page.
+  await nextRun(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
+  await expect(nextRun(page)).toContainText('This plan is kept in this browser.')
+  await expect(nextRun(page)).toContainText('Your guide: 8.8 km.')
+  await shot(page, 'kept')
+  await page.goto('/')
+  await expect(page.locator('.kept-plan')).toBeVisible()
+})
+
+for (const size of PHONES) {
+  test.describe(`one run, ${size.width} px wide`, () => {
+    test.use({ viewport: size })
+    test(`plan share: 180 km is asked about before it counts, ${size.width} px`, async ({ page }) => {
+      for (const arrive of [() => open(page, BEFORE), () => paste(page, BEFORE)]) {
+        await arrive()
+        await longest(page).fill('180')
+        await expect(page.getByText('180 km in one run? If it is a week’s total, type the longest single run.')).toBeVisible()
+        await expect(nextRun(page)).toHaveCount(0)
+        await expect(page.getByText('198.0 km')).toHaveCount(0)
+        await fitsThePhone(page)
+        await shot(page, 'one')
+        await page.getByRole('button', { name: 'Yes, one run' }).click()
+        await expect(longest(page)).toBeFocused()
+        await expect(page.getByText('180 km in one run?')).toHaveCount(0)
+        await page.getByLabel('Up to 7 days before').check()
+        await expect(page.locator('.plan-next, .card.answer').first()).toBeVisible()
+        // Not again for the same number.
+        await longest(page).fill('8')
+        await longest(page).fill('180')
+        await expect(page.getByRole('button', { name: 'Yes, one run' })).toHaveCount(0)
+        await page.goto('about:blank')
+      }
+      await page.goto('/')
+      const box = page.getByLabel('Your longest run in the past 30 days')
+      await box.fill('180')
+      await expect(page.getByText('180 km in one run?')).toBeVisible()
+      await expect(page.getByText('198.0 km')).toHaveCount(0)
+      await fitsThePhone(page)
+      await page.getByRole('button', { name: 'Yes, one run' }).click()
+      await expect(box).toBeFocused()
+      await expect(page.getByText('198.0 km').first()).toBeVisible()
+    })
+  })
+}

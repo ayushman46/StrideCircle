@@ -325,6 +325,31 @@ const UNDERWAY = ['Week 1: Tue 5 km, Sun 10 km', 'Week 2: Tue 5 km, Sun 11 km', 
 const rest = (page) => page.locator('.plan-rest')
 const week = (page, number, how) => rest(page).getByRole('group', { name: `How did week ${number} go?` }).getByLabel(how).check()
 
+test('plan check: a question that hangs on a number waits for the whole number, and the field stays where it is', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page)
+  await box(page).fill('Week 1: Tue 5 km, Sun 16 km\nWeek 2: Tue 5 km, Sun 18 km\nWeek 3: Tue 5 km, Sun 19 km')
+  await rest(page).getByLabel('Which week starts next?').selectOption('2')
+  await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('16')
+  await week(page, 1, 'Something else')
+  const field = rest(page).getByLabel('Your longest run in week 1')
+  const asked = rest(page).getByRole('group', { name: 'How long before week 1 was that run?' })
+  const top = () => field.evaluate((one) => Math.round(one.getBoundingClientRect().top))
+  await field.scrollIntoViewIfNeeded()
+  await field.press('1')
+  const before = await top()
+  await expect(asked).toHaveCount(0)
+  await field.press('7')
+  await page.waitForTimeout(900)
+  await expect(asked).toHaveCount(0)
+  expect(await top()).toBe(before)
+  // Left at "1" it is the whole answer: then the question comes, above, and the field does not move.
+  await field.press('Backspace')
+  await expect(asked).toHaveCount(1)
+  expect(Math.abs(await top() - before)).toBeLessThan(2)
+  await expect(field).toBeFocused()
+})
+
 test('plan check: a plan under way is checked against what was run, kept when asked, and deleted when asked', async ({ page }) => {
   await open(page)
   const sent = []

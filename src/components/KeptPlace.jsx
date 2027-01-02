@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect } from 'react'
 import { useInBrowser } from '../lib/hooks.js'
 import { hasKept, loadCard } from '../lib/keptkey.js'
+import { markRoom } from '../lib/keptroom.js'
 import { useStop } from '../lib/queries.js'
 
 const KeptPlan = lazy(loadCard)
@@ -9,9 +10,11 @@ const KeptPlan = lazy(loadCard)
 const KeptPlace = ({ onQuiet }) => {
   const inBrowser = useInBrowser()
   const stop = useStop()
-  // The room that makeRoom kept in the HTML: from here on this place holds it.
+  // The room that was kept in the HTML: from here on this place holds it, as high as the state of the plan asks for.
   useLayoutEffect(() => {
-    if (inBrowser) document.documentElement.classList.remove('has-kept')
+    if (!inBrowser) return
+    markRoom()
+    document.documentElement.classList.remove('has-kept')
   }, [inBrowser])
   return inBrowser && !stop && hasKept() ? (
     <div className="kept-place">

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { createServer, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { hostName } from './shared/host.js'
+import { markRoom } from './src/lib/keptroom.js'
 import { builtOrigin, canonicalFor, MY_RUNS, PLAN_CHECK, sitemapFor, titleFor } from './src/lib/site.js'
 
 // The two font files every first screen needs: the words of the page, and the one sentence in the coach's voice.
@@ -67,8 +68,10 @@ const drawnFront = (sampleOnly, origin) => {
       if (!page) return
       delete bundle['index.html']
       const empty = String(page.source)
+      // Room for the card of a kept plan has to stand before the first paint. A file, because the site allows no script inside a page.
+      const room = this.getFileName(this.emitFile({ type: 'asset', name: 'room.js', source: `(${markRoom})()\n` }))
       this.emitFile({ type: 'asset', fileName: 'app.html', source: empty })
-      this.emitFile({ type: 'asset', fileName: 'front.html', source: sampleOnly ? await drawInto(empty, bundle, config) : empty })
+      this.emitFile({ type: 'asset', fileName: 'front.html', source: sampleOnly ? await drawInto(empty, bundle, config, room) : empty })
       this.emitFile({ type: 'asset', fileName: 'plan-check.html', source: withHead(empty, PLAN_CHECK, origin) })
       this.emitFile({ type: 'asset', fileName: 'my-runs.html', source: withHead(empty, MY_RUNS, origin) })
     },
@@ -125,7 +128,7 @@ const siteMap = (origin) => ({
 
 const ROOT = '<div id="root"></div>'
 
-async function drawInto(empty, bundle, { root, mode, envDir }) {
+async function drawInto(empty, bundle, { root, mode, envDir }, room) {
   // The pages as they are written, loaded the way tests/web/draw-page.js does it. Vite only turns the JSX into JavaScript.
   // React is loaded into this process for it. Its two builds, for visitors and for development, cannot be mixed, so a
   // process that builds twice with different NODE_ENV fails here ("dispatcher.getOwner is not a function").
@@ -154,6 +157,7 @@ async function drawInto(empty, bundle, { root, mode, envDir }) {
   add(chunks.find((chunk) => chunk.facadeModuleId?.endsWith('/src/pages/Landing.jsx')))
   const styles = [...needed].flatMap((chunk) => [...(chunk.viteMetadata?.importedCss ?? [])])
   const links = [
+    `<script src="/${room}"></script>`,
     ...styles.map((file) => `<link rel="stylesheet" crossorigin href="/${file}">`),
     ...[...needed].map((chunk) => `<link rel="modulepreload" crossorigin href="/${chunk.fileName}">`),
   ]

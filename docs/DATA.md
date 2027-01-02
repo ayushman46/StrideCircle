@@ -68,7 +68,7 @@ message holds nothing else and is not stored.
 
 Two more things can be kept in browser storage, each only when the runner asks for it. Neither is ever sent.
 
-The first needs "Keep this plan in this browser" on Plan check: `stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in with its unit and how long before the plan it was (up to 7, 14 or 21 days, or longer), the day the plan
+The first needs "Keep this plan in this browser" on Plan check: `stride-plan` in `localStorage`, with the pasted plan, its first and last week (`span`), the answers about how to read it, the longest run typed in with its unit and how long before the plan it was (up to 7, 14 or 21 days, or longer), the distances over 60 km or 40 miles that the runner said were one run (`oneRun`), the day the plan
 starts or started as the runner or the plan gave it, which may be a day to come (`started`; the date as the plan writes it is in `held`), the day on which the runner last said which week comes next (`since`),
 the day on which the runner said that a week is not over yet (`still`), and how the past weeks went: each answer with its unit and
 the first day of its week, so that it is not used for another week later. When run files filled in a week or the 30 days before the plan, these are kept beside the answer: a mark that it came from files, the
@@ -99,7 +99,7 @@ Without the tick, the runs are in the memory of the open page alone. The link to
 file name of each run, and the longest of the last 30 days with its day, in that memory. Nothing read from a file is in any request, address or cookie.
 
 A plan can also be in an address, and only when the runner makes a link on Plan check ("Share this plan"): `/plan-check#plan=` and then the unit,
-weeks, days or dates, distances and races that were read, the day the plan says it starts, whether the last run is training, and how many lines could not be checked. Not the pasted text, a name, a note, the longest run, an answer or a mark of
+weeks, days or dates, distances and races that were read, the day it starts when the plan or the sender says so, whether the last run is training, and how many lines could not be checked. Not the pasted text, a name, a note, the longest run, an answer or a mark of
 who made it. Browsers do not send what stands behind "#", so our server, its request logs and link previews do not get it. The app
 the link is sent with does, and so does everybody who has the link. We cannot take a link back. The page takes the plan out of its address when it opens,
 but the browser's own history may still hold the link. The same characters, and whether the page still asks before it opens them, are then in the history state

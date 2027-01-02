@@ -286,7 +286,8 @@ describe('the finished pages agree with themselves', () => {
       for (const longest of LONGEST) {
         const limit = Math.floor(Number(longest) * 11) / 10
         for (const plan of ['', 'abc', '8,5', '14', String(limit), String(floor1(limit + 0.1)), '42.2', '42.3', '300']) {
-          const page = await front({ longest, plan })
+          // Over 60 km it was asked about, and they said that it was one run.
+          const page = await front({ longest, plan, sure: [Number(longest)] })
           const where = `longest ${longest}, plan "${plan}": "${page.headline}"`
           const beyond = limit > MARATHON_KM
           const typedKm = /^[\d.,]+$/.test(plan) ? Number(plan.replace(',', '.')) : null

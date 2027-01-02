@@ -6,12 +6,12 @@ import {
 } from '../lib/keptplan.js'
 import { saidUnwell, sayUnwell } from '../lib/handover.js'
 import { weekOn } from '../lib/planfill.js'
-import { useNewDay, useOtherTabs } from '../lib/hooks.js'
+import { asksOf, useNewDay, useOtherTabs, useSettled } from '../lib/hooks.js'
 import { keep, keepOpen, keptSince, openNext, otherTab, readKept, revision } from '../lib/plankeep.js'
 import { GUIDE_IS, showDist } from '../lib/plancheck.js'
 import { FEELINGS, NO_MAKING_UP, spanOf } from '../lib/planrest.js'
 import { useMe, useStopState, useToday } from '../lib/queries.js'
-import { formatDay } from '../lib/format.js'
+import { formatDay, kmOf } from '../lib/format.js'
 import { glue, painOf, restOf } from '../lib/words.js'
 import Choices from './Choices.jsx'
 import Drawer from './Drawer.jsx'
@@ -28,13 +28,13 @@ const OpenPlan = ({ onClick, children = 'Open the whole plan' }) => (
 )
 
 /** After the last week there is nothing to check, so nothing is asked about health. The next plan takes the place of this one once it is kept, and not before. */
-const Over = ({ look, check, age, who, last, asksLast, onAnswer, children }) => {
+const Over = ({ look, check, age, who, last, asksLast, onAnswer, onOneRun, children }) => {
   const navigate = useNavigate()
   const known = longestKnown(look, check, age)
   const item = look.rest.asked.at(-1)
   return (
     <>
-      {asksLast && item && <PastWeek item={item} unit={check.unit} onAnswer={onAnswer} />}
+      {asksLast && item && <PastWeek item={item} unit={check.unit} onAnswer={onAnswer} onOneRun={onOneRun} />}
       <p aria-live="polite">
         {known ? `Your longest run of the past 30 days, by your answers: ${showDist(known, check.unit)}. We fill it in for your next plan.` : `Week ${last} was the last one. There are no weeks left to check.`}
       </p>
@@ -75,7 +75,7 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
   const seen = useRef(read)
   const write = (given, since) => {
     if (revision() !== seen.current) return onOther()
-    const isKept = keep(given, since)
+    const isKept = keep({ ...given, ...(ready && { span: [first, last] }) }, since)
     seen.current = revision()
     setNote(isKept ? null : NOT_KEPT)
   }
@@ -92,6 +92,8 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
   const { next, sure, starts } = week
   const now = useMemo(() => (ready ? withWeek(plan, next, { check, today }) : plan), [ready, plan, next, check, today])
   const look = useMemo(() => (ready ? lookAt(now, check, { today, feeling, pain }) : null), [ready, now, check, today, feeling, pain])
+  const cardRef = useRef(null)
+  const { shows } = useSettled(asksOf(look && { ...look.rest, start: now.start }, next), cardRef)
   // Ill, hurt, or back after a break: then the page under this card names no distance either.
   const isQuiet = Boolean(look) && week.next !== null && ['bad', 'back'].includes(look.rest.state)
   useLayoutEffect(() => {
@@ -101,7 +103,7 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
   // The questions that were open when the card came to this week. They stay in view once they are answered, and can be changed.
   const openIn = (at, before) => {
     const { rest } = lookAt(at, check, { today })
-    return { start: rest.asksStart && (rest.startBad || !at.start.trim() || (before === null && Boolean(at.startSaid))), when: !at.startWhen, near: !at.startLast, weeks: rest.asked.filter((item) => item.open).map((item) => item.week) }
+    return { start: rest.asksStart && (rest.startBad || rest.startOne !== null || !at.start.trim() || (before === null && Boolean(at.startSaid))), when: !at.startWhen, near: !at.startLast, weeks: rest.asked.filter((item) => item.open).map((item) => item.week) }
   }
   const [asking, setAsking] = useState(() => look && openIn(now, plan.from))
   // "When does week 1 start?", one tap away: the card must not grow under a page that is already there (landing.css).
@@ -179,13 +181,14 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
   )
   // What this card says of the week, Plan check says too: the week goes along, once it is certain.
   const open = <OpenPlan onClick={() => { if (sure && next !== plan.from) write(now) }} />
+  const onOneRun = (dist) => save({ ...now, oneRun: [...(now.oneRun ?? []), kmOf(dist, check.unit)] })
   const onAnswer = (past, given) => {
     save(withPast(now, check, look, past, given))
   }
   const answeredWeeks = asking?.weeks.filter((past) => !rest.asked.find((item) => item.week === past)?.open) ?? []
   const upTo = asking?.weeks.find((past) => !answeredWeeks.includes(past))
   const questions = next === null || rest.state === 'bad' ? [] : rest.asked.filter((item) => answeredWeeks.includes(item.week) || item.week === upTo)
-  const startOpen = Boolean(asking?.start) && rest.asksStart && (rest.startBad || !now.start.trim())
+  const startOpen = Boolean(asking?.start) && rest.asksStart && (rest.startBad || rest.startOne !== null || !now.start.trim())
   const asksFeeling = rest.waitsFor === 'feeling' || rest.state !== null || (rest.waitsFor === 'start' && feeling !== null)
   const isStuck = ['day', 'start', 'week'].includes(rest.waitsFor)
   const knowsDay = starts !== null || look.now.calendar !== null
@@ -193,7 +196,7 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
   const dayButton = (words, className = 'link-button') => <button type="button" className={className} onClick={() => setAsksDay(true)}>{words}</button>
   const notOver = !(plan.still === today) && plan.from !== next && (!sure || next - (plan.from ?? first) === 1) && (
     <button type="button" className="link-button" onClick={() => save({ ...goTo(plan.from, true), still: today }, feelingNow())}>
-      Not over yet<span className="visually-hidden">(week {plan.from ?? first})</span>
+      Week {plan.from ?? first} is not over yet
     </button>
   )
   const fitted = rest.changed ? withChanges(now, look) : null
@@ -202,7 +205,7 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
   const noDistance = feeling === 'bad' || feeling === 'well' || rest.state === 'back' || Boolean(pain)
 
   return (
-    <section className="card kept-plan" aria-labelledby={id}>
+    <section className="card kept-plan" ref={cardRef} aria-labelledby={id}>
       <div className="kept-head">
         <h2 className="title big" id={id} ref={headRef} tabIndex={-1}>{next === null ? `Your plan: ${last - first + 1} ${last === first ? 'week' : 'weeks'}` : weekTitle(check, next)}</h2>
         {!isOver && !noDistance && <p>{glue(next === null || starts ? firstLines(check, shown).join(' ') : plannedLine(check, next))}</p>}
@@ -227,7 +230,7 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
         <>
           <p>{startsLine(starts, plan.started === null)} After each week, say here how it went.</p>
           {asksDay && dayField}
-          <div className="actions">{open}{!asksDay && dayButton('Change the day')}</div>
+          <div className="actions">{open}{!asksDay && dayButton('Change the start day')}</div>
         </>
       ) : next === null ? (
         <>
@@ -237,22 +240,22 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
               : `We do not know when your plan starts, so we cannot tell which week it is.`}
           </p>
           {asksDay && dayField}
-          <div className="actions">{!knowsDay && !asksDay && dayButton('Give the day', 'button compact')}{finish}{open}{knowsDay && !asksDay && dayButton('Change the day')}</div>
+          <div className="actions">{!knowsDay && !asksDay && dayButton('Give the day', 'button compact')}{finish}{open}{knowsDay && !asksDay && dayButton('Change the start day')}</div>
         </>
       ) : isOver ? (
-        <Over look={look} check={check} age={age} who={who} last={last} asksLast={asking.weeks.includes(last) && age(last) <= 30} onAnswer={onAnswer}>
-          {knowsDay && !asksDay && dayButton('Change the day')}
+        <Over onOneRun={onOneRun} look={look} check={check} age={age} who={who} last={last} asksLast={asking.weeks.includes(last) && age(last) <= 30} onAnswer={onAnswer}>
+          {knowsDay && !asksDay && dayButton('Change the start day')}
           {asksDay && dayField}
         </Over>
       ) : (
         <>
-          {asking.start && rest.asksStart && rest.state !== 'bad' && (
-            <StartRun first={first} value={now.start} bad={rest.startBad} about={carriedWords(now)} unit={check.unit} onChange={(value) => save(withStart(now, check, look, value))} />
+          {asking.start && shows('Start') && rest.state !== 'bad' && (
+            <StartRun first={first} value={now.start} bad={rest.startBad} one={rest.startOne} onOneRun={onOneRun} about={carriedWords(now)} unit={check.unit} onChange={(value) => save(withStart(now, check, look, value))} />
           )}
-          {!startOpen && questions.map((item) => <PastWeek key={item.week} item={item} unit={check.unit} onAnswer={onAnswer} />)}
-          {asking.when && rest.asksWhen && <StartWhen first={first} value={now.startWhen ?? null} onChange={(startWhen) => save({ ...now, startWhen })} />}
-          {rest.asksNear && (asking.near || !now.startLast) && <StartLast first={first} value={now.startLast ?? null} startWhen={now.startWhen} onChange={(startLast) => save({ ...now, startLast })} />}
-          {rest.asksLast && <LastRun value={now.lastRun ?? ''} bad={rest.lastBad} today={today} onChange={(value) => save({ ...now, lastRun: value || undefined })} />}
+          {!startOpen && questions.map((item) => <PastWeek key={item.week} item={item} unit={check.unit} onAnswer={onAnswer} onOneRun={onOneRun} />)}
+          {asking.when && shows('When') && <StartWhen first={first} value={now.startWhen ?? null} onChange={(startWhen) => save({ ...now, startWhen })} />}
+          {shows('Near') && (asking.near || !now.startLast) && <StartLast first={first} value={now.startLast ?? null} startWhen={now.startWhen} onChange={(startLast) => save({ ...now, startLast })} />}
+          {shows('Last') && <LastRun value={now.lastRun ?? ''} bad={rest.lastBad} today={today} onChange={(value) => save({ ...now, lastRun: value || undefined })} />}
           {isStuck && rest.waitsFor !== 'start' && <p>The day your plan started and the week do not fit together. Put it right in the whole plan.</p>}
           {asksFeeling && (
             <Choices legend="How are you now?" hint="This answer is never stored." columns="three wordy" options={FEELINGS} value={feeling} onChange={(feels) => {
@@ -298,7 +301,7 @@ const Card = ({ first: kept, seen: read, said: fromTab, today, who, onQuiet, onO
             {notOver}
             {open}
             {answer && rest.state !== 'bad' && canFinish(look.now, check, next) && finish}
-            {knowsDay && !asksDay && rest.state !== 'bad' && dayButton('Change the day')}
+            {knowsDay && !asksDay && rest.state !== 'bad' && dayButton('Change the start day')}
           </div>
           {knowsDay && asksDay && dayField}
           {answer && !knowsDay && (asksDay ? dayField : <p className="muted small">We do not know the day week {first} started, so we count from your last answer. {dayButton('Give the day')}</p>)}

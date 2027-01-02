@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { focusMain, useInBrowser } from '../lib/hooks.js'
 import { readKept } from '../lib/plankeep.js'
-import { linkOf, planInAddress, planInLink, SHARE_TEXT } from '../lib/planshare.js'
+import { linkOf, planInAddress, planInLink, SHARE_TEXT, needsDay } from '../lib/planshare.js'
+import { formatDay } from '../lib/format.js'
+import { dayNumber, isoOf } from '../lib/planfill.js'
+import { spanOf } from '../lib/planrest.js'
+import StartDay from './StartDay.jsx'
 import Drawer from './Drawer.jsx'
 import '../styles/pages/plan-share.css'
 
@@ -78,12 +83,12 @@ export const SharedPlan = ({ children }) => {
 }
 
 /** The head of the plan's card when it came in a link. The plan itself is folded, so that the one question left is in sight. */
-export const SharedHead = ({ shared, folded, onShow }) => (
+export const SharedHead = ({ shared, folded, underway, onShow }) => (
   <div className="shared-head">
     <h2 className="title">A plan was shared with you</h2>
     <p>
-      Type your longest run below. The answer is about you, not only the plan. If it marks a run, talk to whoever gave you
-      the plan.
+      {underway ? 'Answer the questions about your last weeks.' : 'Type your longest run below.'} You see the next long run of the plan, and whether it
+      fits you.
     </p>
     {folded && (
       <div className="entry-actions">
@@ -108,13 +113,24 @@ export const SharedHead = ({ shared, folded, onShow }) => (
 )
 
 /** Hands the plan on as a link. `Copy` is the page's own copy button, for a browser that cannot share. */
-export const PlanShare = ({ check, Copy }) => {
+export const PlanShare = ({ check, Copy, started = '', today }) => {
   const inBrowser = useInBrowser()
   const [failed, setFailed] = useState(false)
-  const link = useMemo(() => linkOf(check, inBrowser ? window.location.origin : ''), [check, inBrowser])
+  // Null while nobody has said when week 1 starts, and '' when it goes without that.
+  const [day, setDay] = useState(null)
+  const partRef = useRef(null)
+  const { first } = spanOf(check)
+  // The day is that of the plan's first week, and a link counts from week 1.
+  const begin = day ? isoOf(dayNumber(day) - (first - 1) * 7) : null
+  const link = useMemo(() => linkOf(check, inBrowser ? window.location.origin : '', begin), [check, inBrowser, begin])
   if (!link) return null
   const { url, left, problem } = link
   const canShare = inBrowser && typeof navigator.share === 'function' && !failed
+  const asksDay = !problem && needsDay(check)
+  const say = (given) => {
+    flushSync(() => setDay(given))
+    partRef.current.focus()
+  }
   const share = async () => {
     try {
       await navigator.share({ text: SHARE_TEXT, url })
@@ -128,9 +144,9 @@ export const PlanShare = ({ check, Copy }) => {
       {problem ? (
         <p>{problem}</p>
       ) : (
-        <>
+        <div className="share-part" ref={partRef} tabIndex={-1}>
           <p>
-            The link holds the weeks, days or dates, distances and races, and the start day when the plan gives one. It does not
+            The link holds the weeks, days or dates, distances and races, and the start day when it is known. It does not
             hold your longest run, your answers, names or notes. Anyone with the link can read the plan.
           </p>
           {left > 0 && (
@@ -138,8 +154,21 @@ export const PlanShare = ({ check, Copy }) => {
               {left === 1 ? '1 line we could not check is' : `${left} lines we could not check are`} left out of the link.
             </p>
           )}
+          {asksDay && day !== null && (
+            <p>
+              {day ? `Week ${first} starts on ${formatDay(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.` : 'The link does not say when the plan starts.'}{' '}
+              <button type="button" className="link-button" onClick={() => setDay(null)}>
+                {day ? 'Change the day' : 'Give the day'}
+              </button>
+            </p>
+          )}
           {failed && <p role="alert">This browser could not share it. Copy the link instead.</p>}
-          {canShare ? (
+          {asksDay && day === null ? (
+            <>
+              <p>With the day week {first} starts, each runner sees the run that is next for them. The day goes into the link.</p>
+              <StartDay check={check} from={null} started={started} today={today} onDay={say} unknownLabel="Share without a day" onUnknown={() => say('')} />
+            </>
+          ) : canShare ? (
             <div className="entry-actions">
               <button type="button" className="button tonal compact" onClick={share}>
                 Share the plan as a link
@@ -148,7 +177,7 @@ export const PlanShare = ({ check, Copy }) => {
           ) : (
             <Copy key={url} label="Copy the plan as a link" text={`${SHARE_TEXT}\n${url}`} done="Copied. Paste it into a message." rows={6} />
           )}
-        </>
+        </div>
       )}
     </Drawer>
   )
