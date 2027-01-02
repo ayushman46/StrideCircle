@@ -8,6 +8,7 @@ import Choices from '../components/Choices.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import FormError from '../components/FormError.jsx'
 import { Arrow, ArrowBack, GlyphHeart, GlyphHills, GlyphMoon, GlyphRun, GlyphSun } from '../components/icons.jsx'
+import Km from '../components/Km.jsx'
 import Loading from '../components/Loading.jsx'
 import { HeatScene, RestScene } from '../components/Scenes.jsx'
 import Sources from '../components/Sources.jsx'
@@ -101,7 +102,7 @@ const ReasonFigures = ({ reason }) => {
 const Reasons = ({ reasons, told }) => (
   <section className="card">
     <h2 className="title">{reasons.length === 1 ? 'The reason we found' : 'The reasons we found'}</h2>
-    <ul className="reasons">
+    <ul className="rows reasons">
       {reasons.map((reason) => {
         const [tile, Glyph] = GLYPHS[reason.kind] ?? ['glyph', GlyphRun]
         const likely = reason.strength === 'likely'
@@ -164,14 +165,13 @@ const Facts = ({ run }) => {
  * a stop both times stand side by side, and the pace says which of them it comes from.
  */
 const Figures = ({ run }) => {
-  const [km, unit] = formatKm(run.distanceM).split(' ')
   const differ = formatClock(run.elapsedSec) !== formatClock(run.timerSec)
   return (
     <dl className="run-figures">
       <div>
         <dt>Distance</dt>
         <dd>
-          {km} <span className="unit">{unit}</span>
+          <Km m={run.distanceM} />
         </dd>
       </div>
       <div>
@@ -365,8 +365,8 @@ const Run = () => {
   if (query.error?.status === 404) {
     return (
       <div className="page run-page">
-        <div className="card">
-          <h1 className="title big">We could not find that run</h1>
+        <div className="card answer">
+          <h1>We could not find that run</h1>
           <p>It may have been deleted when a watch was unlinked.</p>
           <div className="actions">
             <Link className="button" to="/runs">

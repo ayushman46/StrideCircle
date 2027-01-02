@@ -29,14 +29,41 @@
   display: none;
 }
 
+.words-page .contents {
+  counter-reset: part;
+}
+
 .words-page .contents a {
   display: flex;
   align-items: center;
+  gap: var(--space-3);
   min-height: var(--target);
   padding-block: var(--space-2);
+  border-radius: var(--radius-xs);
   color: var(--ink);
   font-weight: var(--weight-medium);
   text-decoration: none;
+  transition: color var(--dur-press) var(--ease-soft), background-color var(--dur-press) var(--ease-soft);
+}
+
+.words-page .contents a:active {
+  color: var(--accent-press);
+}
+
+/*
+  The parts are numbered, so one can be named by its place. The digit is for the eye: a screen reader says "1 of 13" by
+  itself. Only where the browser can be told to leave it out of what is read aloud; an older one draws no number.
+*/
+@supports (content: counter(part) / '') {
+  .words-page .contents a::before {
+    counter-increment: part;
+    content: counter(part) / '';
+    flex: none;
+    min-width: 1.25rem;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-body);
+  }
 }
 
 @media (hover: hover) {
@@ -50,9 +77,15 @@
 
 /* ------------------------------------------------------------------ the words */
 
+/* The draft note is the first thing on the page and is not to be read past: a clay bar down its side. */
+.words-page .draft-note {
+  max-width: none;
+  border-left: var(--space-1) solid var(--caution-solid);
+  font-weight: var(--weight-medium);
+}
+
 .words-page .words {
   gap: 0;
-  padding-inline: var(--space-1);
 }
 
 /* One part: its heading, then its sentences, with a hairline before the next. */
@@ -79,9 +112,28 @@
   max-width: var(--measure);
 }
 
+/* A long page of words is read by its headings, so here they keep a size of their own. */
 .words-page .part h2 {
   font-size: var(--text-xl);
   line-height: var(--lh-xl);
+}
+
+/* The part a link in the list just led to: a pine bar beside its heading until the reader moves on. */
+.words-page .part:target > h2,
+.words-page .part > h2:focus {
+  box-shadow: calc(-1 * var(--space-3)) 0 0 calc(-1 * var(--space-2)) var(--accent);
+  outline: 0;
+}
+
+.words-page .part a {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .words-page .part a:hover {
+    text-decoration-thickness: 2.5px;
+  }
 }
 
 .words-page .part li {
@@ -107,9 +159,14 @@
 /* ------------------------------------------------------------------ desk: the words on the left, their parts beside them */
 
 @media (min-width: 65rem) {
-  /* The list comes first in the page and stands second: the words take the free place beside it. */
-  .words-page {
+  /*
+    The list comes first in the page and stands second: the words take the free place beside it. The words are as wide
+    as a line is comfortable to read, and the list stands close to them, not at the far edge of the screen.
+  */
+  .words-page.page.wide {
+    grid-template-columns: minmax(0, var(--measure)) minmax(0, 18rem);
     grid-auto-flow: row dense;
+    column-gap: var(--space-11);
   }
 
   .words-page > .contents-fold {
@@ -137,6 +194,8 @@
   }
 
   .words-page .contents-side a {
+    margin-inline: calc(-1 * var(--space-2));
+    padding-inline: var(--space-2);
     color: var(--muted);
     font-size: var(--text-sm);
     line-height: var(--lh-sm);
@@ -144,7 +203,9 @@
 
   @media (hover: hover) {
     .words-page .contents-side a:hover {
+      background: var(--sunken);
       color: var(--ink);
+      text-decoration: none;
     }
   }
 
@@ -157,6 +218,10 @@
   }
 
   @container beside-rail (max-width: 36rem) {
+    .words-page.page.wide {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .words-page > .contents-side {
       grid-column: 1;
       position: static;
@@ -165,106 +230,7 @@
   }
 }
 
-/* ------------------------------------------------------------------ reading: the title, the draft note, links, where a link lands */
-
-.words-page .page-intro .lead {
-  max-width: var(--measure);
-}
-
-/* The draft note is the first thing on the page and is not to be read past: a clay bar down its side. */
-.words-page .draft-note {
-  max-width: none;
-  border-left: var(--space-1) solid var(--caution-solid);
-  font-weight: var(--weight-medium);
-}
-
-/* A link inside the words is seen without hovering: pine and underlined. */
-.words-page .part a {
-  color: var(--accent);
-  font-weight: var(--weight-medium);
-  text-decoration: underline;
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
-  overflow-wrap: anywhere;
-}
-
-@media (hover: hover) {
-  .words-page .part a:hover {
-    color: var(--accent-press);
-    text-decoration-thickness: 2.5px;
-  }
-}
-
-.words-page .part h2 {
-  letter-spacing: var(--tracking-tight);
-  text-wrap: balance;
-}
-
-.words-page .part p,
-.words-page .part li {
-  overflow-wrap: break-word;
-  text-wrap: pretty;
-}
-
-/* The words a point opens with are its name: they are found by running an eye down the left edge. */
-.words-page .part li > strong:first-child {
-  color: var(--ink);
-  font-weight: var(--weight-strong);
-}
-
-/* The part a link in the list just led to: a pine bar beside its heading until the reader moves on. */
-.words-page .part:target > h2,
-.words-page .part > h2:focus {
-  box-shadow: calc(-1 * var(--space-3)) 0 0 calc(-1 * var(--space-2)) var(--accent);
-  outline: 0;
-}
-
-/* The list of parts is numbered, so a part can be named by its place. The headings are not touched. */
-.words-page .contents {
-  counter-reset: part;
-}
-
-.words-page .contents a {
-  gap: var(--space-3);
-  border-radius: var(--radius-xs);
-  transition: color var(--dur-press) var(--ease-soft), background-color var(--dur-press) var(--ease-soft);
-}
-
-.words-page .contents a::before {
-  counter-increment: part;
-  content: counter(part);
-  /* The list already says "1 of 13": the digit is for the eye only. The line above is for browsers without this form. */
-  content: counter(part) / '';
-  flex: none;
-  min-width: 1.25rem;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-body);
-}
-
-.words-page .contents a:active {
-  color: var(--accent-press);
-}
-
-@media (min-width: 65rem) {
-  .words-page .part h2 {
-    font-size: var(--text-2xl);
-    line-height: var(--lh-2xl);
-  }
-
-  .words-page .contents-side a {
-    margin-inline: calc(-1 * var(--space-2));
-    padding-inline: var(--space-2);
-  }
-
-  @media (hover: hover) {
-    .words-page .contents-side a:hover {
-      background: var(--sunken);
-      text-decoration: none;
-    }
-  }
-}
+/* ------------------------------------------------------------------ Windows high contrast */
 
 @media (forced-colors: active) {
   .words-page .draft-note {

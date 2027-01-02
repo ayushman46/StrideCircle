@@ -7,7 +7,8 @@ import {
   latestOffset, toMs, usableRuns,
 } from './util.js'
 
-const WINDOW_DAYS = 90
+/** How far back an effort, and the usual pace and heart rate it is read by, can come from. */
+export const WINDOW_DAYS = 90
 const MIN_EFFORT_M = 1500
 const MAX_STRETCH = 4.5
 const EXPONENT = 1.06
@@ -210,7 +211,7 @@ export function raceRange({ runs, profile, distanceM, nowIso, checkIns } = {}) {
   const held = heldBack ? ` ${heldBack}` : ''
   const stop = medicalStop({ checkIns, nowMs, offset: num(usable[usable.length - 1]?.run.utcOffsetMin) ?? 0 })
   if (stop) return { ...needsInput(target, stop.headline, stop.detail), status: 'stop' }
-  const care = careFor({ checkIns, runs, nowMs, offset: latestOffset(usable) })
+  const care = careFor({ checkIns, runs, nowMs, offset: latestOffset(usable, profile) })
   const painful = care && care.stage !== 'no_hard' ? `You reported ${care.told} ${care.when}` : null
   const unbroken = bestEffort({ usable, profile, nowMs, target })
   const { found, hadStops } = unbroken

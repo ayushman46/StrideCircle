@@ -5,6 +5,7 @@ import { MAX_FILE_BYTES } from '../../shared/import/limits.js'
 import { runsFromFiles } from '../../src/lib/runfiles.js'
 import { csvRows, startOf } from '../../src/lib/runfiles/csv.js'
 import { LIMITS, WHY, readRunFiles } from '../../src/lib/runfiles/read.js'
+import { answered, addRead, isInPart } from '../../src/lib/planfill.js'
 import { unpack } from '../../src/lib/runfiles/unpack.js'
 import { makeFit, makeTcx, makeZip, SPORT, SUB } from '../providers/helpers.js'
 import { random } from '../providers/fuzz-lib.js'
@@ -180,7 +181,6 @@ describe('run files: only runs count', () => {
       [gpx(points, { type: 'cycling' }), 'not-a-run'],
       [gpx(points, { type: '1' }), 'not-a-run'],
       [gpx(points, { type: '9' }), 'not-a-run'],
-      [gpx(points, { type: null }), 'no-sport'],
       [file('course.fit', course), 'no-activity'],
       [file('route.gpx', gpxFile('<rte><rtept lat="1" lon="1"/></rte>')), 'no-activity'],
       [file('route.gpx', gpxFile(gpxTrack(points)).replaceAll(/<time>.*?<\/time>/g, '')), 'no-time'],
@@ -188,6 +188,18 @@ describe('run files: only runs count', () => {
     ]) {
       const result = await runsFromFiles([chosen])
       assert.deepEqual(result, { runs: [], skipped: [{ name: chosen.name, why: WHY[expected] }] })
+    }
+  })
+
+  it('asks about a file that names no sport, and reads it as a run meanwhile', async () => {
+    const points = [seconds(0, 1200, (s) => at(s * 3))]
+    for (const chosen of [gpx(points, { type: null }), file('other.tcx', makeTcx({ sport: 'Other' })), file('none.tcx', makeTcx().replace(' Sport="Running"', ''))]) {
+      const { runs, skipped, asks } = await runsFromFiles([chosen])
+      assert.deepEqual([runs, skipped], [[], []], chosen.name)
+      assert.deepEqual([asks.length, asks[0].kind, asks[0].name, asks[0].answers.run.runs.length], [1, 'sport', chosen.name, 1])
+      const held = addRead(null, { runs, skipped, asks })
+      const said = answered(held, held.asks, 'run')
+      assert.deepEqual([said.runs.length, said.asks, said.runs[0].source], [1, undefined, chosen.name])
     }
   })
 
@@ -289,7 +301,7 @@ describe('run files: the list of activities from a full export', () => {
   })
 
   it('refuses another table, a table in another language and text that is no table', async () => {
-    const columns = 'This table does not have the columns Activity Date, Activity Type and Distance, in English.'
+    const columns = 'This table does not have the columns Activity Type, Distance and Date or Activity Date, in English.'
     assert.deepEqual(why(await read(['1,2'], 'Name,Price')), [columns])
     assert.deepEqual(why(await read(['1,2'], 'Aktivitätsdatum,Aktivitätsart,Distanz')), [columns])
     assert.deepEqual(why(await runsFromFiles([file('notes.txt', 'Ran a bit today')])), [WHY.unknown])
@@ -352,8 +364,96 @@ describe('run files: in a zip file, as Garmin Connect gives them', () => {
     const zip = makeZip(Object.fromEntries([0, 1, 2].map((i) => [`${i}.fit`, makeFit({ start: `2026-12-2${i}T06:00:00Z` })])))
     const { runs, skipped } = await readRunFiles([file('a.zip', zip)], { ...LIMITS, files: 2 })
     assert.equal(runs.length, 2)
-    assert.deepEqual(skipped, [{ name: '2.fit', why: WHY['files-full'] }])
+    assert.deepEqual(skipped, [{ name: '0.fit', why: WHY['files-full'] }])
   })
+})
+
+describe('run files: a zip file in a zip file', () => {
+  const inner = makeZip({ 'a.fit': makeFit(), 'b.tcx': makeTcx({ start: '2026-12-22T06:00:00Z' }) })
+
+  it('is read one level down, and no further', async () => {
+    const { runs, skipped } = await runsFromFiles([file('all.zip', makeZip({ 'part.zip': inner, 'deep.zip': makeZip({ 'x.zip': inner }) }))])
+    assert.deepEqual(runs.map((run) => run.source), ['a.fit', 'b.tcx'])
+    assert.deepEqual(skipped, [{ name: 'deep.zip', why: WHY['zip-in-zip'] }])
+  })
+
+  it('keeps the limits', async () => {
+    const both = file('all.zip', makeZip({ 'part.zip': inner, 'huge.zip': makeZip({ 'x.fit': Buffer.alloc(MAX_FILE_BYTES + 1) }, { method: 8 }) }))
+    const { runs, skipped } = await readRunFiles([both], { ...LIMITS, files: 2 })
+    assert.deepEqual(runs.map((run) => run.source), ['b.tcx'], 'one that does not say when it was, and then the newest')
+    assert.equal(skipped.length, 2)
+    assert.deepEqual(why(await runsFromFiles([both])), [WHY['too-large']])
+  })
+})
+
+describe('run files: more than can be read', () => {
+  const day = (n) => new Date(Date.UTC(2026, 11, 1 + n, 6)).toISOString()
+
+  it('reads the newest of every kind, whatever the order, and says that a run may be missing', async () => {
+    const kinds = [
+      (n) => file(`${n}.fit`, makeFit({ start: day(n), seconds: 300 })), (n) => file(`${n}.tcx`, `  ${makeTcx({ start: day(n), seconds: 300 })}`),
+      (n) => file(`${n}.tcx.gz`, gzipSync(makeTcx({ start: day(n), seconds: 300 }))),
+      (n) => file(`${n}.zip`, makeZip({ 'a.fit': makeFit({ start: day(n), seconds: 300 }) })),
+      (n) => file(`${n}.gpx`, gpxFile(gpxTrack([seconds(0, 300, (s) => at(s * 3))], { start: day(n) })).replace('<trk>', `<metadata><time>2027-01-01T00:00:00Z</time></metadata><trk>`)),
+    ]
+    const files = Array.from({ length: 15 }, (_, n) => kinds[n % 5](n))
+    for (const order of [files, files.toReversed()]) {
+      const read = await readRunFiles(order, { ...LIMITS, files: 6 })
+      assert.deepEqual(read.runs.map((run) => run.startAt), [9, 10, 11, 12, 13, 14].map(day))
+      assert.equal(read.skipped.length, 9)
+      assert.equal(isInPart(read), true)
+    }
+  })
+
+  it('a ride or an empty zip file leaves nothing out', async () => {
+    const read = await runsFromFiles([file('ride.fit', makeFit({ sport: SPORT.cycling })), file('a.zip', makeZip({ 'notes.txt': 'x' })), file('a.fit', makeFit())])
+    assert.equal(isInPart(read), false)
+    assert.equal(read.skipped.length, 2)
+    for (const reason of ['damaged', 'files-full', 'bytes-full', 'slow', 'unopened', 'zip', 'too-large', 'no-time']) assert.equal(isInPart({ runs: [], skipped: [{ name: 'x', why: WHY[reason] }] }), true, reason)
+  })
+})
+
+describe('run files: the activity list of Garmin Connect', () => {
+  const HEADER = 'Activity Type,Date,Favorite,Title,Distance,Calories,Time,Avg HR,Elapsed Time'
+  const line = ({ type = 'Running', date = '2026-12-20 07:30:00', distance = '10.08', time = '00:58:00', elapsed = '01:01:00' } = {}) =>
+    `${type},${date},false,"Invented, a run","${distance}","512",${`"${time}"`},"150","${elapsed}"`
+  const read = async (rows, header = HEADER) => runsFromFiles([file('Activities.csv', [header, ...rows].join('\n'))], { whole: true })
+  const metres = ({ asks }, unit) => asks[0].answers[unit].runs.map((run) => run.distanceM)
+
+  it('asks for the unit, and takes no run before', async () => {
+    const list = await read([line(), line({ type: 'Treadmill Running', date: '2026-12-22 18:00:00', distance: '5.00', time: '0:31' }), line({ type: 'Trail Running', date: '2026-12-23 08:00:00', distance: '12.50', time: '01:20:00.4' }), line({ type: 'Cycling', distance: '40.00' })])
+    assert.deepEqual([list.runs, why(list)], [[], ['1 activity in this file is not a run.']])
+    assert.equal(list.asks[0].kind, 'unit')
+    assert.equal(list.asks[0].longest.said, 12.5)
+    assert.deepEqual(metres(list, 'km'), [10080, 5000, 12500])
+    assert.deepEqual(metres(list, 'mi'), [16222.2, 8046.7, 20116.8])
+    const [first, second] = list.asks[0].answers.km.runs
+    assert.equal(first.movingSec, 3480)
+    assert.equal(second.movingSec, null, '0:31 is hours and minutes, and rounded')
+    assert.equal(new Date(Date.parse(first.startAt) + first.utcOffsetMin * 60_000).toISOString(), '2026-12-20T07:30:00.000Z', 'the clock on the wall')
+    assert.equal(first.facts.efforts.length, 0)
+  })
+
+  it('reads the numbers of every country, and refuses what can be read in two ways', async () => {
+    const two = (...cells) => read(cells.map((distance, i) => line({ distance, date: `2026-12-1${i} 07:00:00`, time: '', elapsed: '' })))
+    assert.deepEqual(metres(await two('10,08', '5,5'), 'km'), [10080, 5500])
+    assert.deepEqual(metres(await two('10.08', '1,000.00', '5,000'), 'km'), [10080], 'a track in metres is no 5,000 km')
+    for (const cells of [['5,000', '8,000'], ['10.08', '10,08']]) assert.deepEqual(why(await two(...cells)), ['The distances in this file can be read in two ways, so no run was taken from it.'])
+    assert.deepEqual(metres(await two('10.08', '--'), 'km'), [10080])
+  })
+
+  it('leaves out what nobody can run, by the unit that was chosen', async () => {
+    const list = await read([line({ distance: '10.00', time: '00:15:00', elapsed: '00:15:00' }), line({ date: '2026-12-21 07:00:00' })])
+    assert.deepEqual([metres(list, 'km').length, metres(list, 'mi').length], [2, 1])
+    assert.deepEqual(list.asks[0].answers.mi.whys, ['1 run in this file has no distance that we can trust.'])
+  })
+})
+
+it('run files: a TCX time with an offset is the runner\'s own clock', async () => {
+  const text = makeTcx().replaceAll(/T(\d\d)(:[\d:.]+)Z/g, 'T$1$2+01:00')
+  const { runs: [run] } = await runsFromFiles([file('a.tcx', text)])
+  assert.deepEqual([run.startAt, run.utcOffsetMin], ['2026-12-20T05:00:00.000Z', 60])
+  assert.equal((await runsFromFiles([file('a.tcx', makeTcx())])).runs[0].utcOffsetMin, null)
 })
 
 describe('run files: a distance corrected on the watch after a treadmill run', () => {
@@ -403,7 +503,7 @@ describe('run files: what is refused', () => {
     for (const [limits, reason, read] of [[{ files: 2 }, 'files-full', 2], [{ totalBytes: 10 }, 'bytes-full', 1], [{ ms: -1 }, 'slow', 0]]) {
       const { runs, skipped } = await readRunFiles(files, { ...LIMITS, ...limits })
       assert.equal(runs.length, read)
-      assert.deepEqual(skipped, files.slice(read).map(({ name }) => ({ name, why: WHY[reason] })))
+      assert.deepEqual(skipped, files.slice(0, 3 - read).map(({ name }) => ({ name, why: WHY[reason] })), 'the newest are read')
     }
   })
 

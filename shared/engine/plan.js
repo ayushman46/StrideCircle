@@ -130,7 +130,7 @@ function chooseAction(state, profile) {
     return {
       kind: 'recover_from_jump',
       headline: 'Keep the rest of this week easy.',
-      detail: `Your ${formatKm(jump.distanceM)} run was ${jumpWords(jump.jumpPct)} anything in the 30 days before it. A bigger jump was linked with more injuries in one large study, so give your body a few easy days before the next long run.`,
+      detail: `Your ${formatKm(jump.distanceM)} run was ${jumpWords(jump.jumpPct)} anything in the 30 days before it. Runs more than 10% longer were linked with more overuse injuries in one large study, so give your body a few easy days before the next long run.`,
     }
   }
   if (safe.status !== 'ok') {
@@ -255,7 +255,7 @@ export function simplePlan({ runs, profile, checkIns, nowIso } = {}) {
   const { nowMs, usable, safe, pattern, care, stage, gap, jump, lastFourWeeks } = state
   if (nowMs === null) return { days: [], note: 'We could not work out the date for this plan.' }
 
-  const offset = latestOffset(usable)
+  const offset = latestOffset(usable, profile)
   const dayOf = (index) => localDay(nowMs + index * DAY_MS, offset)
   // Every recording counts here, even one whose distance we do not believe: something was done that day.
   const starts = list(runs).map((r) => toMs(r.startAt)).filter((ms) => ms !== null && ms <= nowMs && ms > nowMs - 3 * DAY_MS)

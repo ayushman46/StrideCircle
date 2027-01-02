@@ -117,7 +117,7 @@ describe('the exact sentences', () => {
     const answer = safe({ runs: steady(4) })
     assert.equal(
       answer.detail,
-      'Your longest run in the last 30 days was 8.0 km on 19 Jun. We add 10% to that. A bigger jump was linked with more injuries in one large study. This uses 4 runs from the last 30 days, so we are fairly sure of the starting point.',
+      'Your longest run in the last 30 days was 8.0 km on 19 Jun. We add 10% to that. Runs more than 10% longer were linked with more overuse injuries in one large study. This uses 4 runs from the last 30 days, so we are fairly sure of the starting point.',
     )
     assert.ok(answer.detail.endsWith(answer.sure))
   })

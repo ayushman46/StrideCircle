@@ -1,5 +1,5 @@
 import { expect, test } from './support/fixtures.js'
-import { getAs, heading } from './support/steps.js'
+import { heading } from './support/steps.js'
 
 // The front page stands in the HTML for a visitor without a session, on a site with only the sample runner
 // (vite.config.js, drawnFront). Everybody else, and every other address, gets the empty page that the scripts fill.
@@ -9,7 +9,7 @@ const EXAMPLE = /km<\/mark>.{0,40}is a sensible limit today|Up to/
 const DATED = /This comes from your 5\skm race, 27:32 on \d{1,2} [A-Z][a-z]{2}\./
 
 /** The HTML as the server sends it, with the cookies of this browser. */
-const htmlOf = async (page, path = '/') => (await getAs(page, path)).text()
+const htmlOf = async (page, path = '/') => (await page.request.get(path)).text()
 const isEmpty = (html) => html.includes('<div id="root"></div>') && !html.includes('<h1')
 
 /** Holds the site's main script back until the returned function is called: the page as it is before any script. */
@@ -46,7 +46,7 @@ for (const [host, served] of [['Vercel', {}], ['npm start', { SERVED_BY: 'node' 
 
     test(`${host}: a stranger gets the front page's words in the HTML, and every other address the empty page`, async ({ page, browser, baseURL }) => {
       const html = await htmlOf(page)
-      for (const text of [`${QUESTION}</h1>`, NOT_OPEN, 'What works today', 'Try a sample runner']) expect(html).toContain(text)
+      for (const text of [`${QUESTION}</span></h1>`, NOT_OPEN, 'What works today', 'Try a sample runner']) expect(html).toContain(text)
       expect(html).not.toMatch(/<script(?![^>]*\bsrc=)|<style|\sstyle=/)
       for (const path of ['/privacy', '/connect', '/accuracy', '/terms', '/today', '/runs/1', '/no-such-page']) {
         expect(isEmpty(await htmlOf(page, path)), path).toBe(true)

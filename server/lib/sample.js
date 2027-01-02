@@ -66,7 +66,7 @@ export const createSampleOpener = ({ store, buildDemoRunner }) => {
     const carried = [
       ...chest.map(([at, runId, pain, effort, clearedAt]) => ({ at, runId, pain, effort, clearedAt, area: CHEST, side: null })),
       ...others.map(([at, runId, pain, effort, area, side]) => ({ at, runId, pain, effort, area: AREAS.includes(area) ? area : null, side: side || null })),
-    ]
+    ].sort((a, b) => a.at - b.at) // the newest is added last, because the store knows a repeat by that one
     if (!carried.length && !removed.length) return user
     const held = await store.listCheckIns(user.id)
     for (const { at, runId, pain, effort, clearedAt, area, side } of carried) {

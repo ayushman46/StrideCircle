@@ -14,13 +14,15 @@ import StopNotice from '../components/StopNotice.jsx'
 import { Arrow } from '../components/icons.jsx'
 import { HeatScene } from '../components/Scenes.jsx'
 import Unconfirmed from '../components/Unconfirmed.jsx'
+import Unsure from '../components/Unsure.jsx'
 import { wantsInvite } from '../lib/account.js'
 import { waysIn } from '../lib/access.js'
 import { formatKmExact, OWN_LIMITS, readTyped } from '../lib/format.js'
 import { useInBrowser, useTitle } from '../lib/hooks.js'
 import { ownAnswer, ownProblem } from '../lib/own.js'
+import { hasKept } from '../lib/keptkey.js'
 import { PLAN_EXAMPLE } from '../lib/planexample.js'
-import { useMe, useProviders, useStop } from '../lib/queries.js'
+import { useMe, useProviders, useStopState } from '../lib/queries.js'
 import { flagLabel, glue, isPlanOver } from '../lib/words.js'
 import { sampleFor, undated } from '../sample/sampleRunner.js'
 import '../styles/pages/landing.css'
@@ -125,7 +127,8 @@ const wasDeletedHere = () =>
   URL.canParse(document.referrer) && new URL(document.referrer).origin === window.location.origin
 
 // `plan` and `longest` are what stands in the two boxes at first. Only a test gives them: it has no browser to type in.
-const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
+// `Kept` is the place of the card of a kept plan. It comes from App.jsx, whose script every page has, so that this one stays small.
+const Landing = ({ Kept, plan: startPlan = START_KM, longest: startLongest }) => {
   useTitle(null)
   const [{ sample, ...example }] = useState(buildExample)
   // This page is also drawn when the site is built, for the HTML a new visitor gets (src/front.jsx). That drawing
@@ -135,18 +138,25 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
   const { safe, why, race } = say(example)
   // Both boxes start with the made-up runner's numbers. A longest run the visitor types makes the answer theirs. It
   // lives in this page only: it is not stored, and no request carries it. While the box is empty or cannot be read there is no answer.
-  const [typed, setTyped] = useState(startPlan)
+  // A runner whose own plan stands in the card above would read a made-up distance as theirs: then the box for the plan starts empty.
+  const hasOwnPlan = inBrowser && Boolean(Kept) && hasKept()
+  // The card told its runner to rest or to begin again: then no distance of a made-up runner stands under it.
+  const [isQuiet, setIsQuiet] = useState(false)
+  const [typedHere, setTyped] = useState(null)
+  const typed = typedHere ?? (hasOwnPlan ? '' : startPlan)
   const [longest, setLongest] = useState(() => startLongest ?? String(safe.longestKm))
   const [isTheirs, setIsTheirs] = useState(startLongest !== undefined)
   const [params] = useSearchParams()
   const deleted = inBrowser && wasDeletedHere()
   const account = useMe()
   const me = account.data
-  const stop = useStop()
+  const { stop, unsure } = useStopState()
   // Until /api/me has answered, nobody knows whether this is a runner who has been told to stop. Every distance and time
   // on this page waits for it, a made-up runner's too, and keeps its place meanwhile. The page that arrives as HTML is
   // only given to a visitor without a session, and starts with that answer (assumeStranger).
-  const unknown = account.isPending
+  const unknown = account.isPending || (unsure && account.isFetching)
+  // It did not answer, and this browser has had a runner: no distance and no time then, and the page says why.
+  const silent = unsure && !unknown
   const { linkingOpen } = waysIn(me)
   // The sentence that stands in for a button to link a watch: as in Start, and unseen until the account is known.
   const notOpen = (unknown || me) && waysIn(unknown ? { demoAvailable: true } : me).other === 'link'
@@ -166,7 +176,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
     <div className="tool-top">
       {/* Changes once, when the numbers become the visitor's own: not at every key. */}
       <p className="example-note" aria-live="polite">
-        {isTheirs ? 'Your own limit. Nothing is saved or sent.' : 'A made-up runner’s numbers. Type your own.'}
+        {isTheirs ? 'Your own limit. Nothing is saved or sent.' : `A made-up runner’s numbers${hasOwnPlan ? ', not from your plan' : ''}. Type your own.`} For miles, write 6 mi.
       </p>
       <div className="tool-fields">
         <KmField
@@ -194,14 +204,16 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
           <Unconfirmed brands={params.get('remove')?.split(',')} />
         </div>
       )}
+      {Kept && <Kept onQuiet={setIsQuiet} />}
       <section className="hero">
         <span className="hero-sun" aria-hidden="true" />
         <div className="hero-copy">
           {/* True with no plan in the box as well, or with a stop in place of the box: then it names no distance. */}
           <h1 className="display">
             Your plan says{' '}
-            <span className="keep">{plannedKm && !stop && !unknown ? <mark role="none">{plan.said}</mark> : 'how far'}.</span> Is that too far
-            today?
+            <span className="keep">{plannedKm && !stop && !unknown && !silent && !isQuiet ? <mark role="none">{plan.said}</mark> : 'how far'}.</span>{' '}
+            {/* On a line of its own: with the words left to flow, one of them changed lines when the font arrived. */}
+            <span className="question">Is that too far today?</span>
           </h1>
           <p className="lead">A free second opinion for runners, beside Runna, Garmin Coach or any other plan.</p>
         </div>
@@ -215,7 +227,9 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
           {stop ? (
             // A runner who is signed in and stopped gets no distance here either, not even a made-up runner's.
             <StopNotice stop={stop} />
-          ) : (
+          ) : silent ? (
+            <Unsure account={account} />
+          ) : isQuiet ? null : (
             <Answer question="How far today?" answer={shown} highlight={!tooFar && shown !== NO_ANSWER} level={2} brief="all" scene={fields}>
               {/* Straight under the answer, before the drawing: what this box cannot know. */}
               <p className="caution-note first">For a day with no pain and no illness. This box cannot know how you feel.</p>
@@ -249,16 +263,19 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
               Linking a watch is not open yet.
             </p>
           )}
+          <p>
+            <Link to="/my-runs">Use files from your watch</Link> and get your own answers, with no account.
+          </p>
           {wantsInvite(me) && <p className="muted small">For now, a new account needs an invite code.</p>}
         </div>
       </section>
 
       {/* What Plan check says of an invented plan. It names distances, so it waits and goes like every answer here. */}
-      {!stop && (
+      {!stop && !silent && !isQuiet && (
         <section className={unknown ? 'plan-example unknown' : 'plan-example'}>
           <div className="plan-given">
             <h2 className="title big">Paste a whole plan, and see which runs jump too far</h2>
-            <p className="example-note">An invented plan, for a runner whose longest run in the 30 days before it was {glue(PLAN_EXAMPLE.longest)}.</p>
+            <p className="example-note">An invented plan, for a runner whose longest run of the past 30 days was {glue(PLAN_EXAMPLE.longest)}, in the week before the plan.</p>
             <ul className="plan-lines">
               {PLAN_EXAMPLE.lines.map(([before, run, after]) => (
                 <li key={before}>
@@ -270,7 +287,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
             </ul>
           </div>
           <div className="plan-found">
-            <h3 className="voice second">{PLAN_EXAMPLE.headline}</h3>
+            <h3 className="voice second">{glue(PLAN_EXAMPLE.headline.replace('week ', 'week\u00a0'))}</h3>
             <p>{glue(PLAN_EXAMPLE.why)}</p>
             <p>
               <strong>The smallest change that would fit.</strong> {glue(PLAN_EXAMPLE.change)}
@@ -285,7 +302,7 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
       )}
 
       {/* A runner who is stopped gets no answer under the notice either: no run explained, and no race time. */}
-      {!stop && (
+      {!stop && !silent && !isQuiet && (
       <div className={unknown ? 'examples unknown' : 'examples'}>
         <p className="example-note">
           Two more answers, for a made-up runner.
@@ -321,6 +338,10 @@ const Landing = ({ plan: startPlan = START_KM, longest: startLongest }) => {
               <ul className="plain-list">
                 <li>The box at the top of this page, for your own runs, on any day. Nothing you type there is saved or sent.</li>
                 <li>Plan check, for a whole plan of your own. It needs no account.</li>
+                <li>
+                  <Link to="/my-runs">Your own runs</Link>, from files that your watch or running app exported. Your browser reads them, and
+                  nothing is sent.
+                </li>
                 <li>The sample runner, for a look at every answer with made-up runs.</li>
                 <li>Linking your own watch is not open yet, so there is nothing to sign up for.</li>
               </ul>

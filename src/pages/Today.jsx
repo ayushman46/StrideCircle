@@ -7,6 +7,7 @@ import DistanceLane from '../components/DistanceLane.jsx'
 import Drawer from '../components/Drawer.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow, GlyphRun, GlyphSun, GlyphTick } from '../components/icons.jsx'
+import Km from '../components/Km.jsx'
 import Loading from '../components/Loading.jsx'
 import LongestForm from '../components/LongestForm.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
@@ -52,7 +53,7 @@ const LastRun = ({ lastRun, onHold }) => {
   const hot = explanation.reasons?.some((reason) => reason.kind === 'heat')
 
   return (
-    <section className="card">
+    <section className="card bare">
       <h2 className="title">Your last run</h2>
       <Link className="run-row" to={`/runs/${run.id}`}>
         <span className={hot ? 'glyph sun' : 'glyph'}>{hot ? <GlyphSun /> : <GlyphRun />}</span>
@@ -61,7 +62,7 @@ const LastRun = ({ lastRun, onHold }) => {
           {run.name && <span>{run.name}</span>}
         </span>
         <span className="dist">
-          {formatKm(run.distanceM)}
+          <Km m={run.distanceM} />
           <Arrow />
         </span>
       </Link>
@@ -227,7 +228,7 @@ const Today = ({ plan: startPlan = '' }) => {
                 answer={plan.answer}
                 invalid={plan.invalid}
                 waiting={plan.waiting}
-                painful={weekly?.kind === 'see_physio' || weekly?.kind === 'ease_pain'}
+                careful={['see_physio', 'ease_pain'].includes(weekly?.kind) || (weekly?.kind === 'recover_from_jump' && !planned?.note)}
                 failed={failed}
               />
             </>
@@ -274,7 +275,7 @@ const Today = ({ plan: startPlan = '' }) => {
         {pain && pain.status !== 'none' && !stopped && <PainAnswer pain={pain} />}
 
         {weekly && !repeats && !stopped && !(weekly.kind === 'see_physio' && pain?.status === 'see_physio') && (
-          <section className="card">
+          <section className="card bare">
             <p className="eyebrow">One thing to do this week</p>
             <h2 className="title">{weekly.headline}</h2>
             {weekly.detail && !echoes && <p>{weekly.detail}</p>}
@@ -288,7 +289,7 @@ const Today = ({ plan: startPlan = '' }) => {
         {lastRun ? (
           <LastRun key={lastRun.run.id} lastRun={lastRun} onHold={setHeld} />
         ) : broken.length > 0 ? null : (
-          <section className="card">
+          <section className="card bare">
             <h2 className="title">No runs yet</h2>
             <p>
               Go for a run with your watch as usual. When the run shows in your watch brand’s own app, come back here and check

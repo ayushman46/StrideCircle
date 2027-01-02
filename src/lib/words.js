@@ -49,6 +49,12 @@ export function layOut(answer, brief = false) {
   return open
 }
 
+/** Today's answer when it says not to run now, else null. A stop counts as well: this can be newer than the one that came with the account. */
+export const restOf = (safe) => (safe.rest || safe.wait ? safe : null)
+/** Today's answer where pain holds its limit down, for the pages that work out a distance of their own: `{ km, said }`. Else null. */
+export const painOf = (safe) => (safe.painKm ? { km: safe.painKm, said: safe.headline } : null)
+export const painLine = ({ said }) => `Today says: ${said}`
+
 /**
  * A plan the engine still counts as within the limit, although it is a few metres past the limit as shown, which is
  * rounded down. "Inside" would not agree with the drawing.
@@ -68,14 +74,15 @@ export const isPlanOver = (planned) => Boolean(planned) && (planned.short === fa
 export const flagLabel = (answer) => (answer.shortKm > 0 ? 'Short today' : answer.beyond ? 'Plus 10%' : undefined)
 
 /** What to say about a planned distance: a sentence in bold when it matters, then how it compares. */
-export function planWords({ planned, headline, limitKm, beyond }, painful = false) {
+export function planWords({ planned, headline, limitKm, beyond }, careful = false) {
   const { jumpPct, level } = planned
   const gap =
     jumpPct === 0
       ? 'the same as your longest recent run.'
       : `${Math.abs(jumpPct)}% ${jumpPct > 0 ? 'longer' : 'shorter'} than your longest recent run.`
-  // With recent pain the advice is to rest or run less, so "inside the limit" would be the wrong thing to say.
-  if (painful) return { strong: headline, rest: `That is ${gap}` }
+  // With recent pain, or just after a big step, the advice is to run less or easy. "Inside the limit" alone would be the
+  // wrong thing to say, so the engine's own sentence stands here.
+  if (careful) return { strong: headline, rest: `That is ${gap}` }
   // A plan past a marathon: the guide has nothing to say about it.
   if (planned.beyond) return { strong: CANNOT_JUDGE, rest: `That is ${gap}` }
   // A plan up to a marathon, for a runner whose longest run plus 10% is past one. There is no limit to be inside of
@@ -86,3 +93,9 @@ export function planWords({ planned, headline, limitKm, beyond }, painful = fals
   // `note` is what the engine adds when the distance is a standard race far past the limit.
   return { strong: /^.*?\.(?=\s[A-Z]|$)/.exec(headline)?.[0] ?? headline, rest: planned.note ?? `Past the limit: ${gap}` }
 }
+
+/** "Week 3", "Weeks 1 to 5", "Weeks 1, 2 and 4". */
+export const weeksSaid = (weeks) =>
+  weeks.length === 1 ? `Week ${weeks[0]}`
+    : weeks.length > 2 && weeks.at(-1) - weeks[0] === weeks.length - 1 ? `Weeks ${weeks[0]} to ${weeks.at(-1)}`
+    : `Weeks ${weeks.slice(0, -1).join(', ')} and ${weeks.at(-1)}`

@@ -7,12 +7,14 @@ import { createServer } from 'vite'
 /**
  * The pages as they are written, drawn to a string for a reader whose device is in `zone`. Vite only turns the JSX
  * into JavaScript. A page finds its answers in `client`, as it does in the browser once they have arrived.
+ * `plugins` are Vite's, for a test that has to change what a page starts with.
  */
-export async function openSite(zone) {
+export async function openSite(zone, plugins = []) {
   const home = process.env.TZ
   if (zone) process.env.TZ = zone
   const vite = await createServer({
     envDir: false,
+    plugins,
     logLevel: 'silent',
     appType: 'custom',
     server: { middlewareMode: true, ws: false, watch: null },

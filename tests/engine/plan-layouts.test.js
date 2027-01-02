@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { MAX_CHARS, readPlan } from '../../shared/engine/plan-read.js'
 import { seeded } from './helpers.js'
+import { worked } from '../support/worked.js'
 import { LAYOUTS } from './plan-layouts.js'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -146,7 +147,7 @@ describe('a distance that is not a run of this runner is never read as one', () 
   const WEEK = ['w1 Tue 7km', 'w1 Sun 15km']
   const CASES = {
     'two groups on one line': [['Sun: A group 15, B group 11', 'w1 Sun -'], ['Sun 11/15 km (B/A)', 'w1 Sun -'], ['Week 1: Tue A 9 km / B 6 km, Sun A 15 km / B 11 km', 'w1 Tue -', 'w1 Sun -'], ['Tue Group 1 9 km, Group 2 6 km', 'w1 Tue -'],
-      ['Sun 15 km (beginners 11 km)', 'w1 Sun -'], ['Sun 11-15 km depending on group', 'w1 Sun -'], ['Improvers / Advanced\nSun 11/15 km', 'w1 -', 'w1 Sun -'], ['Sun 11/15 km', 'w1 Sun 11km', 'w1 Sun 15km'], ['Sun 15 km with the A group', 'w1 Sun 15km'],
+      ['Sun 15 km (beginners 11 km)', 'w1 Sun -'], ['Sun 11-15 km depending on group', 'w1 Sun -'], ['Improvers / Advanced\nSun 11/15 km', 'w1 -', 'w1 Sun -'], ['Sun 11/15 km', 'w1 Sun -'], ['Sun 15 km with the A group', 'w1 Sun 15km'],
       ['Thu - 2k w/u, 4 x 1k, 2k c/d', 'w1 Thu -'], ['Sat 4 km am / 9 km pm', 'w1 Sat 4km', 'w1 Sat 9km']],
     'a name for each distance': [['Sun: Ola 11 km, Per 15 km', 'w1 Sun -'], ['Sun 11 km (half) / 15 km (full)', 'w1 Sun -'], ['Sun: Blue 9 km, Black 13 km', 'w1 Sun -'], ['Sun: Trail 9 km, Road 4 km', 'w1 Sun 9km', 'w1 Sun 4km'], ['Sun: Ola 15 km', 'w1 Sun 15km']],
     'a plan for each group under its heading': [['HALF GROUP\nWeek 1: Sun 11 km\nMARATHON GROUP\nWeek 1: Sun 17 km', 'w1 -', 'w1 Sun -', 'w1 -', 'w1 Sun -'], ['10K GROUP\nSun 9 km\nHALF MARATHON GROUP\nSun 13 km', 'w1 -', 'w1 Sun -', 'w1 -', 'w2 Sun -'],
@@ -163,7 +164,7 @@ describe('a distance that is not a run of this runner is never read as one', () 
     'how much more, and how far away': [['Sun 15 km, 2 km further than last time', 'w1 Sun 15km'], ['Sun 2 km longer than last week', 'w1 Sun -'], [under('Add 2 km each week'), ...WEEK, 'w1 -'], ['Sun 15 km, parking 2 km away', 'w1 Sun 15km'], ['Sun 15 km, sum 31 km, +3 km from last week', 'w1 Sun 15km']],
     'laps, twice, and there and back': [['Sun 3 laps of the lake (4 km each)', 'w1 Sun -'], ['Tue & Thu 7 km each', 'w1 Tue 7km', 'w1 Thu 7km'], ['Sun 7 km twice', 'w1 Sun -'], ['Sun 7 km (x2)', 'w1 Sun -'], ['Sun 7 km out, 7 km back', 'w1 Sun -']],
     'one of two': [['Thu 10 km steady, or 8 km if the legs are heavy', 'w1 Thu 10km'], ['Sat 13 km or Sun 15 km', 'w1 Sat -', 'w1 Sun -'], ['Sun 13 km, or 15 km', 'w1 Sun 15km'], ['Sun 13 km - 15 km', 'w1 Sun 15km'], ['Sun 17 km, cut to 13 km', 'w1 Sun -']],
-    'laps and their sum': [['Sat 3 loops = 12 km', 'w1 Sat 12km'], ['Sat 4 rounds of 2 km = 8 km', 'w1 Sat 8km'], ['Sun 2 laps of 5 km, total 10 km', 'w1 Sun 10km'], ['Sun 2 loops, 6 km loop', 'w1 Sun -'], ['Sun 12 km (2 laps)', 'w1 Sun 12km'], ['Sun 3 laps, 12 km', 'w1 Sun 12km'], ['Sun 2 loops of 6 km', 'w1 Sun -']],
+    'laps and their sum': [['Sat 3 loops = 12 km', 'w1 Sat 12km'], ['Sat 4 rounds of 2 km = 8 km', 'w1 Sat 8km'], ['Sun 2 laps of 5 km, total 10 km', 'w1 Sun 10km'], ['Sun 2 loops, 6 km loop', 'w1 Sun -'], ['Sun 12 km (2 laps)', 'w1 Sun 12km'], ['Sun 3 laps, 12 km', 'w1 Sun 12km'], ['Sun 2 loops of 6 km', 'w1 Sun -'], ['Sun 5 laps of the 2 km park circuit', 'w1 Sun -'], ['Sun 3 laps of the 3.5 km loop (10.5 km)', 'w1 Sun 10.5km'], ['Sun 5 rounds of the lake, each round 2.2 km', 'w1 Sun -'], ['Sun 2-3 laps of 4 km', 'w1 Sun -']],
     'a total before its parts': [['Tue 9 km total: 2 km easy, 5 km tempo, 2 km easy', 'w1 Tue 9km'], ['Tue 9 km total: 3 km easy, 6 km steady', 'w1 Tue 9km'], ['Tue 9 km total: 7 km tempo', 'w1 Tue 9km'], ['Tue total 9 km: 2 km easy, 5 km tempo', 'w1 Tue 9km'], ['Tue 2 km easy, 5 km tempo, 9 km total', 'w1 Tue 9km'], ['Week 1: 30 km total: Tue 5 km, Sun 17 km', 'w1 -', 'w1 Tue 5km', 'w1 Sun 17km']],
     'a distance that is added to another': [['Week 1: Sun 15 km\nWeek 2: Sun +2 km', 'w1 Sun 15km', 'w2 Sun -'], ['Sun 14 km, +2 km jog', 'w1 Sun 14km', 'w1 Sun -'], ['Sun 14 km + 2 km', 'w1 Sun 14km', 'w1 Sun 2km'], ['Sun 20 km +300 m', 'w1 Sun 20km']],
     'two routes': [['Two routes every week, one short and one long.\nSun: 9 km and 17 km', 'w1 -', 'w1 Sun -'], ['Sun: two routes, 9 km and 15 km', 'w1 Sun -']],
@@ -264,9 +265,9 @@ describe('a distance that is not a run of this runner is never read as one', () 
       const text = `Week 1\nTue 5 km\n${piece.repeat(MAX_CHARS)}`.slice(0, MAX_CHARS)
       const tries = []
       do {
-        const started = performance.now()
+        const started = worked()
         readPlan(text)
-        tries.push(Math.round(performance.now() - started))
+        tries.push(Math.round(worked() - started))
       } while (tries.at(-1) >= 500 && tries.length < 3)
       assert.ok(tries.at(-1) < 500, `${JSON.stringify(piece)}: ${tries.join(', ')} ms`)
     }
@@ -284,9 +285,9 @@ describe('the newer layouts are not slow', () => {
         // As in plan-read.test.js: slow code is slow each time, a busy machine is not.
         const tries = []
         do {
-          const started = performance.now()
+          const started = worked()
           readPlan(text)
-          tries.push(Math.round(performance.now() - started))
+          tries.push(Math.round(worked() - started))
         } while (tries.at(-1) >= 500 && tries.length < 3)
         assert.ok(tries.at(-1) < 500, `${JSON.stringify(before + piece)}: ${tries.join(', ')} ms`)
       }
@@ -311,11 +312,11 @@ describe('a plan copied out of a chat or a mail', () => {
     'deleted, media and notices': ['04/01/2027, 09:10 - Coach Kim created group "Half 21 km"\n04/01/2027, 09:12 - Dee: You deleted this message\n04/01/2027, 09:12 - Dee: <Media omitted>\n04/01/2027, 09:13 - Dee: Forwarded\nTue 5 km\nSun 12 km <This message was edited>', PLAN],
     'lost line breaks': ['[09:12, 04/01/2027] Coach: Tue 5 km [09:13, 04/01/2027] Coach: Sun 12 km', PLAN],
     'what others ask and tell': ['[09:12, 04/01/2027] Coach: Can you do this?\nTue 5 km\nSun 12 km\n[09:15, 04/01/2027] Jo: Can I do 10 km instead?\n[09:16, 04/01/2027] Al: Did 7 km today\n[09:17, 04/01/2027] Al: 10', [...PLAN, 'w1 -', 'w1 -', 'w1 -']],
-    'a mail and its marks': ['Thanks!\n\nOn Mon, 4 Jan 2027 at 09:12, Dana Field\n<dana@example.com> wrote:\n> Tue 5 km\n> Sun 12 km', ['w1 -', ...PLAN]],
+    'a mail and its marks': ['Thanks!\n\nOn Mon, 4 Jan 2027 at 09:12, Dana Field\n<dana@example.com> wrote:\n> Tue 5 km\n> Sun 12 km', PLAN],
     'a German mail': ['Am Mo., 4. Jan. 2027 um 09:12 Uhr schrieb Uta <u@example.com>:\n> Di 5 km\n> So 12 km', PLAN],
     'the head of a mail': ['From: Erik <erik@example.com>\nSent: 4 January 2027 09:12\nTo: Jo\nSubject: Plan 10 km race\n\nTue 5 km\nSun 12 km', PLAN],
-    'names that read like a plan': ['04/01/2027, 18:02 - Coach 10K: This week:\nTue 5 km\n04/01/2027, 18:03 - Sunday Long Run: Hi all\n04/01/2027, 18:04 - Week 5 Crew: Sun 12 km', [...PLAN.slice(0, 1), 'w1 -', ...PLAN.slice(1)]],
-    'weeks from two senders': ['04/01/2027, 18:02 - Petra: Hi\nWeek 1\nTue 6 km\n04/01/2027, 18:02 - Uwe: Week 2\nTue 6 km', ['w1 -', 'w1 Tue 6km', 'w2 Tue 6km']],
+    'names that read like a plan': ['04/01/2027, 18:02 - Coach 10K: This week:\nTue 5 km\n04/01/2027, 18:03 - Sunday Long Run: Hi all\n04/01/2027, 18:04 - Week 5 Crew: Sun 12 km', PLAN],
+    'weeks from two senders': ['04/01/2027, 18:02 - Petra: Hi\nWeek 1\nTue 6 km\n04/01/2027, 18:02 - Uwe: Week 2\nTue 6 km', ['w1 Tue 6km', 'w2 Tue 6km']],
     'a name that is a number': ['[04/01/2027, 18:02] 42: Week 1: Tue 6 km\n[11/01/2027, 18:02] 42: Week 2: Tue 7 km', ['w1 Tue 6km', 'w2 Tue 7km']],
     'a name with a colon': ['[04/01/2027, 18:02] Team: Anna: Week 1: Tue 6 km\n[11/01/2027, 18:02] Team: Anna: Week 2: Tue 7 km', ['w1 Tue 6km', 'w2 Tue 7km']],
     'a date behind the name': ['Petra — 04/01/2027 09:12\nTue 5 km\nSun 12 km\nJo — 04/01/2027 09:14\n6.2 km done!!\nBen — 04/01/2027 09:15\n:+1:', [...PLAN, 'w1 -', 'w1 -']],
@@ -323,16 +324,41 @@ describe('a plan copied out of a chat or a mail', () => {
     'a French stamp': ['04/01/2027 à 18:02 - Élodie: Mardi 5 km\n04/01/2027 à 18:03 - Élodie: Dimanche 12 km', PLAN],
     'a plan under a greeting': ['04.01.27, 18:02 - Jörg Müller: Hallo, hier der Plan:\nDienstag 5 km\nSonntag 12 km', ['w1 -', ...PLAN]],
     'the head of a message': ['From: Petra (+49 151 98765432)\nSent: Mon, 4 Jan 2027 18:02:11 +0100\n\nTue 5 km\nSun 12 km', PLAN],
+    'a name like a week': ['[05/01/2027 14:07:07] Week 3: Tue 5 km\nSun 12 km', PLAN],
+    'a name like a day': ['[05/01/2027 14:07:07] Fri: Morning all\nTue 5 km\nSun 12 km', PLAN],
+    'a name like a run': ['[05/01/2027 14:07:07] Saturday 15 km: Next block\nTue 5 km\nSun 12 km', ['w1 -', ...PLAN]],
+    'a name like a run above its message': ['Saturday 15 km, [6 Jan 2027 at 07:01:07]:\nTue 5 km\nSun 12 km', PLAN],
+    'weeks and no names': ['[04/01/2027, 18:02] Week 1: Tue 5 km\n[11/01/2027, 18:02] Week 2: Sun 12 km', ['w1 Tue 5km', 'w2 Sun 12km']],
+    'what is said about a run': ['[05/01/2027, 07:31] Petra: Tue 5 km, Sun 12 km\n[05/01/2027, 07:35] Uwe: Sunday 12 km is too much for me\n[05/01/2027, 07:36] Uwe: only 8 km for me on Sunday sorry\n[05/01/2027, 07:37] Petra: 18 km is for later', [...PLAN, 'w1 -', 'w1 -', 'w1 -']],
+    'a plan with a word about its runs': ['[05/01/2027, 07:31] Petra: Tue 5 km is enough\nSun 12 km for me and you', PLAN],
+    'a name with a colon before its stamp': ['Trainer: Petra (05/01/2027, 20:14): Hello\nTrainer: Petra (05/01/2027, 20:15): Tue 5 km\nTrainer: Petra (05/01/2027, 20:16): Sun 12 km', PLAN],
+    'a link that ends like a run': ['[05/01/2027, 07:31] Petra: Tue 5 km https://example.org/r/15km\n[05/01/2027, 07:32] Petra: Sun 12 km (www.example.org/10k)', PLAN],
+    'a name with nothing under it': ['Petra — 04/01/2027 09:12\nTue 5 km\nSun 12 km\nUwe — 04/01/2027 09:14', PLAN],
+    'a day and its number in two messages': ['[05/01/2027, 07:31] Petra: Tue\n[05/01/2027, 07:31] Petra: 5\n[05/01/2027, 07:32] Petra: Sun 12 km', PLAN],
+    'a name with no colon': ['[05/01 07:31] Petra Schmid\nTue 5 km\nSun 12 km\n[05/01 07:45] Uwe Hahn\nok', [...PLAN, 'w1 -']],
+    'a name behind a day and a time': ['[Tuesday 07:31] Petra Schmid\nTue 5 km\nSun 12 km', PLAN],
+    'the time, the name and the message in columns': ['2027/01/05(Tue)\n07:31\tPetra\tTue 5 km\n07:32\tPetra\tSun 12 km', PLAN],
+    'the date behind the name in brackets': ['Petra (1/5/2027 7:31:02 AM): Tue 5 km\nPetra (1/5/2027 7:31:42 AM): Sun 12 km', PLAN],
+    'the time behind the name': ['PETRA 7:31 AM: Tue 5 km\nPETRA 7:32 AM: Sun 12 km', ['w1 Tue 5km', 'w1 Sun 12km']],
+    'the name above and the time below': ['Petra Schmid\nTue 5 km\nSun 12 km\nJan 05, 2027 7:31 am\nUwe Hahn\nok\nJan 05, 2027 7:32 am', [...PLAN, 'w1 -']],
+    'the time in brackets behind the name': ['Petra Schmid  [7:31 AM]\nTue 5 km\nSun 12 km', PLAN],
+    'a phone number under a mail': ['From: Petra <petra@example.org>\nSent: 5 January 2027 07:31\n\nTue 5 km\nSun 12 km\n\n+49 170 98765432\nPetra Schmid | Running Club | 020 9876 5018', PLAN],
     'the same plan quoted once more': ['Tue 5 km\nSun 12 km\n\nOn Mon, 4 Jan 2027 at 09:12, Jo wrote:\n> Tue 5 km\n> Sun 12 km', PLAN],
   }
   for (const [name, [text, rows]] of Object.entries(CASES)) test(name, () => {
     assert.deepEqual(show(text), rows)
-    for (const row of readPlan(text).rows) assert.doesNotMatch(row.text, /98765|09:1|18:0|2027|@|Coach|Olga|Petra|Uwe|Jörg|Élodie|Crew/)
+    for (const row of readPlan(text).rows) assert.doesNotMatch(row.text, /98765|09:1|18:0|2027|@|Coach|Olga|Petra|Uwe|Hahn|Schmid|PETRA|Jörg|Élodie|Crew|http|www/)
   })
 
   test('the place of a run is still that in the pasted text', () => {
     const text = '\u200e[04/01/27, 9:12:33\u202fPM] Coach: Tue 5 km\n> Sun 12 km'
     assert.deepEqual(readPlan(text).rows.map((row) => text.slice(...row.at)), ['5 km', '12 km'])
+  })
+
+  test('a run with its hour in brackets, or beside a time, is no message', () => {
+    assert.deepEqual(show('[Monday 06:30] 7 km easy\n[Saturday 08:00] 16 km long'), ['w1 Mon 7km', 'w1 Sat 16km'])
+    assert.deepEqual(show('Sat 15 km, [09/01/2027 08:00]\nSun 5 km, [10/01/2027 08:00]').filter((row) => !row.endsWith('-')), ['w1 Sat 15km', 'w1 Sun 5km'])
+    assert.deepEqual(show('[04/01/2027, 18:02] Mon: 7 km\n[06/01/2027, 18:02] Wed: 9 km'), ['w1 Mon 7km', 'w1 Wed 9km'])
   })
 
   test('a calendar is no chat', () => {
@@ -345,9 +371,9 @@ describe('a plan copied out of a chat or a mail', () => {
     const random = seeded(27)
     const pick = (list) => list[Math.floor(random() * list.length)]
     const STAMPS = [(d, n) => `[09:12, 0${d}/01/2027] ${n}: `, (d, n) => `\u200e[0${d}/01/27, 9:12:33\u202fPM] ${n}: `, (d, n) => `0${d}/01/2027, 09:12 - ${n}: `, (d, n) => `0${d}.01.27, 18:02 - ${n}: `, (d, n) => `1/${d}/27, 9:12\u202fAM - ${n}: `, (d, n) => `2027-01-0${d} 18:02 - ${n}: `, (d, n) => `[2027-01-0${d}, 9:12:33 a.m.] ${n}: `, (d, n) => `${n}, [0${d}.01.2027 09:12]\n`, (d, n) => `${n} — 0${d}/01/2027 09:12\n`]
-    const NAMES = ['Coach Priya', '+91 98765 43210', '+1 (555) 010-7788', 'Ravi 21K', 'Coach 10K', 'Sun Li', 'Tim (Run Club)', 'May', 'Mo', 'Di', 'K', 'Sun', '42', '~ Anna', 'Team 5 km', 'Long Run Crew', 'Week 5 Crew', 'Sunday Long Run', 'Half Marathon 21', 'Run Club 2027', 'Tuesday Club', 'Will']
+    const NAMES = ['Coach Priya', '+91 98765 43210', '+1 (555) 010-7788', 'Ravi 21K', 'Coach 10K', 'Sun Li', 'Tim (Run Club)', 'May', 'Mo', 'Di', 'K', 'Sun', '42', '~ Anna', 'Team 5 km', 'Long Run Crew', 'Week 5 Crew', 'Sunday Long Run', 'Half Marathon 21', 'Run Club 2027', 'Tuesday Club', 'Will', 'Week 3', 'Fri', 'Tuesday 7pm', 'Parkrun 10', 'Lun']
     const OTHERS = ['Tom', 'Jo', 'Ben', 'Ravi 5K']
-    const TALK = ['Good morning team', '<Media omitted>', 'This message was deleted', 'Did 7 km today', 'Can I do 9 km instead?', 'Call me at 18:30', 'see you at 7.30', 'Call 0170 5551234', '👍', 'haha', '6.2 km done!!', 'me too, 7 km']
+    const TALK = ['Good morning team', '<Media omitted>', 'This message was deleted', 'Did 7 km today', 'Can I do 9 km instead?', 'Call me at 18:30', 'see you at 7.30', 'Call 0170 5551234', '👍', 'haha', '6.2 km done!!', 'me too, 7 km', 'Sunday 14 km is too much for me', 'only 8 km for me on Sunday sorry', 'https://example.org/15km']
     const HEADS = ['', '', 'Hi all, here is the plan:\n', 'This week:\n', 'Plan\n']
     const BODY = [(w, runs) => [`Week ${w}: ${runs.join(', ')}`], (w, runs) => [`*Week ${w}*\n${runs.join('\n')}`], (w, runs) => [`${pick(HEADS)}Week ${w}\n${runs.join('\n')}`], (w, runs) => [`Week ${w}`, ...runs], (_, runs) => runs]
     for (let i = 0; i < 1000; i++) {
@@ -367,5 +393,249 @@ describe('a plan copied out of a chat or a mail', () => {
     assert.deepEqual(show('Mon 5.00\nWed 8.00\nSun 14 km'), ['w1 Mon 5km', 'w1 Wed 8km', 'w1 Sun 14km'])
     assert.deepEqual(show('Sat 9 Jan, 9.00 km\nSun 10 Jan, 12 km'), ['w1 9 January 9km', 'w1 10 January 12km'])
     assert.deepEqual(show('Sat 9 Jan 9.00\nSun 10 Jan 12.50'), ['w1 9 January 9', 'w1 10 January 12.5'])
+  })
+})
+
+describe('what others say between the messages of a plan', () => {
+  const runs = (text) => readPlan(text).rows.filter((row) => row.dist !== null).map((row) => `w${row.week} ${DAYS[row.dow] ?? '-'} ${row.dist}`)
+  const STAMPS = [(name, min) => `${name} (05/01/2027, 07:${min}): `, (name, min) => `[05/01/2027, 07:${min}] ${name}: `, (name, min) => `05/01/2027, 07:${min} - ${name}: `]
+
+  test('a remark is no run, whoever sends the plan', () => {
+    for (const said of ['meet 6.45 by the bridge', '5k on Saturday was a PB', 'Saturday I can only do 5 km', "I can't run 5 km on Saturday", 'warm up took me 3 km']) for (const at of STAMPS) {
+      assert.deepEqual(runs(`${at('Rita', 10)}Week 1\nMon 6 km\n${at('Olaf', 11)}${said}\n${at('Rita', 12)}Wed 7 km\nSun 12 km`), ['w1 Mon 6', 'w1 Wed 7', 'w1 Sun 12'], said)
+    }
+    for (const at of STAMPS) assert.deepEqual(runs(`${at('Rita', 10)}Week 1\nMon 6 km\n${at('Olaf', 11)}away 12-15 Jan\n${at('Rita', 12)}Wed 7 km\nSun 12 km\n${at('Olaf', 13)}2 more weeks!`), ['w1 Mon 6', 'w1 Wed 7', 'w1 Sun 12'])
+  })
+
+  test('a second person who sends runs of the plan is read', () => {
+    for (const at of STAMPS) {
+      assert.deepEqual(runs(`${at('Rita', 10)}Mon 6 km\n${at('Olaf', 11)}Wed 7 km\n${at('Rita', 12)}Sun 12 km`), ['w1 Mon 6', 'w1 Wed 7', 'w1 Sun 12'])
+      assert.equal(runs(`${at('Rita', 10)}10 Jan\n14 km\n${at('Olaf', 11)}17 Jan\n16 km`).length, 2)
+    }
+  })
+})
+
+describe('a word and 1, 2, 3 over the days of a plan', () => {
+  const runs = (text) => readPlan(text).rows.filter((row) => row.dist !== null).map((row) => `w${row.week} ${DAYS[row.dow] ?? '-'} ${row.dist}`)
+  const PLAN = ['w1 Tue 5', 'w1 Sun 12', 'w2 Tue 6', 'w2 Sun 13']
+  // Some are words for a week that we know, the rest are words that we do not.
+  const WORDS = ['Hafta', 'HAFTA', 'हफ्ता', 'सप्ताह', 'Semana', 'Semaine', 'Woche', 'Settimana', 'Viikko', 'Blok', 'Semn', 'Etapa', 'Zqx', 'Zqx abc']
+
+  test('they are weeks, and the number is no distance', () => {
+    for (const word of WORDS) for (const unit of [' km', '']) {
+      const text = [1, 2].map((n) => `${word} ${n}@Tue ${4 + n}${unit}#Sun ${11 + n}${unit}`)
+      for (const [at, and] of [['\n', '\n'], [': ', ', '], [' - ', ', '], [' ', ', '], [':\n', '\n']]) assert.deepEqual(runs(text.join('\n').replaceAll('@', at).replaceAll('#', and)), PLAN, `${word}${at}${unit}`)
+    }
+    assert.deepEqual(runs('S1: Tue 5 km, Sun 12 km\nS2: Tue 6 km, Sun 13 km'), PLAN)
+    assert.deepEqual(runs('1. Hafta\nTue 5 km\nSun 12 km\n2. Hafta\nTue 6 km\nSun 13 km'), PLAN)
+    assert.deepEqual(runs('हफ्ता १\nमंगलवार 5 km\nरविवार 12 km\nहफ्ता २\nमंगलवार 6 km\nरविवार 13 km'), PLAN)
+    assert.deepEqual(runs('Hafta\tTue\tSun\n1\t5 km\t12 km\n2\t6 km\t13 km'), PLAN)
+  })
+
+  test('where nothing says what they are, the number is still no distance', () => {
+    assert.deepEqual(runs('Lauf 1: 5 km\nLauf 2: 6 km'), ['w1 - 5', 'w1 - 6'])
+    assert.deepEqual(runs('Etapa 1\n5 km\n8 km\nEtapa 2\n6 km\n9 km'), ['w1 - 5', 'w1 - 8', 'w1 - 6', 'w1 - 9'])
+    assert.deepEqual(runs('Blok 3: Tue 5 km, Sun 12 km'), ['w1 Tue 5', 'w1 Sun 12'])
+    assert.deepEqual(runs('Fase 1\nWeek 1: Tue 5 km\nWeek 2: Tue 6 km\nFase 2\nWeek 3: Tue 7 km'), ['w1 Tue 5', 'w2 Tue 6', 'w3 Tue 7'])
+    assert.deepEqual(runs('Niveau 1\nTue 5 km\nNiveau 2\nTue 9 km'), [])
+  })
+
+  test('a run that stands like a heading is still a run', () => {
+    assert.deepEqual(runs('Easy 1\nEasy 2\nEasy 3').length, 3)
+    assert.deepEqual(runs('Tue 1\nWed 2\nThu 3'), ['w1 Tue 1', 'w1 Wed 2', 'w1 Thu 3'])
+  })
+
+  test('the place of a run is still that in the pasted text', () => {
+    const text = 'हफ्ता 1: Tue 5 km, Sun 12 km\nZqx 2\nBlok 3: Tue 6 km'
+    assert.deepEqual(readPlan(text).rows.filter((row) => row.dist !== null && row.unit).map((row) => text.slice(...row.at)).filter((said) => /km/.test(said)), ['5 km', '12 km', '6 km'])
+  })
+})
+
+describe('a run is not read shorter than it is', () => {
+  const show = (text) => readPlan(text).rows.map((row) => `w${row.week} ${DAYS[row.dow] ?? ''} ${row.dist === null ? '-' : row.dist + (row.unit ?? '')}`.replace('  ', ' '))
+  const TOTALS = {
+    'a total beside one part': ['5 km threshold, total 7 km', 'total 7 km, 5 km strides', '5 km tempo (7 km total)', '5 km tempo. Total: 7 km', '5 km tempo = 7 km', '5 km tempo, 7 km in all', '5 km tempo, 7 km all together', '5 km tempo, 7 km altogether', '5 km tempo, 7 km all in', '5 km tempo, 7 km overall', '5 km tempo, 7 km incl. warm up', '5 km tempo, 7 km with warm up and cool down', '5 km tempo, insgesamt 7 km', '5 km tempo, gesamt 7 km', '5 km seuil, 7 km au total', '5 km ritmo, 7 km en total', '5 km tempo, 7 km in totaal'],
+    'the whole before its part': ['7 km incl. 5 km tempo', '7 km including 5 km tempo', '7 km, of which 5 km tempo', '7 km, davon 5 km Tempo', '7 km dont 5 km seuil'],
+    'the whole before all its parts': ['7 km tempo: 1 km warm up, 5 km at pace, 1 km cool down', '7 km tempo, 1 km warm up, 5 km at pace, 1 km cool down', '7 km progression. 1 km warm up, 5 km steady, 1 km cool down', '7 km - 1 km warm up, 5 km hard, 1 km cool down', '7 km tempo: 2 km warm up, 4 km at pace', '7 km tempo: 2 km warm up', '7 km with 1 km warm up, 5 km hard, 1 km cool down', '7 km as warm up 1 km, 5 km hard, 1 km cool down', '7 km = 1 km + 5 km + 1 km'],
+    'laps of a length, with all of them': ['2 laps of the 3.5 km loop, 7 km', '2 laps of the 3.5 km loop (7 km)', '2 laps of 3.5 km, total 7 km', '2 laps of 3.5 km = 7 km'],
+  }
+  for (const [name, texts] of Object.entries(TOTALS)) test(name, () => {
+    for (const text of texts) assert.deepEqual([show(`Tue ${text}`), show(`Tue ${text}\nSun 12 km`)], [['w1 Tue 7km'], ['w1 Tue 7km', 'w1 Sun 12km']], text)
+  })
+
+  test('parts are never added', () => {
+    const PARTS = ['1 km WU, 5 km tempo, 1 km CD', '1 km warm up + 5 km tempo + 1 km cool down', '1 km warm up, then 5 km tempo, then 1 km cool down', 'warm up: 1 km; main: 5 km at 5:00/km; cool down: 1 km', '1 km warm up, 6 km alternating 1 km fast 1 km slow', '1 km warm up, 5 km as 2 km easy, 3 km hard, 1 km cool down', '1 km warm up, 5 km tempo (last 2 km fast), 1 km cool down', '2 km warm up, 5 km tempo']
+    for (const text of [...PARTS, '2 km warm up included, 10 km', '2 km warm up, 6 km tempo, 14 km on Sunday', '2 km warm up, 6 km tempo; week 32 km', '2 km WU + 5 km tempo + 2 km CD']) for (const after of ['', '\nSun 12 km']) {
+      const rows = readPlan(`Tue ${text}${after}`).rows
+      assert.deepEqual([rows[0].dist, rows[0].why], [null, 'Several parts and no total distance. Write the total, such as “9 km total”.'], text)
+      assert.ok(rows.slice(1).every((row) => row.dist === 12), text)
+    }
+    assert.deepEqual(show('Tue 2 km WU, 5 km tempo, 2 km CD, 9 km total'), ['w1 Tue 9km'])
+    for (const sun of ['', '\nSunday\n18 km']) assert.deepEqual(show(`Tuesday\n12 km\n3 km warm up, 6 km tempo, 3 km cool down${sun}`).filter((row) => !row.endsWith('-')), ['w1 Tue 12km', ...(sun ? ['w1 Sun 18km'] : [])])
+  })
+
+  test('a part of a run is not read as the run', () => {
+    for (const text of ['5 km at threshold, 3 km warm up, 2 km warm down', '5 km at threshold with 3 km warm up and 2 km warm down', '5 km threshold (3 km up, 2 km down)', 'Tempo 6 km + 2 km WU + 2 km CD', '7 km tempo plus warm up and cool down', '7 km tempo + 15 min warm up', 'warm up 15 min, 5 km tempo, cool down 10 min', '16 km easy into 8 km MP', '16 km easy, then 8 km at marathon pace', 'first 3 km easy, next 5 km steady, last 2 km easy',
+      '2 km @ 5:30/km x 3', '3 km easy + 4 x 600 m', '2 miles + 4 x (1 mile T, 1 min rest) + 2 miles', '400 m, 800 m, 1200 m, 800 m, 400 m', '18/20 km', '300 km drive', "80% of last week's 20 km"]) assert.deepEqual(show(`Tue ${text}`), ['w1 Tue -'], text)
+    for (const [text, n] of [['10 km with 2 km warm up and 2 km cool down', 10], ['10 km, first 2 km as warm up', 10], ['10 km tempo incl. 2 km warm up', 10], ['10 km tempo: 2 km warm up', 10], ['10 km (2 WU + 6 T + 2 CD)', 10], ['10 km = 2 km warm up + 6 km tempo + 2 km cool down', 10], ['10 km + 6 x 100 m strides', 10], ['3 km easy (10 km total today)', 10], ['10 km race (15 km total with WU and CD)', 15]]) assert.deepEqual(show(`Tue ${text}`), [`w1 Tue ${n}km`], text)
+    assert.deepEqual(show('Tue 8 km easy, 32 km so far this week').slice(0, 1), ['w1 Tue 8km'])
+    assert.deepEqual(readPlan('Tue 16 km - up 2 km from last week').rows.filter((row) => row.dist !== null).map((row) => row.dist), [16])
+  })
+
+  const read = (text) => show(text).filter((row) => !row.endsWith('-'))
+
+  test('a warm-up or a cool-down takes no other run away', () => {
+    const cases = [
+      ['Run 11 km\nCool down 2 km\nRun 14 km', ['w1 11km', 'w1 14km']],
+      ['Week 2\nEasy 6 km\nWarm up 2 km, 6x400m, cool down 2 km\nLong 14 km', ['w2 6km', 'w2 14km']],
+      ['Run 6 km\nWarm up 2 km\nTempo 5 km\nCool down 2 km\nRun 15 km', ['w1 6km', 'w1 15km']],
+      ['Run 6 km\nWarm up 2 km\nTempo 5 km\nRun 15 km', ['w1 6km', 'w1 15km']],
+      ['Run 6 km\nTempo 5 km\nCool down 2 km\nRun 15 km', ['w1 6km', 'w1 15km']],
+      ['Tue 5 km\nCool down 2 km\nLong 14 km', ['w1 Tue 5km', 'w1 14km']],
+      ['Saturday\nLong 14 km\nCool down 2 km', ['w1 Sat 14km']],
+      ['Thursday\nIntervals\nWarm up 2 km\n6x400 m\nCool down 2 km\nSunday\nLong 14 km', ['w1 Sun 14km']],
+      ['Week 1\nEasy 6 km\nWU 2 km, 5 km @ 4:40, CD 2 km\nLong 16 km', ['w1 6km', 'w1 16km']],
+      ['Week 1\nWednesday - 10 km\n- 2 km warm up\n- 6 km at marathon pace\n- 2 km cool down', ['w1 Wed 10km']],
+    ]
+    for (const [text, runs] of cases) assert.deepEqual(read(text), runs, text)
+  })
+
+  test('a sentence over two lines is one sentence', () => {
+    const cases = [
+      ['Week 1\nSun 18 km, the last\n5 km at race pace', ['w1 Sun 18km']],
+      ['Tuesday 5 km, Thursday 5 km and Sunday\n10 km.', ['w1 Tue 5km', 'w1 Thu 5km', 'w1 Sun 10km']],
+      ['On Tuesday run 6 km easy. On Thursday\nrun 8 km.', ['w1 Tue 6km', 'w1 Thu 8km']],
+      // Here the days stand after their runs, and nothing is missing at the end of the line.
+      ['Run 5 km on Tue, 12 km on Sun\n6 km easy', ['w1 Tue 5km', 'w1 Sun 12km', 'w1 6km']],
+    ]
+    for (const [text, runs] of cases) assert.deepEqual(read(text), runs, text)
+  })
+
+  test('a goal is no run of the week it stands under', () => {
+    assert.deepEqual(read('Week 7: Sun 28 km\nGoal race: Mumbai Marathon 42.2 km, 16 weeks away'), ['w7 Sun 28km'])
+    assert.deepEqual(read('Week 1: Sun 10 km\nTarget race: City Half Marathon, 8 weeks away'), ['w1 Sun 10km'])
+    assert.deepEqual(read('Week 1\nSun 10 km\nWeek 2\nGoal race: half marathon'), ['w1 Sun 10km', 'w2 21.1km'])
+    assert.deepEqual(read('Week 1: Sun 10 km\nWeek 2: Goal race: half marathon 21.1 km'), ['w1 Sun 10km', 'w2 21.1km'])
+    assert.deepEqual(read('Week 1\nLong run 18 km (3 weeks to go)'), ['w1 18km'])
+  })
+
+  test('days by their first letters, where the line shows that they are days', () => {
+    const cases = [
+      ['W1: T 3 km, W 5 km, Th 3 km, Sat 8 km', ['w1 Tue 3km', 'w1 Wed 5km', 'w1 Thu 3km', 'w1 Sat 8km']],
+      ['Week 1: Th 12 km, Sat 8 km', ['w1 Thu 12km', 'w1 Sat 8km']],
+      ['Week 1: M 5 km, T 6 km, Th 6 km, Sa 12 km', ['w1 Mon 5km', 'w1 Tue 6km', 'w1 Thu 6km', 'w1 Sat 12km']],
+      ['Week 1: Su 14 km, T 5 km, Th 6 km', ['w1 Sun 14km', 'w1 Tue 5km', 'w1 Thu 6km']],
+      ['W 5 Thu 6 km, Sat 8 km', ['w5 Thu 6km', 'w5 Sat 8km']],
+      // T and S can be two days each, and E, T, M, L are kinds of runs.
+      ['Week 1: T 6 km, T 7 km, S 12 km', ['w1 6km', 'w1 7km', 'w1 12km']],
+      ['W1: E 5 km, T 3 km, M 8 km, L 16 km', ['w1 5km', 'w1 3km', 'w1 8km', 'w1 16km']],
+      ['Tue: T 5 km\nThu: T 6 km', ['w1 Tue 5km', 'w1 Thu 6km']],
+      ['Di 5 km, Fr 6 km, Sa 8 km, So 12 km', ['w1 Tue 5km', 'w1 Fri 6km', 'w1 Sat 8km', 'w1 Sun 12km']],
+    ]
+    for (const [text, runs] of cases) assert.deepEqual(read(text), runs, text)
+  })
+
+  test('"Long run every Sunday" above the weeks gives their day', () => {
+    assert.deepEqual(read('Long run every Sunday\nWk 1 - 10 km\nWk 2 - 12 km'), ['w1 Sun 10km', 'w2 Sun 12km'])
+    assert.equal(readPlan('Long run progression (every Sunday)\nWk 1 - 10 km\nWk 2 - 12 km').needsBeside, false)
+    assert.deepEqual(read('Rest every Sunday\nWeek 1: 10 km\nWeek 2: 12 km'), ['w1 10km', 'w2 12km'])
+  })
+
+  test('the technical lines of a calendar are no runs, and are not listed', () => {
+    assert.deepEqual(show('VERSION:2.0\nPRODID:-//Plan 3.0//EN\nSEQUENCE:3\nWeek 1: Sun 10 km'), ['w1 Sun 10km'])
+  })
+
+  test('the distance of another week is an aside, and a name is no race', () => {
+    const runs = (text) => readPlan(text).rows.filter((row) => row.dist !== null).map((row) => row.dist)
+    for (const text of ['Sun 18 km. Next week 20 km.', 'Sun 18 km, was 16 km last week', 'Sun 18 km, up from 16 km last week', 'Sun 18 km, 40 km total with warm ups']) assert.deepEqual(runs(`Week 1\n${text}`), [18], text)
+    for (const text of ['Wed core half', 'Mon stretch full', 'Sat half day']) assert.deepEqual(runs(`Week 1\n${text}`), [], text)
+    assert.deepEqual(runs('Run 1: Mon 5 km\nRun 2: Wed 6 km'), [5, 6])
+    assert.deepEqual(runs('Sun 15 km\nDelhi Half Marathon | Beginner | 2027\nSun 20 km'), [15, 20])
+    assert.deepEqual(runs('Week 1\nTue 6 km drive-in park'), [6])
+  })
+
+  test('parts of which one is not written are not added', () => {
+    for (const text of ['2 km warm up, 5 km tempo, cool down', '2 km WU, 10 min tempo, 2 km CD', '2 km WU, 4 x 1 km, 2 km CD', '5 km tempo + 2 km WU/CD', '10 km tempo, 2 km warm up', '5 km tempo, 2 km cool down', '9 km tempo: 3 km warm up, 6 km at pace, 2 km cool down', '10 km warm up 2 km, 6 km tempo, 2 km cool down', '2 km warm up, 5 km as 4 km easy, 3 km hard', 'a few laps of the 2 km loop', '10 laps of 400 m', '2 laps of 3.5 km', 'two laps of the 3.5 km park circuit', '2 times the 3.5 km loop', '3.5 km loop x 2']) assert.deepEqual(show(`Tue ${text}`), ['w1 Tue -'], text)
+  })
+
+  test('parts on lines of their own', () => {
+    const runs = (text) => show(text).filter((row) => !row.endsWith('-'))
+    assert.deepEqual(runs('Tuesday\n2 km easy\n4 km tempo\n2 km easy\nTotal: 8 km\nSunday\n12 km'), ['w1 Tue 8km', 'w1 Sun 12km'])
+    assert.deepEqual(runs('Tue 8 km in all\n- 2 km easy\n- 4 km tempo\n- 2 km easy\nSun 12 km'), ['w1 Tue 8km', 'w1 Sun 12km'])
+    assert.deepEqual(runs('Tue 8 km tempo\n2 km warm up, 4 km at pace, 2 km cool down\nSun 12 km'), ['w1 Tue 8km', 'w1 Sun 12km'])
+    assert.deepEqual(runs('Tuesday\n5 km am\n6 km pm\nTotal: 11 km\nSunday\n12 km'), ['w1 Tue 5km', 'w1 Tue 6km', 'w1 Sun 12km'])
+    assert.deepEqual(runs('Tuesday\n2 km warm up\n4 km tempo\n2 km cool down\nSunday\n12 km'), ['w1 Sun 12km'])
+    assert.deepEqual(runs('Week 1\nTue: Run - Tempo\nWarm up 3 km easy\nMain set 6 km @ 88% threshold\nCool down 2 km easy\nThu: Run - Easy 9 km'), ['w1 Thu 9km'])
+    assert.deepEqual(runs('Wednesday\n- 2 km easy\n- 6 km at marathon pace\n- 2 km easy\nSunday\n- 18 km easy'), ['w1 Sun 18km'])
+    assert.deepEqual(runs('Tue 5 km\nWed I walked 12 km with the dog\nSun 12 km'), ['w1 Tue 5km', 'w1 Sun 12km'])
+  })
+
+  test('no session is read longer than it is written', () => {
+    const random = seeded(2027)
+    const pick = (list) => list[Math.floor(random() * list.length)]
+    const whole = (from, to) => from + Math.floor(random() * (to - from + 1))
+    const WU = ['# warm up', '# WU', 'warm up #', '# easy warm up'], MAIN = ['# tempo', '# at threshold', '# steady', '# at pace', '# hard'], CD = ['# cool down', '# CD', 'cool down #']
+    const NAMES = ['tempo run', 'session', '', 'progression', 'with the group', 'workout']
+    const WHOLE = [(n, name, parts) => `${n} ${name}: ${parts.join(', ')}`, (n, name, parts) => `${n} ${name}, ${parts.join(', ')}`, (n, name, parts) => `${n} ${name}. ${parts.join(', ')}`, (n, name, parts) => `${n} ${name} - ${parts.join(', ')}`, (n, name, parts) => `${n} ${name} (${parts.join(', ')})`, (n, name, parts) => `${n} ${name} with ${parts.join(', ')}`, (n, name, parts) => `${n} ${name} as ${parts.join(', ')}`, (n, name, parts) => `${n} = ${parts.join(' + ')}`, (n, name, parts) => `${n} ${name}\n${parts.join(', ')}`, (n, name, parts) => `total ${n}: ${parts.join(', ')}`]
+    const TOTAL = [(n, parts) => `${parts.join(', ')}, total ${n}`, (n, parts) => `${parts.join(' + ')} (${n} total)`, (n, parts) => `${parts.join(', ')}: ${n} in all`]
+    const ONLY = [(_, parts) => parts.join(', '), (_, parts) => parts.join(' + '), (_, parts) => parts.join(', then ')]
+    const count = { right: 0, unread: 0, fits: 0 }
+    for (let i = 0; i < 1500; i++) {
+      const unit = pick([' km', ' km', ' miles'])
+      const say = (forms, n) => pick(forms).replace('#', n + unit)
+      const [a, b, c] = [whole(1, 3), whole(3, 8), whole(1, 2)]
+      const parts = [say(WU, a), say(MAIN, b), say(CD, c)]
+      const kind = pick(['whole', 'total', 'only'])
+      // The parts fit, fall short or go over.
+      const n = a + b + c + pick([0, 0, 1, -1])
+      const text = kind === 'whole' ? pick(WHOLE)(n + unit, pick(NAMES), parts) : kind === 'total' ? pick(TOTAL)(n + unit, parts) : pick(ONLY)(n, parts)
+      const rows = readPlan(`Week 1\nTue ${text}\nSun 20${unit}`).rows.filter((row) => row.dist !== null && row.dow !== 6)
+      if (kind === 'only') {
+        assert.equal(rows.length, 0, text)
+        continue
+      }
+      for (const row of rows) assert.equal(row.dist, n, text)
+      assert.ok(rows.length < 2, text)
+      count[rows.length ? 'right' : 'unread']++
+      if (n >= a + b + c) count.fits += rows.length ? 0 : 1
+    }
+    assert.equal(count.fits, 0)
+    assert.ok(count.right > 750, JSON.stringify(count))
+  })
+
+  test('the total of a week is no run', () => {
+    for (const total of [', total 23 km', ' (23 km total)', ', 23 km in all', ' = 23 km', ', insgesamt 23 km']) for (const word of ['', ' easy', ' at marathon pace']) {
+      assert.deepEqual(show(`Tue 5 km\nThu 6 km\nSun 12 km${word}${total}`), ['w1 Tue 5km', 'w1 Thu 6km', 'w1 Sun 12km'], word + total)
+    }
+    assert.deepEqual(show('Mon 5 km, total 5 km\nWed 6 km hills, total 11 km\nSat 12 km, total 23 km'), ['w1 Mon 5km', 'w1 Wed 6km', 'w1 Sat 12km'])
+    for (const total of ['total volume 17 km', 'weekly mileage 17 km', '17 km for the week', 'total 17 km', '17 km overall', 'all in all 17 km']) assert.deepEqual(show(`Week 1: Wed 12 km, ${total}\nWeek 2: Wed 12 km, ${total}`), ['w1 Wed 12km', 'w2 Wed 12km'], total)
+    assert.deepEqual(show('Week 1: Wed 12 km tempo, total 17 km'), ['w1 Wed 12km'])
+    assert.deepEqual(show('Mon 4 km tempo\nFri 16 km tempo, 25 km in total'), ['w1 Mon 4km', 'w1 Fri 16km'])
+    assert.deepEqual(show('Tue 4 km at pace, 8 km altogether\nSun 10 km steady. Total 18 km'), ['w1 Tue 8km', 'w1 Sun 10km'])
+    assert.deepEqual(show('Sat relay: each runner does 6 km, team total 24 km'), ['w1 Sat 6km'])
+  })
+
+  test('over many plans no total of a week becomes a run, and hardly a run is too short', () => {
+    const random = seeded(64)
+    const pick = (list) => list[Math.floor(random() * list.length)]
+    const whole = (from, to) => from + Math.floor(random() * (to - from + 1))
+    const DAY = [(p, n) => `${p} km tempo, total ${n} km`, (p, n) => `${p} km hills (${n} km total)`, (p, n) => `${n} km total: ${p} km fast`, (p, n) => `total ${n} km, ${p} km hard`, (p, n) => `${n} km incl. ${p} km at pace`, (p, n) => `${p} km threshold, ${n} km in all`, (p, n) => `${p} km tempo, ${n} km incl. warm up`]
+    const WEEK = [(n) => `, total ${n} km`, (n) => ` (${n} km total)`, (n) => `, ${n} km overall`, (n) => ` = ${n} km`, (n) => `. Total ${n} km`]
+    let [all, short, long, unread] = [0, 0, 0, 0]
+    for (let i = 0; i < 1000; i++) {
+      const runs = pick([[1, 6], [1, 3, 6], [0, 2, 4, 6]]).map((dow, k, days) => [dow, k === days.length - 1 ? whole(10, 18) : whole(6, 10), k === days.length - 1])
+      const sum = runs.reduce((km, [, n]) => km + n, 0)
+      const text = runs.map(([dow, n, isLast]) => `${DAYS[dow]} ${random() < 0.3 ? pick(DAY)(whole(3, n - 2), n) : `${n} km${pick(['', ' easy', ' tempo'])}${isLast && random() < 0.5 ? pick(WEEK)(sum) : ''}`}`).join('\n')
+      const rows = readPlan(text).rows
+      for (const [dow, n] of runs) {
+        const dist = Math.max(...rows.filter((row) => row.dow === dow).map((row) => row.dist ?? 0))
+        all++
+        if (!dist) unread++
+        else if (dist < n) short++
+        else if (dist > n) long++
+      }
+    }
+    assert.equal(long, 0)
+    assert.ok(short <= 0.02 * all && unread <= 0.02 * all, `${short} too short and ${unread} unread of ${all}`)
   })
 })

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildCheck } from '../../src/lib/plancheck.js'
+import { buildCheck as build } from '../../src/lib/plancheck.js'
 import { calendarLines, MAX_FILE, planFromBytes, planFromFile } from '../../src/lib/planfile.js'
+
+// Somebody who ran their longest in the week before the plan. Without that answer the page asks.
+const buildCheck = (asked) => build({ when: '7', ...asked })
 
 // Files that hold a plan. Every one is invented here.
 const bytes = (text) => new TextEncoder().encode(text)

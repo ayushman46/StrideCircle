@@ -20,10 +20,6 @@
   align-items: start;
 }
 
-.check-in-page .rows > .past > * + * {
-  margin-top: 0;
-}
-
 .check-in-page .past .glyph {
   grid-area: 1 / 1 / span 3;
   margin-top: calc((var(--lh-md) - 2rem) / 2);
@@ -69,7 +65,6 @@
 /* Which run the effort question is about, and the way to say it is about none. */
 .check-in-page .about-run {
   margin-bottom: var(--space-3);
-  color: var(--ink-soft);
 }
 
 /* A check-in that stops the answers has the question about a doctor under it, never a one-tap way to remove it. */
@@ -84,8 +79,8 @@
 }
 
 /*
-  A thumb and a few seconds: the choices are taller than a button, the words in them larger, and the chosen one
-  carries a tick as well as its colour. One to ten keeps its own size, so ten still fit in two rows.
+  A thumb and a few seconds: the choices are taller than a button, and the words in them larger. One to ten keeps its
+  own size, so ten still fit in two rows.
 */
 .check-in-page .checkin {
   gap: var(--space-6);
@@ -98,46 +93,8 @@
 }
 
 .check-in-page .checkin .choices:not(.five) .choice span {
-  gap: var(--space-2);
   min-height: calc(var(--control-height) + var(--space-2));
   font-size: var(--text-lg);
-}
-
-.check-in-page .checkin .choice input:checked + span::before {
-  content: '';
-  flex: none;
-  width: 0.35em;
-  height: 0.7em;
-  margin-top: -0.15em;
-  border: solid currentcolor;
-  border-width: 0 2.5px 2.5px 0;
-  transform: rotate(45deg);
-}
-
-.check-in-page .checkin .choices.five .choice input:checked + span::before {
-  content: none;
-}
-
-/* With forced colours the system's own highlight marks the chosen number (components.css): nothing is added to it. */
-@media (forced-colors: none) {
-  .check-in-page .checkin .choices.five .choice input:checked + span {
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-}
-
-/* Past check-ins are a record, not an answer: on the paper, under a hairline, beside the form. */
-.check-in-page .aside > .card {
-  padding: var(--space-5) var(--space-1) 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.check-in-page .aside > .card:first-child {
-  padding-top: var(--space-2);
-  border-top: 0;
 }
 
 @media (min-width: 65rem) {

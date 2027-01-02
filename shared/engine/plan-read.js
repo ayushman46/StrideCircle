@@ -35,7 +35,7 @@ const METRES = set('m metre metres meter meters')
 const TIMES = set('min mins minute minutes h hr hrs hour hours sec secs s second seconds')
 const REST = set('rest off')
 // These have distances of their own: "bike 30 km" is no run. "10 km run/walk" is one.
-const MOVES = set('bike biking cycle cycling ride swim swimming row rowing walk walking hike hiking elliptical cross xt crosstrain crosstraining')
+const MOVES = set('biked cycled swam rode walked hiked bike biking cycle cycling ride swim swimming row rowing walk walking hike hiking elliptical cross xt crosstrain crosstraining')
 // These have none, so a distance beside one is a run: "5 km easy + strength".
 const STILL = set('yoga pilates strength gym weights')
 const RUNNING = set('run runs running jog jogging parkrun')
@@ -54,6 +54,12 @@ const PACE = set('pace effort')
 // After a distance these say how it is run ("6 km tempo"). After "at" the distance names a pace ("at 10k tempo").
 const PACE_IF_AT = set('tempo speed')
 const TOTAL = set('altogether subtotal tot ttl vol σ gesamt summe total totals totalling totaling overall sum mileage volume')
+// The same in other languages, and "5 km tempo, 9 km all in". Alone beside a day they say nothing about a week: "9 km insgesamt" is a run.
+const TOTAL_ABROAD = set('insgesamt totaal totale totaux yhteensä totalt')
+const IN_TOTAL = set('in au en al no im i')
+// A distance with one of these is a part of a run far more often than all of it.
+const HARD = set('tempo threshold schwelle schwellentempo seuil umbral soglia ritmo fast faster quick brisk hard pace mp hmp gmp lt steady hill hills hilly strides fartlek progression zügig flott schnell vlot snel rapide rapides vite allure rápido rápidos fuerte forte veloce effort cruise speed uphill')
+const COUNTS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
 // What may stand between "total" and its number: "total distance: approx 40 km".
 const JOINS = set('goal load run runs of is about approx around ca circa distance km kms miles mi for the this running est planned target week')
 const PER_WEEK = set('weekly wkly pwk cumulative wtd ytd pw mpw kpw kmpw mpwk')
@@ -97,7 +103,7 @@ const COUNTED_BY = set('zone z rpe hr rate cadence power watts runs sessions gel
 const ORDINAL = set('st nd rd th')
 const AFTER_BARE = set(`x st nd rd th am pm runs run sets set reps rep times strides stride hills hill bpm days day weeks week gel gels ml cl liter liters litre litres g kg grams kcal cal calories carbs bottle bottles sips salt tabs kph kmh mph spm watt watts beats ft feet foot steps stairs squats lunges planks pushups drills lap laps loop loops round rounds circuit circuits runden tours vueltas giri rondes varv ${MONTHS}`)
 // "Marathon plan" and "to a half marathon" name the plan, not a run.
-const GROUPS = 'group groups squad squads team teams runner runners gruppe groupe grupo gruppo groep grupp crew club'
+const GROUPS = 'group groups squad squads team teams runner runners gruppe groupe grupo gruppo groep grupp crew club batch batches'
 const AFTER_NAME = set(`pace effort tempo speed plan plans training build block schedule program programme prep week weeks goal time specific simulation sim shakeout shake expo long intensity rhythm distance entry entries entrants ${GROUPS}`)
 const BEFORE_NAME = set('to for my first your a the at before after pre post until till')
 // "28 km race simulation" and "5 km the day before the race" are no races.
@@ -116,7 +122,8 @@ const isSmall = (figure) => Number(figure.replace(',', '.')) <= 60
 export const WHY = {
   time: 'A time, not a distance.',
   interval: 'Repeats with no total distance. Write how long the whole run is, such as “8 km in total”.',
-  parts: 'Several parts and no total distance.',
+  parts: 'Several parts and no total distance. Write the total, such as “9 km total”.',
+  inside: 'A part of the run beside it, which has its own distance.',
   notRun: 'Not a run.',
   metres: '“m” could mean metres or miles.',
   short: 'Metres, and no distance for the whole run.',
@@ -143,6 +150,8 @@ export const WHY = {
   typo: 'A number we are not sure of, such as “2O” or “1 8” for 20 or 18. Write it again.',
   spaces: 'Columns with only spaces between them, and we could not tell them apart. Write a line for each week.',
   groups: 'There are plans for more than one group or race here. Paste only yours. If more than one is yours, paste one at a time.',
+  goal: 'A goal, not a run of this week. If it is a run of this plan, write its day, such as “Sun marathon”.',
+  raceName: 'The name of a race with no day, so we took it as a heading. If it is your race, write its day, such as “Sun half marathon”.',
   heading: 'Above the first week or day, so we took it as a heading.',
 }
 // Words that say how or when a run is, or which part of a day. Any other word with a capital before a distance may be a name.
@@ -156,6 +165,12 @@ const OFFERED = /(?<!\p{L})(?:two|three|four|both|several|different|[2-4]|zwei|d
 const LEVELS = set('beginner beginners novice novices starter starters improver improvers intermediate intermediates advanced experienced elite elites marathoner marathoners halfers')
 const OF_PLACE = set('loop lap route circuit course session workout zone park trail road track field hall gate strecke runde parcours ruta rondje')
 const SETS = set('group gr gruppe groupe grupo gruppo groep grupp option level squad team')
+// These say that a run is training, so it is not the race, even where it is the last of the plan.
+const TRAINING = set('long longest lr lsd lsr easy recovery tempo steady progression intervals interval fartlek hills threshold shakeout jog lang langer longue larga lungo locker footing suave')
+// "TMM half", "Delhi full"
+const SHORT_NAMES = { half: 'half', full: 'marathon', fm: 'marathon' }
+// A day that has a run, and no distance for it.
+const UNREAD = new Set([WHY.time, WHY.interval, WHY.parts, WHY.short, WHY.metres])
 const NOTE = {
   range: 'A range: we took the longer end.',
   total: 'We used the total that is written.',
@@ -168,6 +183,7 @@ const NOTE = {
   choice: 'A choice: we took the longer one.',
   parts: 'The parts of it were not added to it.',
   laps: 'We took this as the whole run, not as one lap.',
+  weekTotal: 'We took the total beside it as that of the week.',
   timed: 'The parts given in minutes were not added to it.',
 }
 // A distance beside a week is a run when one of these stands with it: "Week 3: 18 km long run".
@@ -219,9 +235,14 @@ const DAY_MONTH = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?(?: of)?[ -](${MONTH})(
 const MONTH_DAY = new RegExp(`^(${MONTH})(?!\\p{L})\\.? (\\d{1,2})(?:st|nd|rd|th)?(?!\\d|[.,]\\d(?!\\d{3})| ?(?:k|kms?|mi|miles?)(?!\\p{L}))(?:,? (\\d{4}))?(?!\\d)${END}`, 'iu')
 const BULLET = /^(?:[-•·‣▪◦>#]+ |\[[ x]?\] ?)+/i
 const RESTING = /^(?:-+|x|0|n\/a|r|off|rest(?: day)?)?[.!]?$/i
+// The lines of a calendar file that hold no run.
+const CALENDAR_LINE = /^(?:BEGIN|END|VERSION|PRODID|CALSCALE|METHOD|UID|DTSTAMP|DTSTART|DTEND|DURATION|CREATED|LAST-MODIFIED|SEQUENCE|STATUS|TRANSP|CLASS|PRIORITY|CATEGORIES|RRULE|EXDATE|TZID|TZNAME|TZOFFSETFROM|TZOFFSETTO|TZURL|ORGANIZER|TRIGGER|ACTION|URL|X-[A-Z][A-Z-]*)(?:;[^:]*)?:(?! )/
 const TOTAL_ROW = /^(?:(?:weekly |week |est\.? )?(?:totals?|sum|volume|mileage|gesamt|summe|totaal|totale)|(?:weekly|week) (?:km|kms|miles|mi|distance|kilomet(?:re|er)s))(?!\p{L})/iu
 // "Notes: ...", "Remember: ...": what stands after it is advice.
 const REMARK = /^(?:notes?|tips?|remember|reminder|nb|ps|fuel|fuell?ing|nutrition|hydration|key|legend|goals?|important|rules?|shoes?|gear|pbs?|prs?) ?[:-]|^(?:never|always|remember|don't|do not|current(?:ly)?|(?:my )?longest (?:run )?so far|max(?:imum)? (?:single|run|long|week|weekly|distance)|entry|entries|registration|sign-?up) |^\(?1 ?(?:miles?|mi|km) ?=/i
+// "Goal race: Mumbai Marathon 42.2 km, 16 weeks away" stands under any week.
+const GOAL = /^(?:(?:my|our|the|your) )?(?:goal|target|main|a|dream)[ -](?:race|event|distance) ?[:=-]|^goals? ?[:-](?=.*(?<!\p{L})(?:marathon|race)(?!\p{L}))|(?:marathon|race)(?!\p{L})[^:]*(?<!\p{L})\d{1,2} weeks? (?:away|from now|later)(?!\p{L})/iu
+const AWAY = /(?<!\p{L})(?:\d{1,2} (?:weeks?|months?) (?:away|from now|later|to go)|in \d{1,2} (?:weeks|months))(?!\p{L})/iu
 // "All runs easy. 1 mile = 1.6 km"
 const CONVERTS = /(?:^|[ (])1 ?(?:miles?|mi|km) ?(?:=|is) ?\d/i
 // "Sat 14 km. If missed, 10 km on Sunday", "Thu 8 km, if you are tired 5 km on Friday": from there on nothing is planned.
@@ -229,6 +250,7 @@ const IF_AT = new RegExp(`(?:^|[.;!?:,] ?)(?:(?:but|or|and|oder|und|ou) )?(?:${C
 const IF_FIRST = new RegExp(`^(?:(?:but|or|and) )?(?:${CONDITIONS.replaceAll(' ', '|')}|when you|in case)(?!\\p{L})`, 'iu')
 const RESTS = /(?<!\p{L})(?:rest|skip|off|stop|walk|pause)(?!\p{L})/iu
 const HAS_DAY = new RegExp(`(?<!\\p{L})${DAY_WORD}(?!\\p{L})`, 'iu')
+const EACH_DAY = new RegExp(`(?<!\\p{L})${DAY_WORD}(?!\\p{L})`, 'giu')
 const IS_DAY = new RegExp(`^${DAY_WORD}(?!\\p{L})`, 'iu')
 // "Make it 11 miles", "last week you ran 31 km", "recap: 31 km"
 const SECOND_THOUGHT = /^(?:or |and |then |but )?make (?:it|that|this)(?!\p{L})|^(?:last week|recap|so far)(?!\p{L})(?=.*(?<!\p{L})(?:you|we|i|was|were|did|ran|went|had|recap)(?!\p{L}))/iu
@@ -261,6 +283,10 @@ const join = (one, glue, two) => {
 
 /** The same as `replace`, but every new character keeps the place of what it stands for. */
 function swap(m, find, write) {
+  return swapHits(m, m.text.matchAll(find), write)
+}
+
+function swapHits(m, hits, write) {
   let text = ''
   const from = []
   const to = []
@@ -272,7 +298,7 @@ function swap(m, find, write) {
       to.push(m.to[i])
     }
   }
-  for (const hit of m.text.matchAll(find)) {
+  for (const hit of hits) {
     const put = typeof write === 'string' ? write : write(...hit)
     if (put === hit[0]) continue
     const end = hit.index + hit[0].length
@@ -309,14 +335,14 @@ const NUMBERS = [
 // "Semaine 2" would be one week. Only words that mean nothing else in an English plan.
 const ABROAD = {
   'next week': 'nächste woche|semaine prochaine|próxima semana|settimana prossima|prossima settimana|volgende week|nästa vecka|næste uge|neste uke|ensi viikko',
-  week: 'viikko|woche|semaine|semana|settimana|vecka|u[gk]e(?= ?\\d| ?[\\t|;])|tydzień',
-  Monday: 'maanantai|montag|lundi|lunes|lunedì|maandag|måndag|mandag|segunda-feira|segunda(?= ?(?::|\\d))|poniedziałek',
-  Tuesday: 'tiistai|dienstag|mardi(?! gras)|martes|martedì|dinsdag|tisdag|tirsdag|terça(?:-feira)?|wtorek',
-  Wednesday: 'keskiviikko|mittwoch|mercredi|miércoles|miercoles|mercoledì|woensdag|onsdag|quarta-feira|quarta(?= ?(?::|\\d))|środa',
-  Thursday: 'torstai|donnerstag|jeudi|jueves|giovedì|donderdag|torsdag|quinta-feira|quinta(?= ?(?::|\\d))|czwartek',
-  Friday: 'perjantai|freitag|vendredi|viernes|venerdì|vrijdag|fredag|sexta-feira|sexta(?= ?(?::|\\d))|piątek',
-  Saturday: 'lauantai|samstag|sonnabend|samedi|sábado|sabado|sabato|zaterdag|lördag|lørdag|sobota',
-  Sunday: 'sunnuntai|sonntag|dimanche|domingo|domenica|zondag|söndag|søndag|niedziela',
+  week: 'viikko|woche|semaine|semana|settimana|vecka|u[gk]e(?= ?\\d| ?[\\t|;])|tydzień|hafta|hapta|haftha|hafte|saptah|hét(?= ?\\d)|týden|týždeň|săptămâna|nädal|savaitė|nedelja|semaines|semanas|wochen|неделя|тиждень|हफ़?्ता|हफ़?्ते|सप्ताह|आठवडा|সপ্তাহ|வாரம்|వారం|ವಾರ',
+  Monday: 'maanantai|montag|lundi|lunes|lunedì|maandag|måndag|mandag|segunda-feira|segunda(?= ?(?::|\\d))|poniedziałek|somvaar|somvar|somwar|सोमवार',
+  Tuesday: 'tiistai|dienstag|mardi(?! gras)|martes|martedì|dinsdag|tisdag|tirsdag|terça(?:-feira)?|wtorek|mangalvaar|mangalvar|mangalwar|मंगलवार',
+  Wednesday: 'keskiviikko|mittwoch|mercredi|miércoles|miercoles|mercoledì|woensdag|onsdag|quarta-feira|quarta(?= ?(?::|\\d))|środa|budhvaar|budhvar|budhwar|बुधवार',
+  Thursday: 'torstai|donnerstag|jeudi|jueves|giovedì|donderdag|torsdag|quinta-feira|quinta(?= ?(?::|\\d))|czwartek|guruvaar|guruvar|guruwar|गुरुवार|गुरूवार',
+  Friday: 'perjantai|freitag|vendredi|viernes|venerdì|vrijdag|fredag|sexta-feira|sexta(?= ?(?::|\\d))|piątek|shukravaar|shukravar|shukrawar|shukrvar|शुक्रवार',
+  Saturday: 'lauantai|samstag|sonnabend|samedi|sábado|sabado|sabato|zaterdag|lördag|lørdag|sobota|shanivaar|shanivar|shaniwar|शनिवार',
+  Sunday: 'sunnuntai|sonntag|dimanche|domingo|domenica|zondag|söndag|søndag|niedziela|ravivaar|ravivar|raviwar|itvaar|itwar|रविवार|इतवार',
   rest: 'ruhetag|ruhe|repos|descanso|riposo|rustdag|vila|vilodag|hvile|hviledag|wolne',
   'half marathon': 'halbmarathon|semi-?marathon|halve marathon|media marat[oó]n|mezza maratona',
 }
@@ -360,6 +386,8 @@ const SIGNS = [
   // A digit in a box is a number in a list: "1."
   [/\ufe0f?\u20e3/g, '.'],
   [/[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]|\ufe0e|\ufe0f/g, ''],
+  // The digits of Hindi, Bengali and others: "हफ्ता १" is week 1.
+  [/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\u09e6-\u09ef\u0be6-\u0bef\u0c66-\u0c6f\u0ce6-\u0cef]/g, (one) => String((one.charCodeAt(0) - (one < '\u06f0' ? 0x660 : one < '\u0966' ? 0x6f0 : 0x966)) % 128)],
   [/[\u2010-\u2015\u2212]/g, '-'],
   [/[\u2018\u2019\u2032]/g, "'"],
   [/\u00d7|\u2715|\u2716/g, 'x'],
@@ -398,6 +426,58 @@ const DAYS_OUTSIDE = [new RegExp(`(?<=(?<!\\p{L})${DAY_WORD}[ :]{1,2}${ONE_DIST}
 const DAY_BETWEEN = new RegExp(`^${DAY_WORD}[ :]{1,2}${ONE_DIST} ?- ?${DIST_DAY} ?[,;.-] ?${DAY_WORD}[ :]{1,2}\\d`, 'iu')
 /** The text as we read it: one kind of space, one kind of dash, no pictures, never longer than the limits. */
 const clean = (given) => swapAll(given, [[/[\u00a0\u2000-\u200a\u202f]/g, ' '], STRUCK_TAG, STRUCK, STRUCK_AFTER, RAISED_PART, RAISED, ...NUMBERS, ...SIGNS, ...WORDS, ...MISTYPED, MOVED_TO, NTH_WEEK, ROMAN_WEEK, DAYS_OUTSIDE])
+
+// "Blok 1", "S1:", "Etapa 2 - 5 km" at the start of a line, and "1. Blok" alone on it.
+const HEAD_MARK = '(?<=^|\\n)( ?(?:[-•·‣▪◦>#]+ |\\[[ x]?\\] ?)*)'
+const HEAD_WORDS = "\\p{L}[\\p{L}\\p{M}'-]{0,19}(?: \\p{L}[\\p{L}\\p{M}'-]{0,19})?"
+const COUNTED_HEAD = new RegExp(`${HEAD_MARK}(${HEAD_WORDS})( ?[#.-]? ?)(\\d{1,2})(?= ?(?:[:.)(|;,\\t-](?!\\d)|\\n|$)| \\d| ${DAY_WORD}(?!\\p{L}))`, 'giu')
+const COUNTED_FIRST = new RegExp(`${HEAD_MARK}(\\d{1,2})((?:[.ºª]|st|nd|rd|th)? ?)(${HEAD_WORDS})(?= ?(?::|\\n|$))`, 'giu')
+// Words for a group of runners in other languages.
+const GROUP_ABROAD = set('niveau nivel livello nivå equipo squadra équipe equipe ryhmä variante opción opzione')
+// "Run 1: Mon 5 km": here the number is no distance, though these words often stand before one.
+const RUN_LIKE = set('run footing easy long jog')
+const ONE_WEEK = /(?:^|\n)[^\p{L}\d\n]*(?:week|wk|w) ?#?\d/iu
+
+/**
+ * A word we do not know with 1, 2, 3 behind it, line after line, is a heading, and its number is never a distance. When the same
+ * days come back under each of them, they are weeks ("Semn 1: Tue 5 km", "Semn 2: Tue 6 km"). Else only the number is taken out.
+ */
+function countedHeads(m) {
+  const isKnown = (word) => KNOWN.has(word) || RUN_WORDS.has(word) || PLAN_WORDS.has(word) || BEFORE_BARE.has(word) || UNITS[word] !== undefined || METRES.has(word) || TIMES.has(word) || DAY_WORDS[word] !== undefined || TOTAL.has(word) || LAP.has(word) || PARTS.has(word) ||
+    MOVES.has(word) || STILL.has(word) || REST.has(word) || SETS.has(word) || PART_OF.has(word) || ADDING.has(word) || /^(?:week|weeks|wk|w|did|ran|done|max|min|about|approx|around|only|just)$/.test(word)
+  const found = new Map()
+  const list = (form, at, words) => {
+    for (const hit of m.text.matchAll(form)) {
+      const key = hit[words].toLowerCase()
+      // "S1", but not "s 1".
+      const isOver = new RegExp(`^ ?: ?${DAY_WORD}(?!\\p{L})`, 'iu').test(m.text.slice(hit.index + hit[0].length, hit.index + hit[0].length + 14))
+      if (!(isOver && RUN_LIKE.has(key)) && (key.length < 2 ? hit[3] || /[a-hkmw]/.test(key) : key.split(' ').some(isKnown))) continue
+      const one = { key, text: hit[words], n: Number(hit[at]), from: hit.index + hit[1].length, to: hit.index + hit[0].length, isFirst: at === 2 }
+      found.set(`${at}${key}`, [...(found.get(`${at}${key}`) ?? []), one])
+    }
+  }
+  list(COUNTED_HEAD, 4, 2)
+  list(COUNTED_FIRST, 2, 4)
+  const edits = []
+  const hasWeeks = ONE_WEEK.test(m.text)
+  for (const heads of found.values()) {
+    const isRow = heads.length > 1 && heads.every(({ n }, i) => !i || n === heads[i - 1].n + 1 || n === 1)
+    // "Blok 3: Tue 5 km" once.
+    const isOpen = new RegExp(`^ ?[:-] ?${DAY_WORD}(?!\\p{L})`, 'iu').test(m.text.slice(heads[0].to, heads[0].to + 20))
+    if (!isRow && !isOpen) continue
+    const days = heads.map(({ to }, i) => (m.text.slice(to, heads[i + 1]?.from).match(EACH_DAY) ?? []).map((day) => DAY_WORDS[day.toLowerCase()]))
+    // With a day twice under one heading it may be a month.
+    const isWeeks = isRow && !hasWeeks && days.every((one) => new Set(one).size === one.length) && days.some((one, i) => i && one.some((day) => days[i - 1].includes(day)))
+    if (!isWeeks && !isOpen && heads[0].n !== 1) continue
+    const [first] = heads
+    const word = GROUP_ABROAD.has(first.key) ? 'group' : isWeeks ? 'week' : null
+    for (const { from, to, n, text } of heads) edits.push({ from, to, put: word ? `${word} ${n}` : text.length < 2 ? '-' : text })
+  }
+  edits.sort((one, two) => one.from - two.from)
+  // A heading may be found in both ways.
+  const hits = edits.filter(({ from }, i) => !i || from >= edits[i - 1].to).map(({ from, to, put }) => Object.assign([m.text.slice(from, to), put], { index: from }))
+  return swapHits(m, hits, (_, put) => put)
+}
 
 const NUMBER = /\d+/y
 const LETTERS = /\p{L}+/uy
@@ -486,7 +566,7 @@ function isMove(toks, k) {
   const near = (step) => wordAt(toks, sepAt(toks, k + step) || wordAt(toks, k + step) === 'and' ? k + 2 * step : k + step)
   if (w === 'cross') return near(1) !== 'country'
   if (w === 'row') return wordAt(toks, k - 1) !== 'a'
-  return !((w === 'walk' || w === 'walking') && (RUNNING.has(near(-1)) || RUNNING.has(near(1)) || /^breaks?$/.test(wordAt(toks, k + 1))))
+  return !((w === 'walk' || w === 'walked' || w === 'walking') && (RUNNING.has(near(-1)) || RUNNING.has(near(1)) || /^breaks?$/.test(wordAt(toks, k + 1))))
 }
 
 /** "run/walk" and "bike/run" are said in one breath. */
@@ -635,6 +715,7 @@ function readScope(given, kind, named) {
   let weekly = false
   let noTotal = false
   let nestedTop = 0
+  let nestedSides = 0
   let wholeRuns = false
   let lasts = false
   let big = false
@@ -662,9 +743,17 @@ function readScope(given, kind, named) {
   /** 'week' for the distance of a whole week, 'total' for a total of whatever it stands with, or null. */
   const totalOf = (from, to) => {
     let k = sep(to) === '+' ? to + 1 : to
-    if (word(k) === 'in' && TOTAL.has(word(k + 1))) k++
+    if (IN_TOTAL.has(word(k)) && (TOTAL.has(word(k + 1)) || TOTAL_ABROAD.has(word(k + 1)))) k++
     if (word(k) === 'of' && word(k + 1) === 'running') k += 2
     if (word(k) === 'in' && word(k + 1) === 'all') return 'total'
+    if (kind === 'day') {
+      if (word(k) === 'all' && (word(k + 1) === 'together' || word(k + 1) === 'told' || (word(k + 1) === 'in' && toks[k + 2]?.t !== 'word' && toks[k + 2]?.t !== 'num'))) return 'whole'
+      if (TOTAL_ABROAD.has(word(k)) && !(toks[k + 1]?.t === 'num' && UNITS[word(k + 2)])) return 'whole'
+      if (TOTAL_ABROAD.has(word(from - 1)) || (sep(from - 1) === ':' && TOTAL_ABROAD.has(word(from - 2)))) return 'whole'
+      // "5 km tempo, 9 km incl. warm up", "5 km tempo, 9 km with warm up and cool down"
+      const part = sep(k + 1) === '.' ? k + 2 : k + 1
+      if ((M.length || B.length) && /^(?:incl|inc|including|includes|inkl|with|w|mit)$/.test(word(k)) && (isPart(part) || (word(part) === 'the' && isPart(part + 1)))) return 'sure'
+    }
     if (word(k) === 'p' && sep(k + 1) === '/' && word(k + 2) === 'w') return 'week'
     const named = (at) => A_WEEK.has(word(at)) && toks[at + 1]?.t !== 'num'
     const ofWeek = (at) => named(at) || (word(at) === 'the' && named(at + 1))
@@ -674,8 +763,13 @@ function readScope(given, kind, named) {
     if (/^(?:over|across|in|on)$/.test(word(k)) && toks[k + 1]?.t === 'num' && /^(?:runs|days|sessions|outings)$/.test(word(k + 2))) return 'week'
     if (word(k) === 'this' && named(k + 1) && !toks.some((tok) => LONG.has(tok.w))) return 'week'
     // "5 km, total 10 km": the word belongs to what follows it.
+    // "3 km easy (10 km total today)", "10 km race (15 km total with WU and CD)"
+    if (kind === 'day' && TOTAL.has(word(k)) && (M.length || B.length) && (/^(?:today|tonight)$/.test(word(k + 1)) || (/^(?:incl|inc|including|with|w)$/.test(word(k + 1)) && isPart(k + 2) && toks.some((tok) => HARD.has(tok.w) || tok.w === 'race')))) return 'sure'
     if (TOTAL.has(word(k)) && !(kind === 'day' && toks[k + 1]?.t === 'num' && UNITS[word(k + 2)])) return named(k + 1) || (word(k + 1) === 'for' && ofWeek(k + 2)) ? 'week' : 'total'
-    if (sep(from - 1) === '=') return 'total'
+    // "all in all 30 km"
+    if (word(from - 1) === 'all' && word(from - 2) === 'in' && word(from - 3) === 'all') return 'total'
+    // "8 km = 2 km + 4 km + 2 km": there the whole stands first.
+    if (sep(from - 1) === '=') return M.length === 1 && M[0].to === from - 1 && toks.slice(to).some((tok, k, all) => tok.t === 'num' && UNITS[all[k + 1]?.w]) ? null : 'total'
     let week = false
     for (k = from - 1; k >= 0 && k > from - 8; k--) {
       const w = word(k)
@@ -701,6 +795,8 @@ function readScope(given, kind, named) {
   // "2 km warm up", "2 km easy warm up", "cool down: 2 km"
   const isSide = (from, to) => {
     const last = sep(from - 1) === ':' ? from - 2 : from - 1
+    // "10 km as warm up 2 km, 7 km steady": the 10 km are all of it.
+    if (word(to) === 'as' && isPart(to + 1) && toks.slice(to + 2, to + 5).find((tok) => tok.t !== 'word' || !/^(?:up|down)$/.test(tok.w))?.t === 'num') return false
     return isPart(to) || (/^(?:easy|jog|of|as)$/.test(word(to)) && isPart(to + 1)) || isPart(last) || (/^(?:up|down)$/.test(word(last)) && isPart(last - 1))
   }
   const add = (mention, from, to) => {
@@ -713,7 +809,7 @@ function readScope(given, kind, named) {
     // "14 km - 16 km" is a range. "8 km, down to 6 km" is a run that is changed.
     if (!total && last && !inner && !nested && word(from - 1) === 'to' && last.to < from - 1) turned = true
     if (total === 'week') weekly = true
-    else if (total) T.push({ ...said, isSum: sep(from - 1) === '=', isWhole: sep(from - 1) !== '=' && !M.length && !B.length })
+    else if (total) T.push({ ...said, to, side: false, isSoft: total === 'whole' || total === 'sure', isSure: total === 'sure', isSum: sep(from - 1) === '=', isWhole: sep(from - 1) !== '=' && !M.length && !B.length })
     else if (last && (joint === '/' || joint === '=' || joint === '(' || joint === 'or') && sameAs(last, said)) {
       const closes = joint === '(' && sep(to) === ')'
       last.b = closes ? toks[to].b : joint === '(' ? last.b : said.b
@@ -728,6 +824,7 @@ function readScope(given, kind, named) {
       // "30 km, marathon rhythm": beside a distance the name only says what the run is for.
       inside.push(said)
     } else if (inner || nested) {
+      if (isSide(from, to) && !inner && !/^incl|^inkl/.test(toks.find((tok) => tok.t === 'word' && NESTERS.has(tok.w))?.w)) nestedSides++
       inside.push({ ...said, isLong: isLongAt(from) || LONG.has(word(to)), alone: /^[([]$/.test(sep(from - 1)) && /^[)\]]$/.test(sep(to)) })
       if (!inner) nestedTop = Math.max(nestedTop, inKm(said))
     }
@@ -773,7 +870,9 @@ function readScope(given, kind, named) {
       } else if (w === 'race') race ||= isRace(toks, i)
       else if (w === 'parkrun' && /^(?:is|are|was|starts|has|will|needs|costs|takes|opens)$/.test(word(i + 1)) && !toks.some((one) => one.t === 'num')) aside = true
       else if (w === 'parkrun') add({ dist: 5, unit: 'km', named: 'parkrun', note: NOTE.parkrun }, i, i + 1)
-      else if (w === 'marathon' || w === 'hm' || w === 'halfmarathon') {
+      else if (SHORT_NAMES[w] && named && kind === 'day' && !toks.some((tok) => tok.t === 'num') && (!toks[i + 1] || /^[)!.,(]$/.test(sep(i + 1)) || word(i + 1) === 'race') && (i ? toks[i - 1].t === 'word' && (toks[i - 1].cap || word(i - 1) === 'tmm') && !KNOWN.has(word(i - 1)) && !REST.has(word(i - 1)) : w !== 'full')) {
+        add({ dist: w === 'half' ? 21.1 : 42.2, unit: 'km', named: SHORT_NAMES[w], race: true, isShort: word(i - 1) !== 'tmm' }, i, i + 1)
+      } else if (w === 'marathon' || w === 'hm' || w === 'halfmarathon') {
         const start = w !== 'marathon' ? i : word(i - 1) === 'half' ? i - 1 : sep(i - 1) === '-' && word(i - 2) === 'half' ? i - 2 : i
         const half = w !== 'marathon' || start < i
         const next = word(i + 1) === 'race' ? word(i + 2) : word(i + 1)
@@ -832,7 +931,7 @@ function readScope(given, kind, named) {
         i = UNITS[word(unitAt)] ? unitAt : j - 1
         continue
       }
-      if (UNITS[word(unitAt)] && (likened || isMore || isAway || ADDING.has(word(i - 1)) || (word(i - 1) === 'by' && word(i - 2) !== 'followed') || (sep(i - 1) === '+' && isCompared(unitAt + 1)))) {
+      if (UNITS[word(unitAt)] && (likened || isMore || isAway || ADDING.has(word(i - 1)) || (word(i - 1) === 'by' && word(i - 2) !== 'followed') || ((sep(i - 1) === '+' || /^(?:up|down)$/.test(word(i - 1))) && isCompared(unitAt + 1)) || (next === 'so' && word(unitAt + 2) === 'far') || (word(i - 1) === 'was' && /^(?:last|previous)$/.test(next)) || (word(i - 1) === 'week' && word(i - 2) === 'next' && M.length))) {
         aside = true
         // "6 km, add 2 km if it feels good" is listed.
         also ||= ADDING.has(word(i - 1))
@@ -860,7 +959,9 @@ function readScope(given, kind, named) {
       if (w && UNITS[w]) {
         // "16 km pace 6:00" is a run, and then its pace.
         const timed = !at && (toks[j + 2]?.t === 'time' || (sep(j + 2) === ':' && toks[j + 3]?.t === 'time'))
-        const isPace = (PACE.has(word(j + 1)) && !timed) || (PACE_IF_AT.has(word(j + 1)) && at) || (sep(j + 1) === '/' && /^(?:h|hr|hour)$/.test(word(j + 2)))
+        // "4 mi pace" alone in the cell of a day is a run at race pace. "10 mile pace" may be the pace of a race.
+        const isPaceRun = kind === 'day' && !i && toks.length === j + 2 && UNITS[w] === 'mi' && v !== 10
+        const isPace = (PACE.has(word(j + 1)) && !timed && !isPaceRun) || (PACE_IF_AT.has(word(j + 1)) && at) || (sep(j + 1) === '/' && /^(?:h|hr|hour)$/.test(word(j + 2)))
         const mention = { dist: v, unit: UNITS[w], range, note }
         const beside = word(i - 1) === 'and' && inside.at(-1)?.end === i - 1
         if (isPace || (PLAN_WORDS.has(word(j + 1)) && !timed) || /^shoes?$/.test(word(i - 1))) words++
@@ -906,7 +1007,7 @@ function readScope(given, kind, named) {
         const clock = tok.clock && i > 0 && toks[i - 1].t === 'word' && !RUN_WORDS.has(word(i - 1)) && !JOINS.has(word(i - 1))
         if (total === 'week') weekly = true
         else if (clock && known && !total) time = true
-        else if (total && known && v < 100 && !M.length) T.push({ dist: v, unit: null, isWhole: !B.length, a: tok.a, b: toks[j - 1].b, line: tok.line })
+        else if (total && known && v < 100 && !M.length) T.push({ dist: v, unit: null, isSoft: total === 'whole', isWhole: !B.length, a: tok.a, b: toks[j - 1].b, line: tok.line })
         else if (again) interval = true
         else if (NO_TOTAL.has(word(i - 1)) && !B.length) noTotal = true
         // "35 km (long run 14)": without its unit it is the long run as well.
@@ -933,8 +1034,10 @@ function readScope(given, kind, named) {
   else if (nestedTop > 1.02 * Math.max(0, ...M.map(inKm))) return M.length ? skip('parts') : skip(time ? 'time' : 'none')
   const isLong = toks.some((tok, k) => tok.t === 'word' && LONG.has(tok.w) && word(k + 1) !== 'runs' && !MEDIUM.has(word(k - 1)) && !(sep(k - 1) === '-' && MEDIUM.has(word(k - 2))))
   const plain = !saysRun && !toks.some((tok) => tok.t === 'word' && TWICE.has(tok.w))
-  const give = (runs, notes = [], total = false) => {
+  const give = (runs, notes = [], total = false, rival = null) => {
     if (comma) return skip('comma')
+    const doubt = kind === 'day' && !total && !rival ? doubtOf(toks, runs, { interval, repeated, twice, race: race || runs.some((run) => run.race) }) : null
+    if (doubt) return skip(doubt)
     if (runs.some((run) => !(run.dist >= 0.1 && run.dist <= 500))) return skip('size')
     const longest = runs.reduce((best, run) => (run.dist > best.dist ? run : best), runs[0])
     return {
@@ -944,11 +1047,14 @@ function readScope(given, kind, named) {
         span: [run.a, run.b],
         ...(run.line ? { line: run.line } : {}),
         named: run.named ?? null,
+        ...(run.isShort ? { short: true } : {}),
         race: Boolean(run.race) || (race && run === longest),
         plain,
         side: Boolean(run.side),
         long: isLong,
+        ...(!run.race && !race && toks.some((tok) => TRAINING.has(tok.w)) ? { training: true } : {}),
         total,
+        ...(rival ? { rival } : {}),
         notes: [...(run.range ? [NOTE.range] : []), ...(run.note ? [run.note] : []), ...notes],
       })),
       why: null,
@@ -980,12 +1086,27 @@ function readScope(given, kind, named) {
   // No day has this many runs. It is some other list of numbers.
   if (M.length + B.length > 40) return skip('parts')
   if (T.length && wholeRuns && kind === 'part') return skip('weekTotal')
+  // "9 km insgesamt" alone on its day is the run. So is "5 km tempo, 9 km all in", but there the 5 km must not be taken for it.
+  if (T.length && T.every((run) => run.isSoft) && !M.length && !B.length) (T[0].unit ? M : B).push(...T.splice(0))
+  const isHard = toks.some((tok) => tok.t === 'word' && tok.w !== 'steady' && HARD.has(tok.w))
+  // Another total beside one distance: "5 km threshold, total 7 km". Which of the two is the day only its week can tell.
+  const only = M[0] ?? B[0]
+  // "Relay: each runner does 6 km, team total 24 km"
+  const isShared = toks.some((tok, k) => tok.t === 'word' && (/^(?:relay|relays|runner|leg|legs|staffel|relais|relevos|estafette)$/.test(tok.w) || (tok.w === 'team' && TOTAL.has(word(k + 1)))))
+  const rival = kind === 'day' && !isShared && !weekly && !rest && T.length === 1 && M.length + B.length === 1 && !only.named && inKm({ ...T[0], unit: T[0].unit ?? only.unit }) > 1.02 * inKm(only)
+    ? { dist: T[0].dist, unit: T[0].unit ?? only.unit, span: [T[0].a, T[0].b], ...(T[0].line ? { line: T[0].line } : {}), isSure: Boolean(T[0].isSure), isWeekly: toks.some((tok) => /^(?:volume|mileage|vol)$/.test(tok.w)), isFirst: T[0].a < only.a, isHard: isHard || Boolean(only.side) }
+    : null
   // "9 km total: 2 km easy, 5 km tempo": a total that stands before its parts is that of the day, whatever they come to.
   const opened = toks.findIndex((tok, k) => TOTAL.has(tok.w) && ofBefore(k))
   const isOpened = T.length && T[0].isWhole && ((opened >= 0 && toks[opened].a > T[0].a) || (TOTAL.has(word(0)) && /^[:(]$/.test(toks.find((tok) => tok.a >= T[0].b && tok.t !== 'word')?.c)))
   if (kind === 'day' && !weekly && !rest && isOpened && M.every((run) => run.a > T[0].a && inKm(run) <= inKm({ ...T[0], unit: T[0].unit ?? run.unit }))) return give([T[0]], [NOTE.total], true)
   // "3 loops = 12 km", "3 loops of 4 km, 12 km total": the day's own sum. "3 loops, 12 km" the same, most likely.
   const lap = toks.find((tok, k) => LAP.has(wordAt(toks, k + 1)) && tok.t === 'num' && tok.v > 1)
+  // "3 laps of 4 km", "two laps of the 2 km park circuit", "3 times the 4 km loop", "4 km loop x 3"
+  const isTold = !repeated && toks.filter((tok) => tok.t === 'num').length === 2 && LAP.has(word(toks.findIndex((tok) => tok.w === 'x') - 1))
+  const round = kind === 'day' && !weekly && !rest && !aside && !time && !parts && (!interval || isTold) && B.length < 2 && !T.length && M.length && M.length + inside.length < 3 ? roundsOf(toks, [...M, ...inside]) : null
+  if (round === 'unclear') return skip('interval')
+  if (round) return give([round], [NOTE.total], true)
   if (kind === 'day' && !weekly && !rest && T.length === 1 && M.length + B.length < 2 && (lap || (T[0].isSum && !M.length && !B.length)) && !(M[0] && inKm(M[0]) > inKm({ ...T[0], unit: T[0].unit ?? M[0].unit }))) return give([T[0]], [NOTE.total], true)
   const lapped = lap && !T.length && M.length === 1 && M[0].a > lap.a && !M[0].named && !/^[([]$/.test(sep(toks.findIndex((tok) => tok.a === M[0].a) - 1))
   // "2 loops of 6 km", "2 loops, 6 km loop"
@@ -1000,6 +1121,14 @@ function readScope(given, kind, named) {
     if (B[0].dist < 0.98 * B.slice(1).reduce((sum, run) => sum + run.dist, 0)) return skip('parts')
     B.length = 1
     notes.push(NOTE.parts)
+  }
+  // "2 km warm up, 5 km tempo, 2 km cool down": a sum would be a guess, as a line may hold the whole and its parts, or the week.
+  if (M.length > 1 && parts && kind === 'day' && M[0].side) return skip('parts')
+  // "5 km tempo with 2 km warm up and 2 km cool down"
+  if (kind === 'day' && M.length === 1 && !T.length && nestedSides) notes.push(NOTE.parts)
+  // "10 km tempo: 2 km warm up"
+  if (kind === 'day' && M.length === 2 && !inside.length && !M[0].side && M[1].side && inKm(M[0]) >= inKm(M[1]) && toks.slice(M[0].to).find((tok) => tok.t === 'num' || tok.c === ':')?.c === ':') {
+    return give([M[0]], [...notes, NOTE.parts], true)
   }
   if (kind === 'day' && !twice && M.length > 1 && M.length + inside.length > 2) {
     // "18 km: 10 km easy, 8 km steady" is one run. Three distances with none that holds the others are its parts.
@@ -1019,7 +1148,7 @@ function readScope(given, kind, named) {
     // "3 km easy, 5 x 1000 m": the repeats are longer than what is written, so that is not the whole run.
     if (interval && M.length === 1 && repeated > inKm(M[0])) return skip('interval')
     if (parts && time) notes.push(NOTE.timed)
-    return give(M, [...notes, ...(interval ? [NOTE.repeats] : []), ...(M.length > 1 && kind === 'day' ? [NOTE.several] : [])])
+    return give(M, [...notes, ...(interval ? [NOTE.repeats] : []), ...(M.length > 1 && kind === 'day' ? [NOTE.several] : [])], false, rival)
   }
   if (unclear) return skip('metres')
   if (noTotal) return kind === 'day' ? skip('parts') : skip('none')
@@ -1028,10 +1157,110 @@ function readScope(given, kind, named) {
   if (interval && nested && !isTimed && (repeated ? repeated <= 1.7 * B[0]?.dist : toks.some((tok) => tok.c === '@' || tok.w === 'at')) && !parts && !comma && kind === 'day' && B.length === 1 && B[0].a === toks[0].a && /^(?:w|with|incl|inc|including)$/.test(word(1)) && B[0].dist >= 3) return give(B, [NOTE.repeats])
   if (interval) return skip('interval')
   if (time) return skip('time')
-  if (B.length) return parts ? skip('parts') : give(B, B.length > 1 && kind === 'day' ? [NOTE.several] : notes)
+  if (B.length) return parts ? skip('parts') : give(B, B.length > 1 && kind === 'day' ? [NOTE.several] : notes, false, rival)
   if (rest) return { runs: [], why: null, rest: true }
   if (big) return skip('size')
   return words ? skip('none') : { runs: [], why: null, empty: true }
+}
+
+const DRIVEN = set('drive driving flight ride')
+const JOINED = set('plus then into und dann puis luego poi sedan')
+const INCLUDED = /^(?:incl|inc|including|includes|included|inkl|inklusive)$/
+/**
+ * Why the distances that were found on a day may not be all of it, or null. It only ever takes a distance away: a part of a
+ * run that is read as the run makes the plan look easier than it is.
+ */
+function doubtOf(toks, runs, { interval, repeated, twice, race }) {
+  const word = (k) => wordAt(toks, k)
+  const sep = (k) => sepAt(toks, k)
+  const isPart = (k) => PARTS.has(word(k)) || (/^[wc]$/.test(word(k)) && sep(k + 1) === '/' && /^[ud]$/.test(word(k + 2)))
+  const isDist = (k) => toks[k]?.t === 'num' && Boolean(UNITS[word(k + 1)])
+  const [run] = runs
+  const from = toks.findIndex((tok) => tok.a === run.a)
+  const to = toks.findIndex((tok) => tok.a >= run.b)
+  const rest = to < 0 ? [] : toks.slice(to)
+  const isHard = toks.some((tok, k) => tok.t === 'word' && (HARD.has(tok.w) || tok.w === 'race' || (tok.w === 'at' && toks[k + 1]?.t === 'time') || (tok.w === 'marathon' && PACE.has(word(k + 1)))))
+  const isPlus = (k) => sep(k) === '+' || JOINED.has(word(k))
+  // "300 km drive", "drive to Pune, 150 km"
+  if (runs.length === 1 && ((to > 0 && DRIVEN.has(word(to)) && sep(to + 1) !== '-') || (run.dist >= 60 && toks.some((tok) => DRIVEN.has(tok.w))))) return 'notRun'
+  // "6 km tempo after 20 min jog"
+  if (toks.some((tok, k) => /^(?:after|before)$/.test(tok.w) && (toks[k + 1]?.t === 'num' || toks[k + 1]?.t === 'time') && TIMES.has(word(k + 2)) && /^(?:jog|easy|warm|running|run)$/.test(word(k + 3)))) return 'parts'
+  // "Cut down to 20 km"
+  if (word(from - 1) === 'to' && word(from - 2) === 'down') return 'changed'
+  // "80% of last week's 20 km"
+  if (toks.some((tok, k) => k < from && tok.c === '%' && word(k + 1) === 'of')) return 'remark'
+  // "5 rounds of the lake, each round 2.2 km"
+  if (LAP.has(word(sep(from - 1) ? from - 2 : from - 1)) && /^(?:each|every|per|one)$/.test(word(sep(from - 1) ? from - 3 : from - 2))) return 'interval'
+  // "2 km @ 5:30/km x 3"
+  const times = toks.findIndex((tok, k) => k >= to && to > 0 && tok.w === 'x' && toks[k + 1]?.t === 'num')
+  if (times > 0 && !isDist(times + 1) && toks.slice(to, times).some((tok) => tok.t === 'time') && toks.slice(to, times).every((tok) => tok.t === 'time' || /^[@/]$/.test(tok.c) || tok.w === 'at' || PACE.has(tok.w) || UNITS[tok.w])) return 'interval'
+  // "400 m, 800 m, 1200 m, 800 m"
+  if (interval && toks.some((tok) => tok.a === run.a) && METRES.has(word(from + 1))) return 'interval'
+  // "2 mi + 4 x (1 mi, 1 min rest) + 2 mi", "3 km easy + 4 x 600 m". Strides after a run are too short to matter.
+  if (interval && toks.some((tok, k) => tok.w === 'x' && isPlus(k - 2) && toks[k - 1]?.t === 'num' && (sep(k + 1) === '(' ? toks.slice(k).some((_, more) => isDist(k + more)) : repeated > 0.15 * inKm(run)))) return 'interval'
+  // "First 3 km easy, next 5 km steady", and "16 km easy, then 8 km at marathon pace"
+  if (runs.length > 1 && !twice) {
+    if (/^(?:first|next|last)$/.test(word(from - 1))) return 'parts'
+    const second = toks.findIndex((tok) => tok.a === runs[1].a)
+    // "18/20 km" is one run or the other, and nobody knows which.
+    if (runs.length === 2 && sep(from + 1) === '/' && second === from + 2 && run.dist < runs[1].dist && runs[1].dist <= 1.5 * run.dist) return 'choices'
+    // "16 km easy, 6 km at pace", "6 km tempo followed by 2 km jog". Not "5 km + 8 km", nor a run on a hill.
+    if (isHard && !toks.some((tok) => CLIMB.has(tok.w) || /^hill/.test(tok.w))) return 'parts'
+  }
+  if (runs.length > 1 || run.side) return null
+  // "5 km tempo, 2 km warm up", "5 km tempo + 15 min warm up", "5 km threshold (3 km up, 2 km down)". Not "10 km, first 2 km as warm up",
+  // "7 km incl. warm up", "10 km tempo: 2 km warm up" and "12 km with 2 km warm up", where the first distance is all of it.
+  const sides = toks.flatMap((tok, k) => (isPart(k) || (/^(?:up|down)$/.test(word(k)) && isDist(k - 2) && !/^(?:from|on|hill|hills)$/.test(word(k + 1))) ? [k] : []))
+  if (!sides.length || toks.some((tok) => INCLUDED.test(tok.w ?? '')) || toks.some((tok, k) => /^(?:first|last)$/.test(tok.w) && toks[k + 1]?.t === 'num')) return null
+  // A race is as long as it is, and the note says that its parts were not added.
+  if (race) return null
+  // "9 km = 2 km warm up + 6 km tempo + 1 km cool down", "10 km tempo: 2 km warm up", "10 km (2 WU + 6 T + 2 CD)"
+  const opener = rest.find((tok) => tok.t === 'num' || (tok.t === 'sep' && /^[:.•=,;(+-]$/.test(tok.c)))?.c ?? ''
+  const figures = (isBare) => rest.filter((tok, k) => tok.t === 'num' && (isBare ? !/^(?:x|m|min|mins|sec|secs|h|hrs?)$/.test(rest[k + 1]?.w) : UNITS[rest[k + 1]?.w]) && rest[k - 1]?.c !== '@' && rest[k - 1]?.w !== 'at')
+  const sum = (list) => list.reduce((all, tok) => all + tok.v, 0)
+  const named = sides.filter((k) => toks[k - 1]?.t === 'num' || toks[k - 2]?.t === 'num' || toks[k + 1]?.t === 'num' || toks[k + 2]?.t === 'num').length
+  const isWhole = (list) => list.length > named && sum(list) >= 0.7 * run.dist
+  if (/^[:.•=-]$/.test(opener) || (opener === '(' && isWhole(figures(true)))) return null
+  // What is measured of a side stands right before or behind its name.
+  const isMeasured = sides.some((k) => [k - 1, k - 2, k - 3, k + 1, k + 2, k + 3].some((at) => at !== from && at !== from + 1 && (toks[at]?.t === 'num' || toks[at]?.t === 'time')))
+  const isAdded = sides.some((k) => [1, 2, 3, 4].some((back) => k - back >= to && isPlus(k - back)))
+  if (isAdded || (isMeasured && sides[0] < from)) return 'parts'
+  if (!isMeasured || isWhole(figures(false))) return null
+  return isHard ? 'parts' : null
+}
+
+/**
+ * "3 laps of the 4 km loop, 12 km": the distance of all its laps where the line says it, 'unclear' where it does not, or null
+ * when there are no laps. They are not multiplied: nothing says that the laps are the whole run.
+ */
+function roundsOf(toks, runs) {
+  const word = (k) => wordAt(toks, k)
+  const sep = (k) => sepAt(toks, k)
+  const run = runs[0]
+  const at = toks.findIndex((tok) => tok.a === run.a)
+  const countAt = (k) => (toks[k]?.t === 'num' ? toks[k].v : COUNTS[word(k)])
+  const isLapAfter = [0, 1, 2].some((more) => LAP.has(word(run.to + more)) && toks.slice(run.to, run.to + more).every((tok) => tok.t === 'word'))
+  let first
+  // "3 laps of 4 km", "3 laps of the 4 km loop", "3 times the 4 km loop"
+  const before = word(at - 1) === 'the' || word(at - 1) === 'a' || word(at - 1) === 'our' ? at - 2 : at - 1
+  const head = word(before) === 'of' ? before - 1 : before
+  if ((LAP.has(word(head)) && word(before) === 'of') || (/^(?:times|x)$/.test(word(head)) && isLapAfter)) first = head - 1
+  else if (isLapAfter) {
+    // "3 laps, 4 km loop", "4 km loop x 3", "4 km loop, 3 times"
+    const lap = toks.findIndex((tok, k) => k >= run.to && LAP.has(tok.w))
+    const next = sep(lap + 1) ? lap + 2 : lap + 1
+    if (LAP.has(word(at - 2)) && sep(at - 1)) first = at - 3
+    else if (word(next) === 'x' && countAt(next + 1)) first = next + 1
+    else if (countAt(next) && /^(?:times|x)$/.test(word(next + 1))) first = next
+    else return null
+  } else return null
+  const count = countAt(first)
+  if (!count) return first >= 0 && /^(?:some|few|several|many)$/.test(word(first)) ? 'unclear' : null
+  // "2-3 laps of 4 km"
+  const isRange = /^[-/]$/.test(sep(first - 1)) && toks[first - 2]?.t === 'num'
+  if (isRange || word(first - 1) === 'to' || word(first - 1) === 'or' || !Number.isInteger(count) || count < 2 || count > 30 || run.range || run.note || run.named) return 'unclear'
+  const dist = count * run.dist
+  return runs[1]?.unit === run.unit && Math.abs(runs[1].dist - dist) <= 0.05 * dist ? runs[1] : 'unclear'
 }
 
 // "The 13 miles end at the station", "13 miles takes two hours": a distance that is spoken of.
@@ -1346,6 +1575,7 @@ function sevenDays(texts) {
   if (texts.length < 7) return null
   const low = texts.map(label)
   for (let from = 0; from + 7 <= low.length; from++) {
+    if (!/^\p{L}/u.test(low[from])) continue
     for (const week of SEVENS) {
       for (const first of [0, 6]) {
         if (week.every((_, i) => isDayOf(low[from + i], week[(first + i) % 7]))) return low.map((_, i) => (i >= from && i < from + 7 ? { days: [(first + i - from) % 7], note: null } : null))
@@ -1420,6 +1650,8 @@ function dateCell(text) {
 const ASIDE = /total|totaal|gesamt|summe|suma|somme|umfang|sum|volume|mileage|note|comment|remark|focus|phase/i
 const looseOf = (texts, known) => texts.map((text, i) => !known(i) && !ASIDE.test(text) && !UNIT_HEAD.test(text) && !DIST_HEAD.test(text) && !TIME_HEAD.test(text))
 
+const DAY_RUN = new RegExp(`(?<!\\p{L})${DAY_WORD}\\.? ?[:-]? ?\\d{1,3}$`, 'iu')
+
 /** What the columns of a header mean, or null when the line is no header. `under` are the cells of the next line. */
 function headerOf(cells, under = null) {
   // "PlannedDistanceInMeters" is three words and a unit.
@@ -1432,7 +1664,7 @@ function headerOf(cells, under = null) {
   const isPlace = (text) => WEEK_HEAD.test(text) || DAY_HEAD.test(text) || DATE_HEAD.test(text)
   if (texts.some((text, i) => says(text) && !(i && RACE_HEAD.test(text) && isPlace(texts[0]))) || /^(?:week|wk|w) ?\d{1,2} ?[:-] ?\p{L}+.? ?\d/iu.test(texts[0])) return null
   // "Tue 5 | Thu 7 | Sun 10" could be dates. With another such line under it, or with nothing, they are runs.
-  const isDayRun = (text) => new RegExp(`(?<!\\p{L})${DAY_WORD}\\.? ?[:-]? ?\\d{1,3}$`, 'iu').test(text)
+  const isDayRun = (text) => /\p{L}[^\p{L}]{1,8}$/u.test(text) && DAY_RUN.test(text)
   if (texts.some(isDayRun) && (!under || under.some((cell) => isDayRun(cell.text)))) return null
   const dates = texts.map(dateCell)
   // "Session 1 (Tue)", beside a column of weeks.
@@ -1517,6 +1749,28 @@ function joinQuoted(lines) {
   return out
 }
 
+const ENDS_OPEN = /\d ?(?:kms?|k|mi|miles?)(?!\p{L})[^\d\t|]{0,60}(?<!\p{L})(?:last|final|first|middle|next|closing|opening)$/iu
+const ENDS_DAY = new RegExp(`(?:^|[.,;] ?|(?<!\\p{L})and )(?:and )?(?:on )?${DAY_WORD}$`, 'iu')
+const EACH_DIST = /\d ?(?:kms?|k|mi|miles?)(?!\p{L})/giu
+const GOES_ON = /^(?:(?:run|jog|do|go) )?\d{1,3}(?:[.,]\d{1,2})? ?(?:kms?|k|mi|miles?)(?!\p{L})/iu
+
+/** A sentence that a narrow page broke in two: "18 km, the last", "5 km at race pace", and "... 5 km and Sunday", "10 km". */
+function joinWrapped(lines) {
+  const out = []
+  const isOpen = (text) => {
+    if (ENDS_OPEN.test(text.slice(-120))) return true
+    // Every distance before the last day has a day of its own. In "5 km on Tue, 12 km on Sun" nothing is missing.
+    const far = text.match(EACH_DIST)?.length ?? 0
+    return ENDS_DAY.test(text.slice(-60)) && (far ? (text.match(EACH_DAY)?.length ?? 0) > far && !/[\t|]/.test(text) : /^on /i.test(text))
+  }
+  for (const line of lines) {
+    const before = out.at(-1)
+    if (before && before.text.length < 2000 && GOES_ON.test(line.text) && isOpen(before.text.trimEnd())) out[out.length - 1] = join(before, ' ', line)
+    else out.push(line)
+  }
+  return out
+}
+
 function splitLines(m) {
   const out = []
   let from = 0
@@ -1572,6 +1826,49 @@ function shortDays(lines, source) {
   })
 }
 
+// "T 3, W 5, Th 3, Sat 8": days by their first letters. Only capitals, and not where T and E are kinds of runs.
+const LETTER_DAYS = { M: [0], Tu: [1], T: [1, 3], W: [2], Th: [3], F: [4], Fr: [4], Sa: [5], Su: [6], S: [5, 6] }
+const LETTER_IN = new RegExp(`(?<=^|[,;:/|+&(-] ?|\\d ?(?:kms?|k|mi|miles?) |\\d |(?:rest|off) )(?:(Tu|Th|Sa|Su|Fr|[MTWFS])(?=[:.] ?\\d| \\d|[:.]? (?:rest|off)(?!\\p{L}))(?! \\d{1,2} ?:)|\\p{L}{3,9}(?!\\p{L}))`, 'gu')
+const WEEK_LETTER = new RegExp(`^(W) (?=\\d{1,2}(?: ?:| ${DAY_WORD}(?!\\p{L})))`, 'giu')
+const RUN_LETTER = /(?<![\p{L}\d])(?:[EIRCLH]|MP|WU|CD)[ :]{1,2}\d/u
+
+/** `single`: only lines with a letter on its own. "Fr 5 km, Sa 8 km, So 12 km" is for `shortDays`. */
+function letterDays(lines, single = false) {
+  if (lines.some((line) => RUN_LETTER.test(line.text))) return lines
+  const text = lines.map((line) => line.text).join('\n')
+  const has = (word) => new RegExp(`(?<![\\p{L}\\d])${word}[:.]? ?\\d`, 'u').test(text)
+  const [th, tu, su, sa] = [has('Th'), has('Tu'), has('Su'), has('Sa')]
+  return lines.map((given) => {
+    if (given.text.length > 2000) return given
+    const line = swap(given, WEEK_LETTER, (_, letter) => letter)
+    // "W 5 Thu 6 km" is week 5.
+    const hits = [...line.text.matchAll(LETTER_IN)].filter((hit) => (hit[1] ? hit[1] !== 'W' || hit.index || /^W(?:[:.]| \d+(?:[.,]\d+)? ?(?:km|k|mi))/.test(line.text) : DAY_WORDS[hit[0].toLowerCase()] !== undefined))
+    const short = hits.filter((hit) => hit[1])
+    if (hits.length < 2 || (single && !short.some((hit) => hit[1].length === 1)) || short.every((hit) => /^[MTS]$/.test(hit[1]))) return line
+    const can = hits.map((hit) => {
+      if (!hit[1]) return [DAY_WORDS[hit[0].toLowerCase()]]
+      if (hit[1] === 'T' && th !== tu) return [th ? 1 : 3]
+      if (hit[1] === 'S' && su !== sa) return [su ? 5 : 6]
+      return LETTER_DAYS[hit[1]]
+    })
+    // The days go up along the line, and only one way of reading them does.
+    const ways = []
+    const walk = (i, last, days) => {
+      if (ways.length > 1) return
+      if (i === can.length) return void ways.push(days)
+      for (const day of can[i]) if (day > last || (i === 1 && last === 6)) walk(i + 1, day, [...days, day])
+    }
+    walk(0, -1, [])
+    if (ways.length !== 1) return line
+    const days = new Map(hits.map((hit, i) => [hit, ways[0][i]]))
+    return swapHits(line, short.map((hit) => Object.assign([hit[0], DAY_NAMES[days.get(hit)]], { index: hit.index })), (_, name) => name)
+  })
+}
+
+// "https://example.org/r/15km" is no run.
+const LINK = /(?:https?:\/\/|(?<![\p{L}\d])www\.)(?:[^\s()<>|,;"']|(?<=[=@]-?\d+\.\d+),(?=-?\d+\.\d))+/giu
+const LINK_ALONE = new RegExp(`(?<![^\\n])( ?)(?:${LINK.source})(?= ?(?:\\r?\\n|$))`, 'giu')
+
 // ---- Plans copied out of a chat or a mail -----------------------------------------------------------------------
 // The stamp before a message says when it was sent and by whom. Its date is no day of a run, its time no distance, and
 // its name or phone number is nobody's business: it is taken out before anything is read.
@@ -1590,16 +1887,34 @@ const STAMP_PLAIN_INSIDE = /(?<=\S )(?=\d{1,4}[./-]\d{1,2}[./-]\d{2,4}, (?:[01]?
 // "Coach Olga, [04.01.2027 09:12]" above the message.
 const STAMP_BEHIND = new RegExp(`^([^\\[\\]]{1,60}?),? ?${SENT_AT} ?:? ?`, 'iu')
 // "09:12", "Coach Tim 9:12 AM", "Coach Tim — Today at 09:12"
-const SENT_LINE = new RegExp(`^(?:([^\\d\\n]{1,40}?|[^\\n]{1,40}?(?= {2}| ?[–—] ))(?: ?[,·•–—-])? {1,3})??(today|yesterday|${SENT_DAY})?(?:,| at)? ?(${SENT_TIME})$`, 'iu')
-const CHATTY = new RegExp(`${SENT_AT}|^ ?\\[${SENT_TIME}\\]|^ ?\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4},?(?: \\p{L}{1,4}(?: las)?)? \\d{1,2}[:.]\\d{2}|^ ?>|^[^\\n]{0,40}?(?:(?:today|yesterday|${SENT_DAY})[^\\d\\n]{0,4})?${SENT_TIME} ?$|forwarded|weitergeleitet|(?:wrote|schrieb.{0,80}|écrit|escribió|scritto|schreef.{0,80}|escreveu|skrev.{0,80}) ?:|^(?:from|von|de) ?:`, 'imu')
+const SENT_LINE = new RegExp(`^(?:([^\\d\\n]{1,40}?|[^\\n]{1,40}?(?= {2}| ?[–—] ))(?: ?[,·•–—-])? {1,3})??(today|yesterday|${SENT_DAY})?(?:,| at)? {0,2}\\[?(${SENT_TIME})\\]?(?: \\((?:read|delivered)[^()]*\\))?$`, 'iu')
+const CHATTY = new RegExp(`${SENT_AT}|\\((?:${SENT_DAY}),? ${SENT_TIME}\\) ?:|${SENT_TIME}\\]? ?(?::|$|\\((?:read|delivered))|\\[(?:${DAY_WORD}|today|yesterday)[^\\d\\n\\]]{0,8}${SENT_TIME}\\]|^ ?${SENT_TIME}\\t|^ ?\\[${SENT_TIME}\\]|^ ?\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4},?(?: \\p{L}{1,4}(?: las)?)? \\d{1,2}[:.]\\d{2}|^ ?>|^[^\\n]{0,40}?(?:(?:today|yesterday|${SENT_DAY})[^\\d\\n]{0,4})?${SENT_TIME} ?$|forwarded|weitergeleitet|(?:wrote|schrieb.{0,80}|écrit|escribió|scritto|schreef.{0,80}|escreveu|skrev.{0,80}) ?:|^(?:from|von|de) ?:`, 'imu')
 const ABROAD_DAYS = set('di mi fr mo lu je ve vi wo vr zo za tu we th')
+const RUNS_IN = /\d ?(?:kms?|k|mi|miles?)(?!\p{L})/giu
 const HAS_RUN = /\d ?(?:kms?|k|mi|miles?)(?!\p{L})/iu
-const WIDE = / {2}\S+(?: [ap]\.?m\.?)?$/i
+const WIDE = / {2}\S+(?: [ap]\.?m\.?\]?)?$/i
 const SENDER_TWO = /^ ?~? ?([^:\n]{1,40}: [^:\n]{1,40}):(?!\d) ?/
+// "Inga (5/1/2027 7:31 AM): Tue 4 miles", "INGA 7:31 AM: Tue 4 miles"
+const STAMP_AFTER = new RegExp(`^ ?([^\\n\\t]{1,60}?(?= \\()|[^:\\n\\t]{1,60}?) (?:\\((?:${SENT_DAY}),? ${SENT_TIME}\\)|${SENT_TIME}) ?: `, 'iu')
+// "[Tuesday 07:31] Inga Berg". With a run behind it, it is the day and the hour of that run.
+const STAMP_WEEKDAY = new RegExp(`^ ?\\[(?:${DAY_WORD}|today|yesterday)[^\\d\\n\\]]{0,8}${SENT_TIME}\\] ?`, 'iu')
+// "2027/01/05(Tue)" over "07:31", the name and the message, with tabs between them.
+const DATE_ALONE = /^\d{4}[./-]\d{1,2}[./-]\d{1,2}[. ]{0,2}\(?\p{L}{2,9}\.?\)?$/u
+const TABBED = new RegExp(`^ ?${SENT_TIME}\\t([^\\t\\n]{1,60})\\t`, 'iu')
+// "Morning all", "Next block", "Your plan:": what a message begins with, and no run.
+const GREETING = /(?<!\p{L})(?:hi|hello|hey|hallo|moin|hola|bonjour|salut|ciao|welcome|morning|evening|all|everyone|everybody|team|folks|guys|plan|block|promised|here|hier|this is)(?!\p{L})/iu
+const ONLY_HELLO = /^\W*(?:hi|hello|hey|hallo|hola|bonjour|salut|ciao|moin|good (?:morning|evening)|morning|evening)(?: (?:all|everyone|everybody|team|folks|guys|there))?\W*$/iu
+const PHONE = /(?<![\d.:/-])(?!\d{1,2}[/-]\d{1,2}[/-])(?:\+|\(?0)[\d ()/-]{7,20}\d(?![\d:.])/g
+// "Sunday 14 km is too much for me", "only 8 km for me on Sunday", "18 km is for later", "Sunday might be 12 km"
+const ABOUT = new RegExp(`\\d ?(?:kms?|k|mi|miles?)?(?!\\p{L}).{0,20}(?<!\\p{L})(?:is|are|was|sounds?|seems?|looks?|feels?|ist|klingt|wäre)(?: (?:way|far|a bit|much|really|maybe|just|still|etwas|viel))*(?: a)? (?:too|not|beyond|enough|plenty|lot|for (?:later|next|another|now|${MONTH})|zu|genug|nicht)(?!\\p{L})|(?<!\\p{L})(?:might|may|could|would) be (?:\\p{L}+ ){0,2}\\d|\\d ?(?:kms?|k|mi|miles?) (?:for me|für mich)(?!\\p{L})`, 'iu')
+// "Saturday I can only do 5 km", "5k on Saturday was a PB": what somebody can do or has done, beside the plan of another.
+const TOLD = /(?<!\p{L})(?:i|we) (?:can only|could only|can't|can’t|cannot|can not|only) (?:do|run|manage|make|fit)(?!\p{L})|\d ?(?:kms?|k|mi|miles?)(?!\p{L}).{0,20}(?<!\p{L})(?:was|were) (?:a|an|my|our|the)(?!\p{L})|\?\W*$/iu
 const SENDER = /^ ?~? ?([^:\n]{1,60}):(?!\d) ?/
+const HAS_DATE = new RegExp(`(?<!\\p{L})(?:\\d{1,2}(?:st|nd|rd|th)?[ .-]?(?:${MONTH})|(?:${MONTH})\\.? \\d{1,2})(?!\\p{L})`, 'iu')
 // A day or a date, and an hour with a point: nothing else on the line.
 const HOUR = /^[^\d]{0,20}(?:\d{1,2}(?:st|nd|rd|th)?\.?[^\d]{0,14}|\d{1,2}[./]\d{1,2}\.?,? )?(?:[5-9]|1\d|2[01])\.(?:00|15|30|45)$/i
-const HAS_MONTH = new RegExp(`(?<!\\p{L})(?:${MONTH})(?!\\p{L})|\\d[./]\\d{1,2}\\.?,? (?!(?:kms?|k|mi|miles?)(?!\\p{L}))`, 'iu')
+const HAS_MONTH = new RegExp(`(?<!\\p{L})(?:${MONTH})(?!\\p{L})|(?<![\\d.,/])(?:(?:0?[1-9]|[12]\\d|3[01])[./](?:0?[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])[./](?:1[3-9]|2\\d|3[01]))(?!\\d)\\.?,? (?!(?:kms?|k|mi|miles?)(?!\\p{L}))`, 'iu')
+const ONLY_MONTH = new RegExp(`^(?:${MONTH})$`, 'i')
 // What the app itself puts between the messages.
 const BY_APP = /end-to-end encrypted|(?:^|\s)(?:created (?:this |the )?group|added|removed|left|joined using|changed (?:the|this|their|to)|pinned a message|turned (?:on|off)|started a (?:video |voice )?call)(?!\p{L})|security code|disappearing messages/iu
 const NO_WORDS = /^(?:<[^<>]{3,60}>|(?:you deleted this message|(?:this|the) message was deleted(?: by .{1,40})?|(?:image|video|audio|sticker|gif|document|photo|voice message|contact card) omitted|(?:missed )?(?:group )?(?:voice|video) (?:call|message).*|(?:live )?location(?: shared)?:? ?(?:https?:.*)?|waiting for this message.*|poll:.*|option: .*|null|.{0,200}\.(?:pdf|jpe?g|png|webp|heic|mp4|mov|opus|m4a|docx?|xlsx?|csv|vcf)(?: ?\([^()]*\)| ?[•·].*)?))[.]?$/i
@@ -1692,6 +2007,23 @@ function fromChat(given) {
     // "Mon club: 5 km" and "Mon: 5 km" may be an event of a calendar, and then its day stays.
     one.isSure = own || NO_WORDS.test(body.trim()) || BY_APP.test(rest) || FORWARDED.test(body) || ((one.isName || !name || isWeek(rest)) && (hasDay(body) || isWeek(body))) || (one.isName && /^[+\d]/.test(name[1].trim()))
   }
+  // Where the same words stand before every message, they are its sender, even if they could be a plan: "Week 3: Tue
+  // 5 km, Thu 7 km", "Fri: Next block". A day stays where it has a run of its own, and a week where the next one follows.
+  const own = lines.filter((one) => one.stamp)
+  const only = own[0]?.sender?.[1]
+  if (!names.size && only && own.every((one) => one.sender?.[1] === only) && own.some((one) => !one.isPlain || one.isSure || one.sender) && !REMARK.test(`${only}:`)) {
+    const number = isWeek(only) ? Number(/\d+/.exec(only)[0]) : null
+    const bodies = own.map((one) => one.line.text.slice(one.stamp + one.sender[0].length))
+    const isHello = (body) => GREETING.test(body) && !HAS_RUN.test(body)
+    const isWeekly = number !== null && lines.some((one) => !one.stamp && isWeek(textOf(one)) && Number(/\d+/.exec(textOf(one))[0]) === number + 1)
+    const fits = number !== null
+      ? !isWeekly && bodies.some((body) => hasDay(body) || isHello(body))
+      : bodies.every((body) => hasDay(body) || !/\d/.test(body)) && bodies.some((body) => hasDay(body) || isHello(body))
+    if (fits && (bodies.some(hasDay) || lines.some((one) => !one.stamp && hasDay(one.line.text)))) {
+      names.add(only)
+      for (const one of own) one.isName = true
+    }
+  }
   // "Petra: here is the plan" over days and runs is no event.
   const isUnder = lines.some((one) => !one.stamp && (hasDay(one.line.text) || isWeek(one.line.text)))
   const isChat = lines.some((one) => one.stamp && one.isSure) || (isUnder && names.size > 0 && lines.some((one) => one.sender && !one.hasRun))
@@ -1706,9 +2038,27 @@ function fromChat(given) {
   const keep = (one) => { if (one.line.text.trim() || !one.sent) kept.push(one) }
   const nextOf = (i) => lines.slice(i + 1, i + 4).find((one) => textOf(one))
   const senders = new Map()
+  // "Saturday 15 km — 05/01/2027 16:05" is a name over the days of a plan, and a run where that date is a Saturday.
+  const isNameOver = (one, name, all) => {
+    if (senders.get(name) > 1) return true
+    const at = lines.indexOf(one)
+    const next = nextOf(at)
+    if (!next || next.sentLine || STAMP_BEHIND.test(textOf(next)) || SENT_LINE.test(textOf(next)) || !lines.slice(at + 1, at + 8).some((line) => hasDay(line.line.text) && /\d/.test(line.line.text))) return false
+    if (GREETING.test(textOf(next)) && !/\d/.test(textOf(next))) return true
+    const date = /(\d{1,4})[./-](\d{1,2})[./-](\d{2,4})/.exec(all.slice(name.length))
+    const day = DAY_WORDS[lead(name) ?? '']
+    if (day === undefined) return true
+    if (!date) return !/^\D*\d ?(?:kms?|k|mi|miles?)/i.test(name) || /\[|yesterday|today/i.test(all)
+    const [a, b, c] = date.slice(1).map(Number)
+    const dates = a > 31 ? [[a, b, c]] : [[c, b, a], [c, a, b]]
+    return dates.every(([y, m, d]) => (new Date(Date.UTC(y < 100 ? 2000 + y : y, m - 1, d)).getUTCDay() + 6) % 7 !== day)
+  }
   const spoken = new Map()
+  const behinds = new Map()
   let wide = 0
   for (const one of lines) {
+    const behind = STAMP_BEHIND.exec(one.line.text)
+    if (behind && behind[0].length >= one.line.text.trimEnd().length) behinds.set(behind[1], (behinds.get(behind[1]) ?? 0) + 1)
     const name = one.line.text.length < 90 ? SENT_LINE.exec(textOf(one))?.[1]?.trim() : null
     if (name) spoken.set(name, (spoken.get(name) ?? 0) + 1)
     if (name && WIDE.test(textOf(one))) wide++
@@ -1721,12 +2071,28 @@ function fromChat(given) {
     // "Week 5 Crew — 04/01/2027 15:29" and, where the same stands again, "Sunday Long Run  9:32 AM". "Tue 6 km  9:32 AM" is a run.
     const after = nextOf(lines.indexOf(one))
     const isWide = WIDE.test(textOf(one)) && words.length > 1 && wide > 1 && after && (!HAS_RUN.test(textOf(after)) || hasDay(textOf(after)))
-    const isPost = Boolean(hit[2]) && / ?[–—] /.test(textOf(one)) && (spoken.get(name) > 1 || !HAS_RUN.test(name ?? ''))
+    const isPost = Boolean(hit[2]) && / ?[–—] /.test(textOf(one)) && (spoken.get(name) > 1 || !HAS_RUN.test(name ?? '') || isNameOver(one, name, textOf(one)))
     if (isPost || isWide || !(name && (words.every(isPlanWord) || isDay(words[0]) || (/\d/.test(name) && (/^\W*\d/.test(name) || isPlanWord(words[0] ?? '')))))) {
       one.sentLine = hit
       if (hit[1]) senders.set(hit[1], (senders.get(hit[1]) ?? 0) + 1)
     }
   }
+  // A name and nothing else: "Inga Berg", "Berg, Inga".
+  const isOnlyName = (text) => {
+    const words = wordsOf(text)
+    return /^[^\d:;!?|]{2,60}$/u.test(text) && words.length > 0 && words.length < 6 && !hasDay(text) && !GREETING.test(text) && !words.some((word) => isPlanWord(word) || isDay(word) || PLAN_WORDS.has(word))
+  }
+  const isAfter = lines.some((one) => {
+    const hit = one.line.text.length < 2000 ? STAMP_AFTER.exec(one.line.text) : null
+    return hit && isOnlyName(hit[1].replace(':', '')) && hasDay(one.line.text.slice(hit[0].length))
+  })
+  const isTabbed = lines.some((one) => DATE_ALONE.test(textOf(one))) && lines.some((one) => hasDay(one.line.text.slice(TABBED.exec(one.line.text)?.[0].length ?? one.line.text.length)))
+  // Some apps write the time under a message, and its name above it: then the last line of all is a time.
+  const full = lines.filter(textOf)
+  const isTime = (one) => Boolean(one && one.line.text.length < 90 && / ?\d{4}(?:,| at)? {1,2}\d/.test(textOf(one)) && SENT_LINE.exec(textOf(one)) && !SENT_LINE.exec(textOf(one))[1])
+  const isBelow = full.length > 2 && isTime(full.at(-1)) && isOnlyName(textOf(full[0])) && lines.some((one) => hasDay(one.line.text) && HAS_RUN.test(one.line.text))
+  let isTop = isBelow
+  let isLetter = quoted > 1
   const isHead = (one) => Boolean(one && ((one.stamp && isChat) || one.sentLine || STAMP_BEHIND.test(textOf(one))))
   for (let i = 0; i < lines.length; i++) {
     const one = lines[i]
@@ -1739,6 +2105,7 @@ function fromChat(given) {
     if (WROTE_FIRST.test(text) || /(?:wrote|schrieb|écrit|escribió|scritto|schreef|escreveu|skrev)/iu.test(text)) {
       const ends = [0, 1, 2].find((more) => WROTE.test(lines.slice(i, i + more + 1).map(textOf).join(' ')))
       if (ends !== undefined) {
+        isLetter = true
         i += ends
         continue
       }
@@ -1748,21 +2115,54 @@ function fromChat(given) {
       while (MAIL_HEAD.test(textOf(lines[end]))) end++
       if (end - i > 1 && /^\*?(?:from|von|de|da|van) ?:/i.test(text) && isMail(lines.slice(i, end).map(textOf).join('\n'))) {
         i = end - 1
+        isLetter = true
         continue
       }
     }
     if (FORWARDED.test(text)) continue
-    if (one.stamp && isChat) {
+    if (isBelow && isTime(one)) {
+      isTop = true
+      continue
+    }
+    if (isTop) {
+      isTop = false
+      begins = true
+      who = isOnlyName(text) ? text : null
+      if (who) continue
+    }
+    if (/\((?:read|delivered)[^()]*\)$/i.test(text) && SENT_LINE.test(text)) {
+      isLetter = true
+      continue
+    }
+    if (isTabbed && DATE_ALONE.test(text)) continue
+    const weekday = STAMP_WEEKDAY.exec(one.line.text)?.[0]
+    if (weekday && isOnlyName(one.line.text.slice(weekday.length).trim()) && nextOf(i)) {
+      who = one.line.text.slice(weekday.length).trim()
+      begins = true
+      continue
+    }
+    const front = isAfter ? STAMP_AFTER.exec(one.line.text) : isTabbed ? TABBED.exec(one.line.text) : null
+    if (front && !HAS_RUN.test(front[1]) && !isDay(lead(front[1]) ?? '')) {
+      who = front[1]
+      drop(one, front[0].length)
+      one.sent = true
+      begins = true
+    } else if (one.stamp && isChat) {
       drop(one, one.stamp)
       one.sent = true
       who = one.name?.[1] ?? null
       if (one.name) drop(one, one.name[0].length)
-      else if (BY_APP.test(one.line.text) || (isNamed && !/\d/.test(one.line.text) && !hasDay(one.line.text))) continue
+      // "[05/01 07:31] Berg, Inga": the message is below.
+      else if (!isNamed && nextOf(i) && !nextOf(i).stamp && isOnlyName(textOf(one))) {
+        who = textOf(one)
+        begins = true
+        continue
+      } else if (BY_APP.test(one.line.text) || (isNamed && !/\d/.test(one.line.text) && !hasDay(one.line.text))) continue
       begins = true
     } else {
       const behind = STAMP_BEHIND.exec(one.line.text)
       // Alone on its line it is a name, whatever it holds: "Team 5 km, [04.01.2027 09:12]".
-      const isAlone = behind && behind[0].length >= one.line.text.trimEnd().length && !(isDay(lead(behind[1]) ?? '') && /\d/.test(behind[1]))
+      const isAlone = behind && behind[0].length >= one.line.text.trimEnd().length && (!(isDay(lead(behind[1]) ?? '') && /\d/.test(behind[1])) || behinds.get(behind[1]) > 1 || isNameOver(one, behind[1], text))
       if (behind && (isAlone || (!/\d/.test(behind[1]) && !hasDay(behind[1])))) {
         who = behind[1]
         drop(one, behind[0].length)
@@ -1776,7 +2176,7 @@ function fromChat(given) {
         // "Hyde Park", "10 Jan, 09:00", "14 km" is a run with its day.
         const next = textOf(nextOf(i))
         const isEvent = isName && HAS_RUN.test(next) && !hasDay(next) && !isWeek(next)
-        if ((name || isName) && !isEvent && nextOf(i) && (day || isChat || /m\.?$/i.test(text) || senders.get(name) > 1 || isName)) {
+        if ((name || isName) && !isEvent && (nextOf(i) || (day && / [–—] /.test(text))) && (day || isChat || /m\.?\]?$/i.test(text) || senders.get(name) > 1 || isName)) {
           who = name ?? textOf(above)
           if (isName) kept.pop()
           begins = true
@@ -1796,15 +2196,50 @@ function fromChat(given) {
     // What is asked or told ends where the plan begins: "Can you do this?", "Tue 5 km".
     if (isAnswer && !isFirst && hasDay(one.line.text)) isAnswer = false
     // A message with only a number in it answers a question.
-    const isCount = isChat && isFirst && /^\W*\d{1,3}(?:[.,]\d+)?\W*$/.test(one.line.text)
-    if ((isAnswer || isCount) && one.line.text.trim()) said.push([one.line.from[0], one.line.to.at(-1)])
+    // A message with only a day in it stands before its distance: "Tue", "6".
+    const last = kept.findLast((line) => textOf(line))
+    const isOfDay = last && last.who === who && hasDay(last.line.text) && !/\d/.test(last.line.text) && wordsOf(last.line.text).length === 1
+    const isCount = isChat && isFirst && !isOfDay && /^\W*\d{1,3}(?:[.,]\d+)?\W*$/.test(one.line.text)
+    // "Sunday 14 km is too much for me" speaks about a run.
+    const isAbout = (isChat || isLetter || who !== null) && ABOUT.test(one.line.text) && (one.line.text.match(RUNS_IN) ?? []).length < 2
+    one.isSaid = isAnswer || isCount
+    one.isAbout = isAbout && !one.isSaid
+    if (one.isSaid && one.line.text.trim()) said.push([one.line.from[0], one.line.to.at(-1)])
+    // "Hi" needs no row of its own.
+    if (isFirst && (isChat || who !== null) && ONLY_HELLO.test(textOf(one))) continue
     one.who = who
     keep(one)
   }
   // Who sends the plan names its days. A number from anybody else in the chat is no run of it: "me too, 7 km".
-  const isDated = (one) => hasDay(one.line.text) || isWeek(one.line.text) || HAS_MONTH.test(one.line.text)
-  const planners = new Set(kept.filter((one) => one.who && /\d/.test(one.line.text) && isDated(one)).map((one) => one.who))
-  if (planners.size) for (const one of kept) if (one.who && !planners.has(one.who) && /\d/.test(one.line.text)) said.push([one.line.from[0], one.line.to.at(-1)])
+  // "Tue 6 km is enough" is the plan, unless somebody else has given that day before, or it has no day at all.
+  const dayOf = (one) => wordsOf(one.line.text.slice(0, 200)).map((word) => DAY_WORDS[word]).find((day) => day !== undefined)
+  kept.forEach((one, i) => {
+    if (!one.isAbout) return
+    const day = dayOf(one)
+    const isPlanned = day === undefined ? !hasDay(kept[i - 1] ? textOf(kept[i - 1]) : '') || HAS_RUN.test(textOf(kept[i - 1])) : kept.some((other) => other !== one && !other.isSaid && (other.who !== one.who || other.depth !== one.depth) && /\d/.test(other.line.text) && dayOf(other) !== undefined && wordsOf(other.line.text).some((word) => DAY_WORDS[word] === day))
+    if (!isPlanned) return
+    one.isSaid = true
+    said.push([one.line.from[0], one.line.to.at(-1)])
+  })
+  // "Away 12-15 Jan" has a date and no run. "10 Jan" may have its run on the next line.
+  const isRunOn = (one, i) => HAS_RUN.test(one.line.text) || !wordsOf(one.line.text).some((word) => !isPlanWord(word) && !ONLY_MONTH.test(word)) || (kept[i + 1]?.who === one.who && HAS_RUN.test(kept[i + 1].line.text))
+  const isDated = (one, i) => hasDay(one.line.text) || isWeek(one.line.text) || (HAS_MONTH.test(one.line.text) && isRunOn(one, i))
+  const isOfPlan = (one, i) => Boolean(one.who) && !one.isSaid && /\d/.test(one.line.text) && isDated(one, i)
+  const isTold = (one) => TOLD.test(one.line.text) && (one.line.text.match(RUNS_IN) ?? []).length < 2
+  const plans = kept.filter((one, i) => isOfPlan(one, i) && !isTold(one))
+  for (const one of kept) if (one.who && !one.isSaid && isTold(one) && plans.some((other) => other.who !== one.who)) {
+    one.isSaid = true
+    said.push([one.line.from[0], one.line.to.at(-1)])
+  }
+  const planners = new Set(kept.filter(isOfPlan).map((one) => one.who))
+  if (planners.size) for (const one of kept) if (one.who && !one.isSaid && !planners.has(one.who) && /\d/.test(one.line.text)) said.push([one.line.from[0], one.line.to.at(-1)])
+  // A phone number under a mail or in a chat is nobody's business.
+  if (isChat || isLetter || who !== null) for (const one of kept) {
+    const { text } = one.line
+    if (!/\d{2}/.test(text) || HAS_RUN.test(text) || hasDay(text) || text.length > 200 || !text.match(PHONE)?.some((phone) => phone.replace(/\D/g, '').length > 8)) continue
+    const left = text.replace(PHONE, '')
+    one.line = /[|·•]/.test(text) || !/\p{L}{3}/u.test(left.replace(/(?<!\p{L})(?:tel|phone|mobile?|mobil|handy|cell|office)(?!\p{L})/giu, '')) ? part(one.line, 0, 0) : swap(one.line, PHONE, '')
+  }
   // The same plan quoted once more, in the mail before this one.
   const plain = kept.map(textOf)
   const gone = new Set()
@@ -2043,8 +2478,191 @@ function weekCuts(line) {
   return [...(first || cuts.length > 1 ? cuts : []), ...more].sort((a, b) => a - b)
 }
 
+// "Plan starts Mon 4 Jan", "Start date: 2027-01-04", "From 4th January". Group 1 is there for "from", which says it only when nothing follows the date.
+const START_AT = /(?<!\p{L})(?:(?:starting|commencing|beginning|start(?:s|ed)?|begins?|kicks? off|commences)(?: (?:date|day))?(?: (?:is|on|from))?|(from))(?: the)?(?: week (?:of|commencing|beginning)| w\/?[cb])?\s*[:|=-]?\s*/giu
+// Whose start it is: the plan's, or that of a week with its number. Not a race's, a group's or a month's.
+const STARTER = /(?:^|(?<![\p{L}-]))(?:plan|programme?|schedule|(?:^|(?:the|your|our|my|this) |(?:marathon|running|race) )training|(?<![\d,&+-] ?)(?:week|wk|w) ?(\d{1,2}))(?: (?:will|to|is|runs?))?[ :]*$/iu
+const PLAN_WORD = /(?<!\p{L})(?:plan|programme?|schedule|training|weeks?|wks?)(?!\p{L})/iu
+// What else has a day on which it starts.
+const OTHER_START = /(?<!\p{L})(?:race|event|marathon|parkrun|10k|5k|trail|expo|competition)(?!\p{L})/iu
+// What makes a start unsure, or that of somebody or something else.
+const NO_START = /(?<!\p{L})(?:if|or|not|no|don'?t|was|moved?|now|instead|next|last|previous|old|again|maybe|about|around|injur\p{L}*|ill(?:ness)?|sick|pain|hurts?|physio|doctor|rehab|medic\p{L}*|tablets?|flu|fever|surgery|pregnan\p{L}*|job|work|holidays?)(?!\p{L})|\?/iu
+const NEW_DAY = /(?<!\p{L})(?:moved?|postponed|pushed|delayed|instead|sorry|correction|changed?|actually)(?!\p{L})/iu
+// A line that gives the start holds these words and no other, so nothing about a person, a job or another event is taken for it.
+const AT_START = set('hi hello hey dear thanks thank cheers namaste welcome regards enjoy good great morning evening luck well done all everyone everybody team folks guys runners coach you your our my we the a to for of is are here s and have fun very much so soon see there any questions question just shout ask me know let ' +
+  'plan programme program schedule training half full marathon run running beginner beginners novice intermediate advanced couch sub hour hours start starts starting begin begins beginning date commencing commences kick kicks off race day on from until till end ends finish finishes with week weeks wk wks w km k at am pm will in it')
+const SOME_DATE = new RegExp(`\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})?|\\d{1,2}(?:st|nd|rd|th)?(?: of)?[ -](?:${MONTH})(?!\\p{L})|(?<!\\p{L})(?:${MONTH})\\.? \\d{1,2}(?:st|nd|rd|th)?`, 'giu')
+const SOME_DATE_IN = new RegExp(SOME_DATE.source, 'iu')
+// The day of the race, or the last day of the plan.
+const END_DAY = new RegExp(`(?<!\\p{L})(?:race|marathon|half|ends?|ending|finish(?:es)?|to|until|till)(?!\\p{L})[^\\p{L}\\d]*(?:(?:day|date|is|on|the|${DAY_WORD})(?!\\p{L})[^\\p{L}\\d]*){0,3}$`, 'iu')
+const NAMED_RACE = /(?<!\p{L})(?:\p{Lu}[\p{L}\u2019']+ ){1,3}(?=(?:[Hh]alf )?[Mm]arathon(?!\p{L}))/gu
+const NAME_MET = /(?<!\p{L})(hi|hello|hey|dear|thanks|cheers|regards),? \p{L}{2,}(?= *(?:[,.!:]|-|$))/giu
+
+/** Whether the words of `text` are all among those a start stands with. Another day in it must be that of the race or the end. */
+function isOnlyStart(text, anyDay = false) {
+  const plain = text.replace(NAME_MET, '$1').replace(NAMED_RACE, '')
+  for (const m of anyDay ? [] : plain.matchAll(SOME_DATE)) if (!END_DAY.test(plain.slice(0, m.index))) return false
+  return [...plain.replace(SOME_DATE, ' ').toLowerCase().matchAll(/\p{L}+/gu)].every(([word]) => AT_START.has(word) || ORDINAL.has(word) || DAY_WORDS[word] !== undefined)
+}
+// The weekday behind the date: "4 January (Monday)", and not that of the first run, as in "Week 3 starts 18 Jan: Tue 5 km".
+const DAY_BEHIND = new RegExp(`^\\(?(${DAY_WORD})(?!\\p{L})(?:\\)|[.;]|\\s*$)`, 'iu')
+
 /**
- * readPlan(text, { unit, dateOrder, beside, m }) -> { text, rows, lines, unit, needsUnit, needsM, m, needsDateOrder, needsWeeks, needsBeside, beside, dateOrder, starts, countdown, restarts, cut, rests }
+ * The day on which the plan says that it starts, outside its weeks: `{ week, y, m, d, dow }`, `dow` being the weekday beside it. It is
+ * given as `said`, with the `line` it stands on. Null
+ * when it gives two days, when the day could be 4 January and 1 April, or when the weekday beside it is another one. `on` has
+ * the lines its runs and days stand on.
+ */
+function startSaid(lines, on) {
+  const found = []
+  const unsure = []
+  const [first, last] = [Math.min(...on), Math.max(...on)]
+  // The week of the last heading, and its line.
+  let under = null
+  let head = 0
+  let above = ''
+  lines.forEach((line, i) => {
+    const named = /^\W*(?:week|wk|w) ?(\d{1,2})(?![\d-])/iu.exec(line)
+    if (named) [under, head] = [Number(named[1]), i + 1]
+    // A line this long says more than when the plan starts.
+    for (const m of line.length > 600 ? [] : line.matchAll(START_AT)) {
+      const behind = line.slice(m.index + m[0].length, m.index + m[0].length + 100)
+      let rest = behind
+      const lead = DAY_LEAD.exec(rest)
+      if (lead) rest = rest.slice(lead[0].length).replace(/^the /i, '')
+      const form = DATES.find((one) => one.test(rest))
+      const at = form && dateAt(rest)
+      if (!at) continue
+      const tail = rest.slice(0, at.len)
+      rest = rest.slice(at.len)
+      // "Start 5/10 easy" is no date.
+      if (at.date.a !== undefined && at.date.y === null && !lead && /^[\p{L}\d]/u.test(rest)) continue
+      if (m[1] && /^[\p{L}\d]/u.test(rest) && !/^(?:to|until|till)(?!\p{L})/iu.test(rest)) continue
+      const before = line.slice(Math.max(0, m.index - 200), m.index)
+      const clause = before.slice(before.search(/[^.;,()[\]|\t!?:*#_>\u2022]*$/)).replace(/^[\s-]+|[\s-]+$/g, '')
+      const whose = STARTER.exec(clause) ?? PLAN_ONLY.exec(clause)
+      const isWeek = Boolean(whose?.[1]) || (named && !whose)
+      const after = line.slice(m.index + m[0].length + behind.length - rest.length)
+      // "Week 3 starts 18 Jan: Tue 5 km easy": what stands behind it are the runs of the week.
+      const isSure = !NO_START.test(line) && isOnlyStart(before) && (isWeek ? !SOME_DATE_IN.test(after) : isOnlyStart(after)) && !(/ed/i.test(m[0]) && (!whose || /training$/i.test(clause)))
+      if (!isSure) {
+        // "Plan starts 4 Jan", and "Actually the plan starts 11 Jan" on another line.
+        if (whose && !/(?<!\p{L})(?:next|then|after)(?!\p{L})/iu.test(line)) unsure.push(at.date)
+        continue
+      }
+      if (!whose && !/^(?:(?:we|you|will)(?: |$))*$/i.test(clause)) continue
+      if (!whose && OTHER_START.test(before) && !PLAN_WORD.test(before)) continue
+      // "Pune Half Marathon" on a line of its own, and "Starts 25 April" under it. "New job" or "Injured" above it.
+      if (!whose && !before.trim() && !on.includes(i) && ((!/date/i.test(m[0]) && OTHER_START.test(above) && !PLAN_WORD.test(above)) || NO_START.test(above) || !isOnlyStart(above, true))) continue
+      // Under the last week a plan of another kind is the next one.
+      if (i + 1 > last && !/^(?:(?:the|this|your|our|my) )?(?:plan|programme?|schedule)?$/i.test(clause) && !isWeek) continue
+      let week = whose?.[1] ? Number(whose[1]) : 1
+      if (!whose) {
+        if (named || (under !== null && !on.some((row) => row >= head && row <= i))) week = under
+        else if (i + 1 > first && !(i + 1 > last && /date/i.test(m[0]))) continue
+      }
+      if (/^(?:or|and)(?!\p{L})|^\//iu.test(rest) || (!/[,.] ?$/.test(tail) && OTHER_START.test(rest.split(/[,.;|\t]/, 1)[0]))) continue
+      const day = lead?.[0] ?? DAY_BEHIND.exec(rest)?.[1]
+      found.push({ line: i + 1, week, date: at.date, dow: day ? DAY_WORDS[day.toLowerCase().replace(/[^\p{L}]/gu, '')] : undefined })
+    }
+    if (line.trim()) above = line
+  })
+  if (!found.length || unsure.some((date) => JSON.stringify(date) !== JSON.stringify(found[0].date))) return { said: null }
+  // "Sorry, moved to 11 Jan"
+  if (lines.some((line, i) => NEW_DAY.test(line) && SOME_DATE_IN.test(line) && !on.includes(i + 1))) return { said: null }
+  const { week, date, dow, line } = found[0]
+  const dayIn = (one) => Date.UTC(2001, one.m - 1, one.d) / 86400000
+  // "Plan starts 4 Jan" and "Week 2 starts 18 Jan" do not go together.
+  const isOther = (one) => {
+    if (one.date.a !== undefined || date.a !== undefined) return one.week !== week || JSON.stringify(one.date) !== JSON.stringify(date)
+    const off = (((dayIn(one.date) - dayIn(date) - 7 * (one.week - week)) % 365) + 365) % 365
+    return one.week === week ? off > 0 : off > 6 && off < 359
+  }
+  if (found.some((one, i) => i && isOther(one))) return { said: null }
+  const { y } = date
+  const days = (date.a === undefined ? [date] : date.a === date.b ? [{ m: date.a, d: date.b }] : [{ m: date.b, d: date.a }, { m: date.a, d: date.b }]).filter(({ m, d }) => {
+    if (!realDay({ m, d })) return false
+    // With no year, 29 February may be a day.
+    const on = new Date(Date.UTC(y ?? 2000, m - 1, d))
+    return on.getUTCDate() === d && (y === null || dow === undefined || (on.getUTCDay() + 6) % 7 === dow)
+  })
+  const said = days.length === 1 ? { week, y, m: days[0].m, d: days[0].d, ...(dow !== undefined && { dow }) } : null
+  return { said, line }
+}
+
+/** How many days `date` is after the day a plan starts, for each way to read the two. None when no year makes them fit. */
+function daysAfter(said, date) {
+  const days = date.a === undefined ? [date] : [{ m: date.b, d: date.a }, { m: date.a, d: date.b }]
+  const pairs = said.y !== null ? (date.y !== null ? [[said.y, date.y]] : [[said.y, said.y], [said.y, said.y + 1]])
+    : date.y !== null ? [[date.y, date.y], [date.y - 1, date.y]]
+      // No year anywhere: one of 365 days and one of 366, and the plan may run into the next.
+      : [[2001, 2001], [2004, 2004], [2001, 2002], [2003, 2004]]
+  return days.flatMap(({ m, d }) => (realDay({ m, d }) ? pairs : []).flatMap(([from, to]) => {
+    const begin = new Date(Date.UTC(from, said.m - 1, said.d))
+    if (said.dow !== undefined && (said.y !== null || date.y !== null) && (begin.getUTCDay() + 6) % 7 !== said.dow) return []
+    const after = (Date.UTC(to, m - 1, d) - begin) / 86400000
+    return after > 366 ? [] : [after]
+  }))
+}
+
+// Lines that hold no run and need no word about it. Every word must be one of these, so "Good luck, run easy" is still shown.
+const CIVIL = set('hi hello hey dear thanks thank cheers namaste welcome regards enjoy congrats congratulations morning evening afternoon luck done shout questions question fun happy')
+const POLITE = set('hi hello hey dear thanks thank cheers namaste welcome regards enjoy congrats congratulations good great morning evening afternoon luck well done all everyone everybody team folks guys runners runner coach you your yours ' +
+  'my our we me i and the a to for of is are here s plan new year happy have fun best kind warm wishes many very much so soon see any question questions just shout ask let know if need anything')
+const ACTIVITY = /(?<!\p{L})(?:strength(?: and conditioning)?|s&c|gym|yoga|pilates|core|mobility|stretch(?:es|ing)?|swim(?:ming)?|cycling|weights|massage|foam rolling|rest(?:ing)?|cross[ -]?training)(?!\p{L})/giu
+const BESIDE_ACTIVITY = set('training session class work day day’s days off and or full body upper lower light easy gentle optional at home the in only')
+const PLAN_STARTS = set('plan programme program schedule training half marathon beginner beginners starts start begins date')
+const EACH_WORD = /\p{L}+/gu
+
+/** Each row by where it stands in the plan, so that a correction kept for it is never that of another line, day or week (planedits.js). */
+function nameRows(rows) {
+  const places = new Map()
+  for (const [order, row] of rows.entries()) {
+    row.order = order
+    const place = `l${row.line}w${row.week}d${row.pos ?? '-'}`
+    places.set(place, [...(places.get(place) ?? []), row])
+  }
+  for (const [place, list] of places) list.forEach((row, i) => Object.assign(row, { was: row.id, id: `${place}n${i + 1}of${list.length}` }))
+}
+
+/** What stands behind the date of a match of START_AT, or null when there is no date. */
+function dayBehind(text, m) {
+  const rest = text.slice(m.index + m[0].length).replace(DAY_LEAD, '').replace(/^the /i, '')
+  const at = DATES.some((form) => form.test(rest)) ? dateAt(rest) : null
+  return at && (rest.slice(at.len).trim() || ' ')
+}
+
+/** Whether an unread line is surely no run. `startLine` is the line that says when the plan starts. */
+function isQuiet(row, startLine, lines) {
+  // Of "Tue 5 km, Thu strength" only what stands beside the Thursday.
+  let text = row.own && row.line !== startLine ? lines[row.line - 1].slice(...row.own) : row.text
+  if (row.line === startLine) {
+    // What is left without the day itself.
+    const [hit] = [...text.matchAll(START_AT)].filter((m) => dayBehind(text, m))
+    if (!hit) return false
+    text = `${text.slice(0, hit.index)} ${dayBehind(text, hit)}`
+    if (/[\p{N}…]/u.test(text)) return false
+    return [...text.toLowerCase().matchAll(EACH_WORD)].every(([word]) => POLITE.has(word) || PLAN_STARTS.has(word) || DAY_WORDS[word] !== undefined) || isPolite(text)
+  }
+  if (![WHY.none, WHY.notRun, WHY.heading, WHY.time].includes(row.why)) return false
+  // "Strength 30 min": the time is that of the strength work.
+  const left = text.replace(ACTIVITY, ' ')
+  const bare = left === text ? text : text.replace(/(?<![\p{L}\p{N}.,:/-])\d{1,3} ?(?:min|mins|minutes)(?!\p{L})/giu, ' ')
+  if (/[\p{N}…]/u.test(bare)) return false
+  if (left !== text) return [...bare.replace(ACTIVITY, ' ').toLowerCase().matchAll(EACH_WORD)].every(([word]) => BESIDE_ACTIVITY.has(word) || DAY_WORDS[word] !== undefined)
+  // "Sun: Good luck!" is the day of the race.
+  return row.dow === null && !row.date && isPolite(text)
+}
+/** "Hi Sam, here is your plan!" The name after a greeting may be any word with a capital. */
+function isPolite(text) {
+  const words = [...text.replace(/(?<!\p{L})(?:hi|hello|hey|dear|thanks|cheers|regards),? \p{Lu}\p{Ll}+(?= *(?:[,.!:]|-|$))/giu, (said) => (KNOWN.has(said.split(' ').at(-1).toLowerCase()) ? said : ' hi ')).toLowerCase().matchAll(EACH_WORD)].map(([word]) => word)
+  return words.some((word) => CIVIL.has(word)) && words.every((word) => POLITE.has(word))
+}
+// "Half plan (12 weeks) from 4 Jan", "16 week plan for beginners starting 4 Jan".
+const PLAN_ONLY = /(?<!\p{L})(?:plan|programme?|schedule)(?: for [\p{L} ]{1,30})?$/iu
+
+/**
+ * readPlan(text, { unit, dateOrder, beside, m }) -> { text, rows, quiet, lines, unit, needsUnit, needsM, m, needsDateOrder, needsWeeks, needsBeside, beside, dateOrder, starts, countdown, restarts, missing, twice, cut, rests }
  *
  * `rows` are in the order of the text. A row with `dist` is a run: `week` (as written, or counted), `pos` (0 to 6,
  * its place in the week, or null when the plan names no day), `dow` (the weekday it names, or null), `when` (its date
@@ -2061,19 +2679,21 @@ function weekCuts(line) {
  * to go"), and the number is what its first week is called; here that week is week 1. `restarts`: the plan starts
  * again at week 1, as after "Month 2", and here the weeks count on. `starts`: `{ week, y, m, d }`, the day a week of a
  * plan with dates begins on, `y` being null when no year is written. `is: 'end'` is there when
- * it is the last day of that week ("Week ending"), and `is: 'bare'` when nothing says which of the two it is. Null when the plan does not
- * say, or says it in two ways.
+ * it is the last day of that week ("Week ending"), and `is: 'bare'` when nothing says which of the two it is. `dow` is there when the
+ * day comes from words ("Plan starts Mon 4 Jan") that name its weekday too. Null when the plan does not say, or says it in two ways.
+ * `missing`: why no run at all was read, where one reason holds for most lines: 'times' or 'groups'. `twice`: one of the two halves
+ * of a text that holds the same plan two times. `training` of a row is there when its words say that it is no race.
  */
 export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder = null, beside: askedBeside = null, m = null } = {}) {
   const source = String(text ?? '')
-  const { text: sent, said } = fromChat(asPasted(withinLimit(source)))
-  const cleaned = clean(sent)
+  const { text: sent, said } = fromChat(swapAll(asPasted(withinLimit(source)), [[LINK_ALONE, 'link'], [LINK, '']]))
+  const cleaned = countedHeads(clean(sent))
   const all = splitLines(m === 'miles' ? swap(cleaned, SMALL_M, (found, figure, space) => (Number(figure.replace(',', '.')) <= MOST_MILES ? `${figure}${space}mi` : found)) : cleaned)
-  const joined = joinQuoted(all.slice(0, MAX_LINES))
+  const joined = joinWrapped(joinQuoted(all.slice(0, MAX_LINES).map((line) => (CALENDAR_LINE.test(line.text) ? part(line, 0, 0) : line))))
   const notes = footnotes(joined, source)
   // "Did 5 km today", "Can I do 10 km instead?"
   for (const [from, to] of said) joined.forEach((line, i) => { if (line.from[0] >= from && line.from[0] < to) notes.add(i) })
-  const { lines: pasted, broken } = spacedTables(shortDays(joined.map(trimmed), source), source)
+  const { lines: pasted, broken } = spacedTables(letterDays(shortDays(letterDays(joined.map(trimmed), true), source)), source)
   const lines = pasted.map((line) => line.text)
   const counted = countedLines(lines)
   // "1. Run this one slowly" under a plan is a note: its number stands before words only, and is no distance.
@@ -2084,8 +2704,11 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   const ctx = { week: 1, weekSeen: false, given: null, givenDate: null, lastDow: null, marked: false, fresh: false, anchor: null, unplaced: false, full: false, totals: false, placed: false, sides: false, groups: [] }
   // The first week that is named with its first day.
   let starts = null
+  const begun = []
   const begins = (week, date, is) => {
-    if (date) starts ??= { week, date, is }
+    if (!date) return
+    begun.push({ week, date, is })
+    starts ??= begun[0]
   }
   // Every place where the text itself names a week, in order.
   const marks = []
@@ -2106,7 +2729,7 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
       const whole = readScope(scope.toks, scope.kind, ctx.marked || scope.kind === 'day')
       const read = scope.why ? { runs: [], why: scope.why } : ctx.sides && scope.kind === 'day' && whole.runs.length > 1 ? { runs: [], why: WHY.choices } : whole
       rested ||= Boolean(read.rest)
-      if (read.why) made.push({ week, dow: scope.dow, dist: null, why: read.why })
+      if (read.why) made.push({ week, dow: scope.dow, dist: null, why: read.why, own: scope.dow !== null && scope.toks.length ? [scope.toks[0].a, scope.toks.at(-1).b] : null })
       // "Sat + Sun: 20 km + 15 km": as many runs as days are one for each day, in order.
       const each = scope.all?.length > 1 && read.runs.length === scope.all.length
       for (const [i, run] of read.runs.entries()) {
@@ -2125,6 +2748,9 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     if (new Set(others.map((row) => row.dow)).size > 1 && last.dow !== null) {
       if ((last.total && inKm(last) >= sum) || (last.dow === others.at(-1).dow && last.plain && inKm(last) >= 0.98 * sum)) drop(last, WHY.weekTotal)
     }
+    // "WU 2 km, 5 km @ 4:40, CD 2 km": what stands between the two is a part as well.
+    const sides = runs.map((row, k) => (row.dist !== null && row.side && row.dow === null ? k : -1)).filter((k) => k >= 0)
+    if (sides.length > 1) for (const row of runs.slice(sides[0], sides.at(-1) + 1)) if (row.dist !== null && row.dow === null && !row.long) drop(row, WHY.parts)
     // "Week 1: 3 km warm up, 5 km tempo": the warm-up is no run of the week.
     for (const row of runs) if (row.dist !== null && row.side && row.dow === null && scopes.length > 1) drop(row, WHY.parts)
     runs = made.filter((row) => row.dist !== null)
@@ -2716,6 +3342,12 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
       date = ctx.givenDate
     }
     const toks = tokens(rest, base)
+    // Alone in its week it is the run of that week: "Week 12", "Goal race: marathon".
+    if (under && GOAL.test(rest) && (AWAY.test(rest) || rows.some((row) => row.week === ctx.week) || !ctx.marked)) {
+      const goal = [...readScope(toks, 'part', true).runs].map(inKm)
+      if (toks.some((tok, k) => tok.t === 'num' || isRace(toks, k))) rows.push({ id: `${lineNo}.${rows.length}.0`, line: lineNo, text: shown.slice(0, MAX_SHOWN), pos: null, when: null, date: null, mark: marks.length ? marks.length - 1 : null, week: ctx.week, dow: null, dist: null, why: WHY.goal, goal: Math.max(0, ...goal) })
+      return
+    }
     // "Improvers / Advanced" above "Sun 12/16 km"
     if (!/\d/.test(rest) && rest.length < 120 && groupsIn(toks) > 1) ctx.sides = true
     // "Two routes every week, one short and one long."
@@ -2952,6 +3584,127 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   })
   if (isOther) for (const row of rows) if (row.dist !== null) Object.assign(row, { dist: null, why: WHY.groups, race: false, notes: [] })
 
+  // "Pune Half Marathon 2027" at the top of each page, "HM batch" between two weeks: a heading. Taken for a race it would hide
+  // every jump after it.
+  const named = rows.filter((row) => row.dist !== null && (row.named === 'half' || row.named === 'marathon'))
+  for (const row of named) {
+    const line = lines[row.line - 1]
+    // "07/02 Ladakh half" is a race. "Wed core half" is not.
+    if (row.short && !row.date) {
+      Object.assign(row, { dist: null, why: WHY.none, race: false, notes: [] })
+      continue
+    }
+    // Of several runs on one line none is a heading.
+    if (line.length > 300) continue
+    const isAgain = named.some((one) => one !== row && one.line !== row.line && lines[one.line - 1] === line && (!row.date || one.date?.d === row.date.d))
+    const isAlone = !rows.some((one) => one !== row && one.line === row.line && one.dist !== null)
+    // A day or a date on this line or on the one above, not one that stands further up over other runs.
+    const above = lines[row.line - 2] ?? ''
+    const isOwn = HAS_DAY.test(line) || HAS_DATE.test(line) || /\d[/.-]\d/.test(line) || (!rows.some((one) => one.line === row.line - 1 && one.dist !== null) && /\p{L}|\d/u.test(above) && !WEEK_AT.test(above))
+    const isPlaced = isOwn && (row.dow !== null || row.date) && !(row.date && isAgain)
+    const saysRace = (text) => tokens(text).some((_, k, toks) => isRace(toks, k))
+    const isLast = row === rows.findLast((one) => one.dist !== null) && /^\W*(?:(?:the|my) )?(?:half[ -]?marathon|marathon|hm)\W*$/i.test(line)
+    if (isPlaced || !isAlone || isLast || (/[\t|]/.test(line) && (row.dow !== null || row.date || /(?:^|[\t|]) *(?:week|wk|w)? ?\d{1,2} *[\t|]/i.test(line))) || /\d ?(?:kms?|k|mi|miles?)(?!\p{L})/iu.test(line) || /^\W*(?:(?:race|final|last|race day) )?(?:week|wk|w) ?\d{0,2}\W/i.test(line) || saysRace(line) || (!isAgain && saysRace(above))) continue
+    Object.assign(row, { dist: null, why: WHY.raceName, race: false, notes: [] })
+  }
+
+  // The goal is another race than the last run of the plan, so that run is training.
+  const goal = rows.findLast((row) => row.goal)
+  const final = rows.findLast((row) => row.dist !== null)
+  if (goal && final && !final.race && !final.named && Math.abs(inKm(final) - goal.goal) > 0.03 * goal.goal) final.training = true
+
+  // "Long Run" on the line above its distance.
+  for (const row of rows) {
+    const above = lines[row.line - 2] ?? ''
+    if (row.dist === null || row.race || above.length > 200 || lines[row.line - 1].length > 200 || /\d/.test(above) || /\p{L}/u.test(lines[row.line - 1].replace(/\d[\d.,:]{0,9} ?(?:kms?|k|mi|miles?|min|h)(?!\p{L})/giu, ''))) continue
+    const words = tokens(above).map((tok) => tok.w)
+    if (words.some((word) => TRAINING.has(word)) && !words.some((word) => word === 'race' || word === 'marathon')) row.training = true
+    if (words.some((word, k) => LONG.has(word) && !MEDIUM.has(words[k - 1]))) row.long = true
+  }
+
+  // The parts of a run on lines of their own.
+  // Once for each line: a long line can hold a thousand runs.
+  const daysIn = []
+  const hasOwnDay = (row) => (daysIn[row.line] ??= HAS_DAY.test(lines[row.line - 1])) || row.date
+  const drop = (list) => { for (const row of list) if (row.dist !== null) Object.assign(row, { dist: null, why: WHY.inside, race: false, notes: [] }) }
+  const split = (list) => { for (const row of list) if (row.dist !== null) Object.assign(row, { dist: null, why: WHY.parts, race: false, notes: [] }) }
+  for (let i = 0; i < rows.length; i++) {
+    const day = rows[i]
+    // "Tue: Run - Tempo", "Warm up 3 km easy", "Main set 6 km", "Cool down 2 km"
+    if (day.dow === null && !hasOwnDay(day)) {
+      let end = i + 1
+      while (rows[end] && rows[end].dow === null && !hasOwnDay(rows[end]) && rows[end].mark === day.mark && rows[end].line - rows[end - 1].line === 1) end++
+      split(partsIn(rows.slice(i, end), lines))
+      i = end - 1
+      continue
+    }
+    if (day.dist === null || day.dow === null) continue
+    if (hasOwnDay(day)) {
+      // "Wed 10 km", "- 3 km easy", "- 4 km tempo", "- 3 km easy"
+      let end = i + 1
+      while (rows[end] && rows[end].dow === null && !hasOwnDay(rows[end]) && rows[end].mark === day.mark && rows[end].line - rows[end - 1].line < 2 && (rows[end].dist !== null || rows[end].why === WHY.parts)) end++
+      const under = rows.slice(i + 1, end)
+      const sum = under.reduce((all, row) => all + (row.dist === null ? 0 : inKm(row)), 0)
+      // All of them together are the day. Or some are parts of it, and a long run under them is not.
+      drop(under.length > 1 && Math.abs(sum - inKm(day)) <= 0.03 * sum ? under : partsIn(under, lines, day))
+      continue
+    }
+    // "Tuesday", "2 km easy", "4 km tempo", "2 km easy", "Total: 8 km"
+    let end = i + 1
+    while (rows[end] && rows[end].dist !== null && rows[end].dow === day.dow && rows[end].mark === day.mark && rows[end].line - rows[end - 1].line === 1 && !hasOwnDay(rows[end])) end++
+    const group = rows.slice(i, end)
+    const text = group.map((row) => lines[row.line - 1].toLowerCase())
+    if (group.length < 2 || text.some((line) => /(?<!\p{L})(?:am|pm|morning|evening|lunch|noon)(?!\p{L})/u.test(line))) continue
+    const sum = group.reduce((all, row) => all + row.dist, 0)
+    const total = rows[end]
+    const figure = total?.why === WHY.weekTotal && total.line - rows[end - 1].line === 1 ? /(\d+(?:[.,]\d+)?) ?(?:kms?|k|mi|miles?)?(?!\p{L}|[\d.,])/iu.exec(lines[total.line - 1]) : null
+    const isSession = group.length > 2 || group.some((row) => row.side) || text.some((line) => line.split(/[^\p{L}]+/u).some((word) => HARD.has(word)))
+    if (figure && isSession && group.every((row) => row.unit === day.unit && !row.named) && Math.abs(Number(figure[1].replace(',', '.')) - sum) <= 0.03 * sum) {
+      Object.assign(total, { ...day, id: total.id, line: total.line, text: total.text, dist: Number(figure[1].replace(',', '.')), span: [figure.index, figure.index + figure[0].trimEnd().length], side: false, total: true, notes: [NOTE.total], why: null })
+      drop(group)
+    } else if (group.some((row) => row.side)) split(partsIn(group, lines))
+    else if ((isSession && text.some((line) => line.split(/[^\p{L}]+/u).some((word) => word !== 'steady' && HARD.has(word))) && group.every((row) => !row.named))) split(group)
+    i = end - 1
+  }
+  // "Thursday", "Intervals", "Warm up 2 km", "6 x 400 m", "Cool down 2 km"
+  split(rows.filter((row) => row.side && !row.total && SIDE_FIRST.test(lines[row.line - 1])))
+
+  // "Tue 5 km threshold, total 7 km" is a run of 7 km, and "Sun 12 km, total 23 km" a run of 12 km in a week of 23.
+  for (const row of rows) {
+    const { rival } = row
+    delete row.rival
+    if (!rival || row.dist === null) continue
+    const week = rows.filter((one) => one.mark === row.mark && one.week === row.week && one.dow !== null)
+    const before = week.slice(0, week.indexOf(row)).filter((one) => one.dist !== null)
+    const others = week.filter((one) => one !== row && one.dist !== null)
+    const isLast = week.at(-1) === row
+    const [whole, km] = [inKm(rival), inKm(row)]
+    const sumOf = (list) => list.reduce((sum, one) => sum + inKm(one), 0)
+    const planned = sumOf(others) + km
+    // "Thu 4 km at pace, 10 km altogether" after 6 km on Tuesday may have been 10 km.
+    const larger = others.reduce((sum, one) => sum + Math.max(inKm(one), one.other ?? 0), km)
+    const isClose = (sum) => Math.abs(whole - sum) <= Math.max(0.5, 0.03 * whole)
+    const isClosed = whole >= planned || planned - whole <= Math.max(1.05 * inKm({ dist: 1, unit: row.unit }), 0.05 * planned)
+    const isOnHead = /^\W*(?:week|wk|w) ?\d/i.test(lines[row.line - 1])
+    const isUnread = week.some((one) => one.dist === null && UNREAD.has(one.why))
+    const take = () => Object.assign(row, { dist: rival.dist, unit: rival.unit, span: rival.span, side: false, total: true, notes: [NOTE.total] }, rival.line ? { line: rival.line } : {})
+    const refuse = () => Object.assign(row, { dist: null, why: WHY.parts, race: false, notes: [] })
+    const keep = () => Object.assign(row, { notes: [...row.notes, NOTE.weekTotal], other: whole })
+    // "9 km incl. warm up" is no week.
+    if (rival.isSure) take()
+    else if (rival.isWeekly) keep()
+    // The week's own sum, or what has been run since it began.
+    else if ((isLast && others.length && (isClose(planned) || isClose(larger))) || (before.length && isClose(sumOf(before) + km))) keep()
+    else if (rival.isFirst || (others.length && whole <= 0.8 * planned)) take()
+    else if (!isLast) (rival.isHard ? take : isClosed ? keep : refuse)()
+    // No part of a run is named, so nothing of that day explains the larger distance.
+    else if (!rival.isHard || (!others.length && isOnHead)) keep()
+    // One run a week, on its last days, may have the distance of the week beside it.
+    else if (!others.length) (whole > 4 * km ? keep : isUnread || row.mark !== null ? refuse : take)()
+    // As much as the runs of the week, or more: the week's. Less than them, it may be either.
+    else (whole > 3 * km || isClosed ? keep : refuse)()
+  }
+
   // What only the whole week can tell: how far its runs are together, and the longest of those with a day.
   const weekly = new Map()
   const weekOfRow = (row) => `${row.mark}:${row.week}`
@@ -2988,6 +3741,17 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     // "10k in 12 weeks", "Longest so far: 11 km": above the first week or day it is no run of the plan.
     if (row.early && ctx.marked) drop(WHY.heading)
   })
+
+  // "Long run every Sunday" above weeks with one distance each.
+  const everyLine = lines.findIndex((line) => EVERY.test(line))
+  if (everyLine >= 0 && !rows.some((row) => row.dist !== null && (row.line <= everyLine || row.dow !== null || row.date))) {
+    const dow = DAY_WORDS[EVERY.exec(lines[everyLine])[1].toLowerCase()]
+    const runs = rows.filter((row) => row.dist !== null)
+    if (ctx.marked && new Set(runs.map(weekOfRow)).size === runs.length) {
+      for (const row of runs) Object.assign(row, { dow, pos: dow, long: true })
+      rows = rows.filter((row) => row.line !== everyLine + 1)
+    }
+  }
 
   // One distance for each week, with no day and no word about a run: its longest run, or all of it.
   const perWeek = new Map()
@@ -3069,10 +3833,32 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
       else week = row.week
     }
   }
+  // Days for every run or every week go first. Where only some have one, the day the plan says it starts must agree with each of them.
+  const isDown = down || head === 'left'
+  const allBegun = begun.length > 0 && new Set(begun.map((one) => one.week)).size >= new Set(marks).size
+  let startLine = null
+  if (!dated && !allBegun && !(isDown && starts) && rows.length) {
+    const on = rows.filter((row) => row.pos !== null || row.dist !== null).map((row) => row.line)
+    const { said, line } = startSaid(lines, on)
+    // Weeks that count down or start again have other numbers here than in the plan.
+    if (said && (said.week === 1 || !(isDown || restarts))) {
+      const isOn = (row) => {
+        // Above the first week stands the race of the whole plan. 3 January is no race of a plan that starts on 4 January.
+        if (marks.length && row.mark === null && row.dist === null) return daysAfter(said, row.date).some((days) => days >= 0 && days < 300)
+        return daysAfter(said, row.date).some((days) => Math.floor(days / 7) === row.week - said.week)
+      }
+      const isBegun = ({ week, date, is }) => daysAfter(said, date).some((days) => days === 7 * (week - said.week) || (is && days === 7 * (week - said.week) + 6))
+      if (rows.every((row) => !row.date || isOn(row)) && (restarts ? begun.slice(0, 1) : begun).every(isBegun)) {
+        if (!from) startLine = line
+        from ??= said
+      } else from = null
+    }
+  }
+  const quiet = new Set(rows.filter((row) => row.dist === null && isQuiet(row, startLine, lines)))
   const needsM = !m && rows.some((row) => (row.why === WHY.metres && [...row.text.matchAll(SMALL_M)].some(([, figure]) => isSmall(figure))) || (row.why === WHY.notRun && M_RUN.test(row.text)))
   if (m === 'minutes' || m === 'metres') for (const row of rows) if (row.why === WHY.metres) row.why = m === 'minutes' ? WHY.time : WHY.short
   for (const row of rows) {
-    for (const key of ['date', 'mark', 'early', 'head', 'plain', 'long', 'side', 'total', 'under', 'above']) delete row[key]
+    for (const key of ['goal', 'short', 'date', 'mark', 'early', 'head', 'plain', 'long', 'side', 'total', 'under', 'above', 'other', 'own']) delete row[key]
     if (row.dist === null || !row.span) continue
     // Where the distance stands in the text as it was pasted.
     const { from, to } = pasted[row.line - 1]
@@ -3094,6 +3880,11 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     runs = runs.filter((row) => row.dist !== null)
   }
 
+  // "35 tempo" in a table with no units and no other run above 14 is 35 minutes, whatever unit the plan is in.
+  const low = Math.max(0, ...runs.filter((row) => !row.named && row.dist < 30).map((row) => row.dist))
+  for (const row of runs) if (low && row.span && !/\d ?(?:kms?|k|mi|miles?)(?!\p{L})/iu.test(lines[row.line - 1].slice(row.span[0], row.span[1] + 6)) && row.dist >= 30 && row.dist > 2 * low && /(?<!\p{L})(?:tempo|easy|steady|recovery|threshold|jog)(?!\p{L})/iu.test(row.text)) Object.assign(row, { dist: null, why: WHY.minutes, race: false, notes: [] })
+  runs = runs.filter((row) => row.dist !== null)
+
   // "Sat 9 Jan, 9.00" among distances with units, or alone: a date and the hour the run starts.
   const bares = runs.filter((row) => !row.unit && !row.named)
   const hasUnits = runs.some((row) => row.unit && !row.named)
@@ -3108,9 +3899,19 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
   const bareUnit = askedUnit === 'km' || askedUnit === 'mi' ? askedUnit : (hint ?? written)
   const unit = count('mi') > count('km') ? 'mi' : count('km') ? 'km' : (bareUnit ?? 'km')
   if (bareUnit) for (const row of runs) row.unit ??= bareUnit
+  const missing = runs.length ? null : missingOf(rows)
+  nameRows(rows)
+  let hidden = []
+  if (runs.length) {
+    // A week of strength alone is still a week of the plan.
+    const weeks = new Set(rows.filter((row) => !quiet.has(row)).map((row) => row.week))
+    hidden = rows.filter((row) => quiet.has(row) && (row.dow === null || weeks.has(row.week)))
+    rows = rows.filter((row) => !hidden.includes(row))
+  }
   return {
     text: source,
     rows,
+    quiet: hidden,
     lines,
     unit,
     needsUnit: bare > 0 && !bareUnit,
@@ -3126,7 +3927,69 @@ export function readPlan(text, { unit: askedUnit = null, dateOrder: askedOrder =
     starts: dated && lines.some((line) => !/\d/.test(line) && line.split(/[\t|,;]/).some((cell) => ENDS_HEAD.test(cell.trim()))) ? null : from,
     countdown: down || head === 'left' ? Math.max(...marks) : null,
     restarts,
+    missing,
+    twice: halfOf(source),
     cut: source.length > MAX_CHARS || all.length > MAX_LINES || ctx.full,
     rests,
   }
+}
+
+const WARM = /(?<!\p{L})(?:warm(?:ing)?[ -]?up|warmup|wu|einlaufen|échauffement|calentamiento|riscaldamento|inlopen|uppvärmning|aquecimento)(?!\p{L})|(?<!\p{L})w\/u(?!\p{L})/iu
+const COOL = /(?<!\p{L})(?:cool(?:ing)?[ -]?down|cooldown|warm[ -]?down|cd|auslaufen|enfriamiento|defaticamento|uitlopen|nedvarvning)(?!\p{L})|(?<!\p{L})c\/d(?!\p{L})/iu
+const EVERY = new RegExp(`^[^\\d]{0,20}(?<!\\p{L})long runs?(?!\\p{L})[^\\d]{0,30}(?:every|each|all on|always on|on) (${DAY_WORD})s?[^\\p{L}\\d]*$`, 'iu')
+const SIDE_FIRST = new RegExp(`^[^\\p{L}\\d]*(?:\\d+(?:[.,]\\d+)? ?(?:kms?|k|mi|miles?) (?:easy |jog )?)?(?:${WARM.source}|${COOL.source})`, 'iu')
+// A long run, or one that says it is a run of its own.
+const OWN_RUN = /(?<!\p{L})(?:long|longest|lsd|race|marathon)(?!\p{L}| (?:pace|effort|intensity|speed|rhythm)(?!\p{L}))/iu
+const MAIN = /(?<!\p{L})(?:main|set|reps?)(?!\p{L})|@/iu
+
+/**
+ * Of runs on lines of their own, those that are parts of one session: a warm-up or a cool-down, what stands between the two, and the
+ * hard run right beside one. "Run 11 km", "Cool down 2 km", "Run 14 km" has one part. `day` is the run above that they may belong to.
+ */
+function partsIn(list, lines, day = null) {
+  const of = list.map((row) => lines[row.line - 1])
+  const isOwn = (i) => OWN_RUN.test(of[i]) || (day && list[i].dist !== null && inKm(list[i]) > inKm(day))
+  const isHard = (i) => MAIN.test(of[i]) || of[i].toLowerCase().split(/[^\p{L}]+/u).some((word) => HARD.has(word))
+  const isSide = (i) => list[i].side || (list[i].why === WHY.parts && (WARM.test(of[i]) || COOL.test(of[i])))
+  const out = new Set()
+  for (let i = 0; i < list.length; i++) {
+    if (!isSide(i)) continue
+    out.add(list[i])
+    const [warm, cool] = [WARM.test(of[i]), COOL.test(of[i])]
+    if (warm && !cool) {
+      let end = i + 1
+      while (end < list.length && !isOwn(end) && !isSide(end)) end++
+      const isClosed = end < list.length && isSide(end) && COOL.test(of[end]) && !WARM.test(of[end])
+      if (isClosed) for (let k = i + 1; k < end; k++) out.add(list[k])
+      else if (i + 1 < list.length && !isOwn(i + 1) && !isSide(i + 1) && (day || isHard(i + 1))) out.add(list[i + 1])
+    } else if (cool && !warm && i && !isOwn(i - 1) && isHard(i - 1)) out.add(list[i - 1])
+  }
+  return [...out]
+}
+
+const missingOf = (rows) => {
+  const count = (...whys) => rows.filter((row) => whys.includes(row.why)).length
+  const [times, groups] = [count(WHY.time), count(WHY.groups, WHY.choices)]
+  if (groups > 1 && groups >= times) return 'groups'
+  return times > 1 && times * 2 >= rows.filter((row) => row.why !== WHY.none && row.why !== WHY.notRun).length ? 'times' : null
+}
+
+/**
+ * The plan that was pasted two times, once, or null. Only where its lines name their weeks or their dates: two weeks with no number
+ * may really be the same.
+ */
+function halfOf(source) {
+  const text = source.trim()
+  const first = text.split('\n', 1)[0].trim()
+  if (first.length < 3 || !/\d/.test(text) || text.length < 40) return null
+  const same = (one) => one.replace(/\s+/g, ' ').trim()
+  let at = text.indexOf(first, 1)
+  // The halves are as long as each other, give or take the blanks between them.
+  for (let tries = 0; at > 0 && tries < 200; tries++, at = text.indexOf(first, at + 1)) {
+    const half = text.slice(0, at)
+    if (Math.abs(2 * at - text.length) > 20 + 0.05 * text.length || same(half) !== same(text.slice(at))) continue
+    const lines = half.split('\n')
+    return lines.some((line) => WEEK_AT.test(clean(asPasted(line)).text.replace(BULLET, '').trim()) || /\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/.test(line) || HAS_DATE.test(line)) ? half.trimEnd() : null
+  }
+  return null
 }

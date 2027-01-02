@@ -10,8 +10,8 @@ import { chromium } from '@playwright/test'
 import { chooseBrowser } from '../e2e/support/browser.js'
 
 const BODY =
-  'Your longest run in the last 30 days was 10.4 km on 14 Jun. We add 10% to that. A bigger jump was linked with ' +
-  'more injuries in one large study. Link your running watch once and get three plain answers: how far to run ' +
+  'Your longest run in the last 30 days was 10.4 km on 14 Jun. We add 10% to that. Runs more than 10% longer were linked with ' +
+  'more overuse injuries in one large study. Link your running watch once and get three plain answers: how far to run ' +
   'today, why a run went the way it did, and what time you can honestly race.'
 const VOICE =
   'Up to 11.4 km is a sensible limit today. Your plan says 14 km. Is that too far today? Rest today, or keep any ' +

@@ -333,13 +333,14 @@ describe('Vercel settings', () => {
   })
 
   it('sends API calls to the function and everything else to the page', () => {
-    const [api, front, plan, planSlash, page] = settings.rewrites.map(({ source, destination }) => [new RegExp(`^${source}$`), destination])
+    const [api, front, plan, planSlash, mine, mineSlash, page] = settings.rewrites.map(({ source, destination }) => [new RegExp(`^${source}$`), destination])
     assert.equal('/api/runs/1'.replace(...api), '/api/index?__path=runs/1')
-    // Two pages have a file of their own, the front page only for a visitor without a session (tests/deploy/serve.test.js).
+    // Three pages have a file of their own, the front page only for a visitor without a session (tests/deploy/serve.test.js).
     assert.ok(front[0].test('/') && !front[0].test('/today') && !front[0].test('/api/me'))
     assert.ok(plan[0].test('/plan-check') && planSlash[0].test('/plan-check/') && !plan[0].test('/plan') && !plan[0].test('/'))
+    assert.ok(mine[0].test('/my-runs') && mineSlash[0].test('/my-runs/') && !mine[0].test('/runs'))
     assert.ok(page[0].test('/today') && page[0].test('/') && !page[0].test('/api/runs/1'))
-    assert.deepEqual([front[1], plan[1], planSlash[1], page[1]], ['/front.html', '/plan-check.html', '/plan-check.html', '/app.html'])
+    assert.deepEqual([front[1], plan[1], planSlash[1], mine[1], mineSlash[1], page[1]], ['/front.html', '/plan-check.html', '/plan-check.html', '/my-runs.html', '/my-runs.html', '/app.html'])
     assert.deepEqual(settings.crons.map((item) => item.path), ['/api/cron/sync'])
   })
 })

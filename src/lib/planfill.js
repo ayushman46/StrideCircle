@@ -9,7 +9,7 @@ import { localDay } from './dates.js'
 import { formatDay } from './format.js'
 import { OWN_LIMITS } from './own.js'
 import { parseDist, showDist } from './plancheck.js'
-import { countsStart, inUnit, spanOf, weeksAsked } from './planrest.js'
+import { countsStart, inUnit, NEAR, spanOf, weeksAsked } from './planrest.js'
 import { withoutDoubles } from './runfiles/doubles.js'
 
 const DAY_MS = 86_400_000
@@ -23,6 +23,20 @@ export function dayNumber(iso) {
 }
 /** The weekday of a day, 0 for Monday, as in a plan. 0 when there is no day. */
 export const weekdayOf = (iso) => ((dayNumber(iso) ?? -3) + 3) % 7
+/** What buildCheck needs of the day the plan starts: `lead`, how many days before it the longest run was said (0 when a day is not known, or it was after), `weekday`, and
+ * `moved`, how many days the start has gone on since the runner said how long before it that run was (`whenFor`, the start as it was then). */
+export function daysOf(started, saidOn, whenFor) {
+  const [start, said, then] = [started, saidOn, whenFor].map((iso) => dayNumber(iso ?? ''))
+  return { lead: start === null || said === null ? 0 : Math.max(0, start - said), weekday: weekdayOf(started ?? ''), moved: start === null || then === null ? 0 : start - then }
+}
+/**
+ * `whenFor`: "8 to 14 days before" was said of one first day, the first one it can be true of. When the plan moves after that, the run stays where it was.
+ * Undefined while there is no such day.
+ */
+export function whenForOf({ when, whenFor, longestOn }, started) {
+  if (!when || whenFor) return (when && whenFor) || undefined
+  return dayNumber(started ?? '') !== null && daysOf(started, longestOn).lead <= Number(when) ? started : undefined
+}
 export const isoOf = (number) => new Date(number * DAY_MS).toISOString().slice(0, 10)
 const dayWords = (number) => formatDay(isoOf(number), { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -33,6 +47,19 @@ export function dayOfRun({ startAt, utcOffsetMin }) {
 }
 
 const STALE_DAYS = 28
+/** No plan starts further ahead than this: then the year is wrong. */
+export const FAR = 731
+
+/** The day the plan's first week begins when its own day is in `year`, as a number. Null when there is no such day, or it may be the last day of its week, or is another weekday than the plan says. */
+export function beginsIn(check, year) {
+  const { starts } = check.read
+  const day = dayNumber(`${year}-${String(starts.m).padStart(2, '0')}-${String(starts.d).padStart(2, '0')}`)
+  if (day === null) return null
+  if (starts.dow !== undefined && (day + 3) % 7 !== starts.dow) return null
+  const isWeekend = (day + 3) % 7 > 4
+  if (starts.is === 'end' ? !isWeekend : starts.is === 'bare' && isWeekend) return null
+  return day - (starts.is === 'end' ? 6 : 0) + (spanOf(check).first - starts.week) * 7
+}
 
 /**
  * The day the plan itself says its first week began, or ''. With no year written it is the last time that day came by. When such a
@@ -44,24 +71,45 @@ export function planStart(check, today) {
   if (!starts) return ''
   const inYear = (year) => dayNumber(`${year}-${String(starts.m).padStart(2, '0')}-${String(starts.d).padStart(2, '0')}`)
   const year = Number(today.slice(0, 4))
-  const day = inYear(starts.y ?? (inYear(year) > dayNumber(today) ? year - 1 : year))
-  if (day === null) return ''
-  const isWeekend = (day + 3) % 7 > 4
-  if (starts.is === 'end' ? !isWeekend : starts.is === 'bare' && isWeekend) return ''
+  const begin = beginsIn(check, starts.y ?? (inYear(year) > dayNumber(today) ? year - 1 : year))
+  if (begin === null) return ''
   const { first, last } = spanOf(check)
-  const begin = day - (starts.is === 'end' ? 6 : 0) + (first - starts.week) * 7
   return starts.y === null && dayNumber(today) - (begin + (last - first + 1) * 7) > STALE_DAYS ? '' : isoOf(begin)
 }
 
 /**
- * The day the plan says, held while a plan is under way: `{ says, day }`. With no year in the plan the day is worked out from the
- * clock, and the clock goes on. So the day that was used stays for as long as the plan says the same date.
+ * The day the plan begins by its own dates, or '' when it has none. With no year written it is the first year in which the plan is not
+ * over yet: a calendar is for what is still to come. (`planStart` looks back: it is about a plan under way.)
+ */
+export function firstDay(check, today) {
+  const { starts } = check.read
+  if (!starts) return ''
+  const { first, last } = spanOf(check)
+  const days = (last - first + 1) * 7
+  const now = Number(today.slice(0, 4))
+  // Up to eight years on: a plan may begin on 29 February.
+  const years = starts.y !== null ? [starts.y] : Array.from({ length: 10 }, (_, i) => now - 1 + i)
+  // That year is found without the weekday the plan gives. When it is another one there, the plan is wrong or of another year.
+  const anyDay = { ...check, read: { ...check.read, starts: { ...starts, dow: undefined } } }
+  const year = years.find((one) => {
+    const day = beginsIn(anyDay, one)
+    return day !== null && (starts.y !== null || day + days > dayNumber(today))
+  })
+  const begin = year === undefined ? null : beginsIn(check, year)
+  return begin === null ? '' : isoOf(begin)
+}
+
+/**
+ * The day the plan says: `{ says, day }`. With no year in the plan the day is worked out from the clock, and the clock goes on. So the day
+ * that was used stays for as long as the plan says the same date. Before the runner says that the plan is under way it may be a day to come.
  */
 export function heldDay(check, today, held, from) {
   const { starts } = check.read
-  const says = starts ? JSON.stringify([starts.week, starts.y, starts.m, starts.d, starts.is, spanOf(check).first]) : ''
-  if (from !== null && held?.day && held.says === says) return held
-  const day = planStart(check, today)
+  // The weekday stands last, and only where there is one: a plan that was kept before it was read says the same as then.
+  const says = starts ? JSON.stringify([starts.week, starts.y, starts.m, starts.d, starts.is, spanOf(check).first, ...(starts.dow === undefined ? [] : [starts.dow])]) : ''
+  // Under way, a day that is still to come was last year's.
+  if (held?.day && held.says === says && (from === null || held.day <= today || starts.y !== null)) return held
+  const day = (from === null && firstDay(check, today)) || planStart(check, today)
   return held?.says === says && held.day === day ? held : { says, day }
 }
 
@@ -80,11 +128,43 @@ export const startProblem = (started, today) =>
     : started > today ? 'That day is still to come. Choose the day you started.'
     : null
 
+/** The week of the plan on that day, by the day it started: one past the last when it is over, and null when that day is not known or still to come. */
+export function weekOn(check, started, today) {
+  if (!calendarOf(check, started, today)) return null
+  const { first, last } = spanOf(check)
+  return Math.min(last + 1, first + Math.floor((dayNumber(today) - dayNumber(started)) / 7))
+}
+
+/** Why the day given for the start of a kept plan cannot be right, or null. It may be a day to come, as long as no week is behind the runner (`from`). */
+export function dayProblem(check, { started, from, today }) {
+  const begin = dayNumber(started)
+  if (begin === null) return 'Choose the day, with its year.'
+  const { first, last } = spanOf(check)
+  if (from !== null) return startProblem(started, today) ?? (dayNumber(today) < begin + (from - 1 - first) * 7 ? dayNotice({ check, from, started, today }) : null)
+  if (begin > dayNumber(today) + FAR) return 'That is more than two years away. Check the year.'
+  const end = begin + (last - first + 1) * 7 - 1
+  return dayNumber(today) - end > STALE_DAYS ? `By that day your plan ended on ${formatDay(isoOf(end), { day: 'numeric', month: 'long', year: 'numeric' })}. Check the year.` : null
+}
+
 /** What was read from files, added to what was read before. The same run is there once. */
 export function addRead(before, read) {
   const skipped = new Map([...(before?.skipped ?? []), ...read.skipped].map((item) => [`${item.name}\n${item.why}`, item]))
-  return { runs: withoutDoubles([...(before?.runs ?? []), ...read.runs]), skipped: [...skipped.values()] }
+  const asks = [...(before?.asks ?? []), ...(read.asks ?? [])].map((ask, i) => ({ ...ask, id: i }))
+  return { runs: withoutDoubles([...(before?.runs ?? []), ...read.runs]), skipped: [...skipped.values()], ...(asks.length && { asks }) }
 }
+
+/** The files once the runner has answered what one of them did not say: `answer` is a key of `ask.answers` (see runfiles.js). */
+export function answered(files, asks, answer) {
+  const left = files.asks.filter((ask) => !asks.includes(ask))
+  return asks.reduce((all, { name, answers }) => {
+    const { runs, whys } = answers[answer]
+    return addRead(all, { runs, skipped: whys.map((why) => ({ name, why })) })
+  }, { ...files, asks: left })
+}
+
+const NO_RUN = /^This is not a run\.$|(?:is not a run|are not runs)\.$|^There (?:is no run file|are no activities) in this/
+/** Whether a run may be missing: a file was not read, or waits for the runner's word. */
+export const isInPart = (files) => Boolean(files && (files.inPart || files.asks?.length || files.skipped.some(({ why }) => !NO_RUN.test(why))))
 
 /**
  * As few runs as the check needs, `[day, metres]`: those that no later one equals. An earlier, shorter run changes nothing:
@@ -121,14 +201,15 @@ const fromFiles = ({ day, first, runs }, unit) => ({ how: 'other', typed: String
 
 /**
  * fillFromRuns({ runs, check, from, started, today }) -> null without a day to count from, or
- *   { weeks, before, past, startRuns, startDay, total, used, short, noZone, later }
+ *   { weeks, before, past, startRuns, startDay, total, used, short, noZone, later, running, ahead }
  *
  * `weeks[week]` is `{ begins, ends, runs, dist, day, today }` for each week that is asked about, its days as numbers, `dist`
  * (the longest single run) null when the files have none. `before` is the same for the 30 days before the plan, or null
  * when they no longer count; runs from before a break are not in it, and `lost` is the longest of those when it is longer. `past` and
  * `startRuns` are the answers that follow: `[day, metres]`, the day counted from the start of the week or of the plan. `short` counts runs too short or too long
  * for an answer, `noZone` the used runs whose day was read from the clock of this device, and `later` the runs of weeks that by
- * the runner's word have not started.
+ * the runner's word have not started. `running` is the week they are from when it is only not over yet, and `ahead` the first and last
+ * of those weeks that are over by the calendar: then the chosen week and the files do not fit together.
  */
 export function fillFromRuns({ runs, check, from, started, today }) {
   const calendar = calendarOf(check, started, today)
@@ -141,10 +222,16 @@ export function fillFromRuns({ runs, check, from, started, today }) {
   const weeks = Object.fromEntries(weeksAsked(check, from).map((week) => [week, span(begin + (week - first) * 7, 7)]))
   const before = countsStart(check, from) ? span(begin - DAYS_BEFORE, DAYS_BEFORE) : null
   const spans = [...Object.values(weeks), ...(before ? [before] : [])]
+  const thisWeek = weekOn(check, started, today)
+  const ahead = []
   let [used, short, noZone, later, points] = [0, 0, 0, 0, 0]
   for (const run of runs) {
     const day = dayOfRun(run)
-    if (day <= now && day >= begin + (from - first) * 7) later++
+    if (day <= now && day >= begin + (from - first) * 7) {
+      later++
+      const week = first + Math.floor((day - begin) / 7)
+      if (week < thisWeek) ahead.push(week)
+    }
     const place = day > now ? null : spans.find(({ begins, ends }) => day >= begins && day <= ends)
     if (!place) continue
     const metres = Math.floor(run.distanceM + 1e-6)
@@ -176,6 +263,8 @@ export function fillFromRuns({ runs, check, from, started, today }) {
     startDay: calendar.plan,
     startRuns: counted.length ? few(counted).map(([day, metres]) => [day - begin, metres]) : null,
     total: runs.length, used, short, noZone, later, points,
+    running: from === thisWeek ? from : null,
+    ahead: ahead.length ? { first: Math.min(...ahead), last: Math.max(...ahead) } : null,
   }
 }
 
@@ -232,7 +321,7 @@ function weekWith(given, found, unit) {
  * The answers as they stand, in the unit of the plan: `{ past, start, startBy, startRuns, startUnit, startDay }`. The runner's own word
  * comes first. What files said before and what they say now is put together, so a file that is added later takes nothing away.
  */
-export function withFiles({ past, start, startBy, startRuns = null, startUnit = null, startDay = null }, found, unit) {
+export function withFiles({ past, start, startBy, startRuns = null, startUnit = null, startDay = null, startLost = false }, found, unit) {
   const weeks = new Set([...Object.keys(past), ...Object.keys(found?.past ?? {})])
   const own = startBy === 'own'
   const out = {
@@ -240,8 +329,12 @@ export function withFiles({ past, start, startBy, startRuns = null, startUnit = 
     start: own ? inOther(start, startUnit, unit) : start, startBy, startRuns, startUnit: own ? unit : startUnit, startDay,
   }
   const both = joined(startRuns, found?.startRuns)
-  if (!both.length) return out
-  return { ...out, start: own ? out.start : String(inUnit(longestOf(both), unit)), startBy: own ? 'own' : 'file', startRuns: both, startUnit: unit, startDay: found?.startDay ?? startDay }
+  if (!both.length) return own && startLost ? { ...out, startLost } : out
+  // The runner's own number can be a run that the files have before two weeks with no run. Then it does not count, whoever says it.
+  const dist = own ? parseDist(out.start, OWN_LIMITS, unit) : null
+  const lost = found?.before?.lost
+  const isLost = dist > inUnit(longestOf(both), unit) + NEAR && (startLost || (Boolean(lost) && Math.abs(lost.dist - dist) <= lost.dist * 0.03))
+  return { ...out, ...(isLost && { startLost: true }), start: own ? out.start : String(inUnit(longestOf(both), unit)), startBy: own ? 'own' : 'file', startRuns: both, startUnit: unit, startDay: found?.startDay ?? startDay }
 }
 
 /**
@@ -286,7 +379,7 @@ export const changedBy = (before, answer, unit, day = null) =>
   ({ ...answer, unit, day: day ?? before?.day ?? null, ...(before?.runs && { first: before.first, runs: before.runs }) })
 
 /** The same for the longest run before the plan. */
-export const startChangedBy = (answers, start, unit, day = null) => ({ ...answers, start, startBy: 'own', startUnit: unit, startDay: day ?? answers.startDay })
+export const startChangedBy = (answers, start, unit, day = null) => ({ ...answers, start, startBy: 'own', startUnit: unit, startDay: day ?? answers.startDay, startLost: false })
 
 /** The answers without what files gave. A distance that the runner put right goes too: without the day of its run it would stand on another. */
 export const withoutFiles = (given) => ({
@@ -309,6 +402,19 @@ export function dayNotice({ check, from, started, today }) {
   return `By the day week ${first} started, week ${from} should have begun on ${dayWords(starts)}. We count as if you start it this week, and the days since then count as days off. If you ran in them, change that day or choose a later week.`
 }
 
+/** What the files say against the week that the runner chose, or null: then there is no answer before one of the two is changed. */
+export function filesNotice({ found, check, from, started, today }) {
+  if (!found?.ahead) return null
+  const { first, last } = found.ahead
+  const week = weekOn(check, started, today)
+  const isOver = week > spanOf(check).last
+  return {
+    week,
+    text: `Your files have runs from ${first === last ? `week ${first}` : `weeks ${first} to ${last}`}, and you chose week ${from} as the next one. So we give no answer yet. If ${first === last ? 'that week is' : 'those weeks are'} behind you, ${isOver ? 'the plan is over' : `week ${week} is next`}. If not, change the day week ${spanOf(check).first} started.`,
+    label: isOver ? 'The plan is over' : `Week ${week} is next`,
+  }
+}
+
 /** Said when `cleared`. */
 export const CLEARED = 'Your plan starts on another day now, so its weeks are other days. We cleared the answers that were about the old ones. Choose your run files again, or answer below.'
 
@@ -328,6 +434,10 @@ export function weekWords(found, { file, how, typed }, unit) {
 export function startWords(found, file, typed, unit) {
   if (!found) return file ? KEPT : null
   const lost = found.lost ? ` A longer one, ${showDist(found.lost.dist, unit)} on ${dayWords(found.lost.day)}, was before two weeks with no run in your files, so we do not count it.` : ''
+  // A longer run of the runner's own is none of these, so it has a day of its own.
+  if (!file && found.dist !== null && parseDist(typed, OWN_LIMITS, unit) > found.dist + NEAR) {
+    return `Your files say ${showDist(found.dist, unit)}, on ${dayWords(found.day)}.${lost || ' Your own longer run counts from the day you gave for it, and not once two weeks with no run came after it.'}`
+  }
   if (found.dist !== null) return `${foundWords(found, file, typed, unit)}${lost}`
   if (file) return KEPT
   return `No run in your files from these days.${typed.trim() ? '' : ' They may not hold every run, so we ask you.'}`
@@ -343,15 +453,17 @@ const foundWords = ({ runs, dist, day }, file, typed, unit) =>
 const count = (number, one, more) => (number === 1 ? `1 ${one}` : `${number} ${more}`)
 
 /** What became of the runs: `{ bad, lines }`. `bad` when none of them gave an answer. */
-export function readWords({ runs }, found, first) {
+export function readWords({ runs, counted = runs, asks }, found, first) {
+  if (!runs.length && asks?.length) return { bad: false, lines: ['One more answer below, and we can count what was read.'] }
   if (!runs.length) return { bad: true, lines: ['We found no run in these files.'] }
-  const read = `${count(runs.length, 'run', 'runs')} read.`
+  const out = runs.length - counted.length
+  const read = `${count(runs.length, 'run', 'runs')} read.${out ? ` ${count(out, 'does', 'do')} not look like yours and ${out === 1 ? 'was' : 'were'} left out.` : ''}`
   if (!found) return { bad: false, lines: [`${read} Give the day week ${first} started, and we put each run in its week.`] }
   const where = `the weeks below${found.before ? ` or the 30 days before week ${first}` : ''}`
-  const { total, used, short, noZone, later, points } = found
+  const { total, used, short, noZone, later, points, running } = found
   const rest = total - used - short
   const odd = short ? [`${count(short, 'run was', 'runs were')} left out, too short or too long to count.`] : []
-  const ahead = later ? [`${count(later, 'run is', 'runs are')} from a week that you say has not started. If you have started it, choose a later week.`] : []
+  const ahead = later && running ? [`${count(later, 'run is', 'runs are')} from week ${running}, which is not over yet. We ask how that week went when it is.`] : later ? [`${count(later, 'run is', 'runs are')} from a week that you say has not started. If you have started it, choose a later week.`] : []
   if (!used) return { bad: true, lines: [read, ...(rest ? [`None of them that could count is from ${where}. Check the day week ${first} started.`] : []), ...odd, ...ahead] }
   return {
     bad: false,

@@ -11,8 +11,8 @@ export const PLAN_LABEL = 'What does your plan say today?'
 export const PLAN_ERROR = 'Enter a distance in kilometres, such as 8 or 8.5.'
 
 /** What the check says back, in a box of its own, for a page that puts the field somewhere else. */
-export const PlanVerdict = ({ answer, invalid, waiting = false, painful = false, failed = false }) => {
-  const words = answer?.planned ? planWords(answer, painful) : null
+export const PlanVerdict = ({ answer, invalid, waiting = false, careful = false, failed = false }) => {
+  const words = answer?.planned ? planWords(answer, careful) : null
   const over = Boolean(words) && isPlanOver(answer.planned)
   return (
     <>
@@ -38,10 +38,10 @@ export const PlanVerdict = ({ answer, invalid, waiting = false, painful = false,
   )
 }
 
-const PlanInput = ({ value, onChange, answer, invalid, waiting = false, painful = false, failed = false }) => (
+const PlanInput = ({ value, onChange, answer, invalid, waiting = false, careful = false, failed = false }) => (
   <div className="plan">
     <KmField label={PLAN_LABEL} value={value} onChange={onChange} error={invalid ? PLAN_ERROR : null} />
-    <PlanVerdict answer={answer} invalid={invalid} waiting={waiting} painful={painful} failed={failed} />
+    <PlanVerdict answer={answer} invalid={invalid} waiting={waiting} careful={careful} failed={failed} />
   </div>
 )
 

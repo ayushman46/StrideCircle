@@ -16,6 +16,15 @@ const PLAN = [
 const answer = (page) => page.locator('.plan-result h2.voice')
 const box = (page) => page.getByLabel('Your plan')
 const longest = (page) => page.getByLabel('Your longest run in the past 30 days')
+const when = (page) => page.getByRole('group', { name: 'How long before the plan was that run?' })
+/** The longest run, and that it was in the week before the plan. */
+async function ranLast(page, dist) {
+  await longest(page).fill(dist)
+  await when(page).getByLabel('Up to 7 days before').check()
+}
+
+/** Opens the lines that were read without a doubt. They are one line until then. */
+const openLines = (page) => page.locator('summary', { hasText: 'See or change' }).click()
 
 /** Whether whatever holds the focus shows it: on itself, or on the box around it. */
 const showsFocus = (target) => target.evaluate((node) => {
@@ -29,32 +38,38 @@ async function open(page) {
   await expect(heading(page)).toHaveText('Check a plan before you run it')
 }
 
-test('plan check: paste a plan, see the first run that jumps too far, and put a line right', async ({ page }) => {
+/** The paste event with `text` in it, on whatever holds the focus. Firefox takes no `clipboardData` here, only `data` and `dataType`. */
+const pasteInto = (page, pasted) => page.evaluate((text) => {
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', text)
+  document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, data: text, dataType: 'text/plain', bubbles: true, cancelable: true }))
+}, pasted)
+
+test('plan check: paste a plan, see the run to look at first, and put a line right', async ({ page }) => {
   await open(page)
   await expect(page).toHaveTitle('Plan check | Stride Circle')
   // A real paste: the text arrives through the clipboard event, as it does from an app or a spreadsheet.
   await box(page).focus()
-  await page.evaluate((text) => {
-    const data = new DataTransfer()
-    data.setData('text/plain', text)
-    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
-  }, PLAN)
+  await pasteInto(page, PLAN)
   if ((await box(page).inputValue()) === '') await box(page).fill(PLAN)
   await expect(answer(page)).toHaveText('One more number: your longest run in the past 30 days.')
-  await longest(page).fill('11')
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 3.')
+  await ranLast(page, '11')
+  await expect(answer(page)).toHaveText('One run to look at: week 3, Sunday, 18.0 km.')
   const result = page.locator('.plan-result')
-  await expect(result.getByText('Week 3, Sunday: 18.0 km. Your longest in the 30 days before it would be 13.0 km, so this is 38% longer.')).toBeVisible()
+  await expect(result.getByText('Your longest in the 30 days before it: 13.0 km. That is 38% more.')).toBeVisible()
   await expect(result.getByText('Week 3, Sunday: 14.3 km in place of 18.0 km.')).toBeVisible()
   await expect(result.locator('.week-bar')).toHaveCount(5)
   await expect(result.locator('.week-bar.past')).toHaveCount(1)
   await expect(result.getByText('Not checked. A time, not a distance.')).toBeVisible()
   await expect(result.getByRole('heading', { name: '12 runs read, 1 line not checked' })).toBeVisible()
 
+  await expect(result.getByRole('button', { name: 'Change Week 3, Sunday, 18.0 km' })).toBeHidden()
+  await openLines(page)
+
   // The runner knows better: week 3 was 14 km. The answer follows at once.
   await result.getByRole('button', { name: 'Change Week 3, Sunday, 18.0 km' }).click()
   await result.getByLabel('Distance').fill('14')
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 4.')
+  await expect(answer(page)).toHaveText('One run to look at: week 4, Sunday, 19.0 km.')
   await expect(result.getByText('Changed by you')).toBeVisible()
   // And the line that had only a time gets its distance.
   await result.getByRole('button', { name: /^Add a distance/ }).click()
@@ -69,22 +84,24 @@ test('plan check: paste a plan, see the first run that jumps too far, and put a 
 test('plan check: a plan in miles is answered in miles, and bare numbers ask for the unit once', async ({ page }) => {
   await open(page)
   await box(page).fill('Week 1: 3 mi, 5 mi, 8 mi\nWeek 2: 3 mi, 5 mi, 10 miles\nWeek 3: 4 mi')
-  await longest(page).fill('8')
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  await ranLast(page, '8')
+  await expect(answer(page)).toHaveText('One run to look at: week 2, 10.0 mi.')
   const result = page.locator('.plan-result')
-  await expect(result.getByText('Week 2: 10.0 mi. Your longest in the 30 days before it would be 8.0 mi, so this is 25% longer.')).toBeVisible()
+  await expect(result.getByText('Your longest in the 30 days before it: 8.0 mi. That is 25% more.')).toBeVisible()
   await expect(result.getByText('Week 2: 8.8 mi in place of 10.0 mi.')).toBeVisible()
   await expect(result.getByText(/\d km/)).toHaveCount(0)
 
   await box(page).fill('Week 1: 3, 5, 8\nWeek 2: 3, 5, 10\nWeek 3: 4')
   await expect(answer(page)).toHaveText('Are the distances in kilometres or miles?')
   await page.getByLabel('Miles').check()
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  // Another plan: the day of the run is counted from its own first week.
+  await when(page).getByLabel('Up to 7 days before').check()
+  await expect(answer(page)).toHaveText('One run to look at: week 2, 10.0 mi.')
   await expect(result.getByText('Week 2: 8.8 mi in place of 10.0 mi.')).toBeVisible()
   // The 8 was typed in miles.
   await page.getByLabel('Kilometres').check()
   await expect(longest(page)).toHaveValue('12.87')
-  await longest(page).fill('8')
+  await ranLast(page, '8')
   await expect(result.getByText('Week 2: 8.8 km in place of 10.0 km.')).toBeVisible()
 })
 
@@ -92,7 +109,7 @@ test('plan check: the example plan is labelled as invented, and the check can be
   await open(page)
   await page.getByRole('button', { name: 'Try an example plan' }).click()
   await expect(page.getByText('An invented plan and an invented runner. Paste your own plan over it.')).toBeVisible()
-  await expect(answer(page)).toHaveText('2 runs in this plan jump too far. The first is in week 6.')
+  await expect(answer(page)).toHaveText('Look at this run first: week 6, Sunday, 18.0 km.')
   await expect(page.locator('.week-bar')).toHaveCount(10)
 
   if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
@@ -100,10 +117,12 @@ test('plan check: the example plan is labelled as invented, and the check can be
   if (browserName === 'chromium') {
     await expect(page.getByText('Copied. Paste it into a message to your coach.')).toBeVisible()
     const copied = await page.evaluate(() => navigator.clipboard.readText())
-    expect(copied.split('\n').slice(0, 3)).toEqual(['Plan check, from Stride Circle', '', '2 runs in this plan jump too far. The first is in week 6.'])
-    // Every line under "Past the guide" on the page is in the copied text, word for word.
-    for (const line of await page.locator('.found.clay li').allInnerTexts()) expect(copied).toContain(line.replace(/\u00a0/g, ' '))
-    expect(copied).toContain('Week 6, Sunday: 15.4 km in place of 16.0 km.')
+    expect(copied.split('\n').slice(0, 3)).toEqual(['Plan check, from Stride Circle', '', 'Look at this run first: week 6, Sunday, 18.0 km.'])
+    // Every line about the runs past the guide is in the copied text, word for word.
+    const lines = await page.locator('.first-jump p, .band li, .plan-cost li').allInnerTexts()
+    expect(lines.length).toBeGreaterThan(4)
+    for (const line of lines) expect(copied).toContain(line.replace(/\u00a0/g, ' '))
+    expect(copied).toContain('Week 6, Sunday: 16.5 km in place of 18.0 km.')
     expect(copied).toContain('It found a link, not a cause')
   }
 
@@ -119,7 +138,8 @@ test('plan check: one distance beside each week is asked about, never guessed', 
   await longest(page).fill('15')
   await expect(answer(page)).toHaveText('Is that the longest run of each week, or its total?')
   await page.getByLabel('Longest run', { exact: true }).check()
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 3.')
+  await when(page).getByLabel('Up to 7 days before').check()
+  await expect(answer(page)).toHaveText('One run to look at: week 3, 24.0 km.')
   await page.getByLabel('Week’s total').check()
   await expect(answer(page)).toHaveText('Weekly totals cannot be checked.')
   await expect(page.locator('.week-bar')).toHaveCount(0)
@@ -134,7 +154,8 @@ test('plan check: open a file, and take the changed plan away', async ({ page, c
   await expect(refused).toBeVisible()
   await file('plan.csv', 'text/csv', 'Week,Tue,Sun\n1,5 km,12 km\n2,5 km,18 km\n3,5 km,12 km\n')
   await expect(refused).toHaveCount(0)
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  await when(page).getByLabel('Up to 7 days before').check()
+  await expect(answer(page)).toHaveText('One run to look at: week 2, Sunday, 18.0 km.')
   if (browserName === 'chromium') {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.getByRole('button', { name: 'Copy the changed plan' }).click()
@@ -163,10 +184,17 @@ test('plan check: with the keyboard only', async ({ page }) => {
   await page.keyboard.press('Tab')
   await expect(longest(page)).toBeFocused()
   await page.keyboard.type('6')
-  await expect(answer(page)).toHaveText('No run before the last one jumps past the guide. The last run does.')
+  await expect(answer(page)).toHaveText('The result comes after one more answer: how long before the plan was your longest run?')
   await page.keyboard.press('Tab')
   await expect(page.getByLabel('I have not run in the past 30 days')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(when(page).getByLabel('Up to 7 days before')).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(answer(page)).toHaveText('No run before the last one jumps past the guide. The last run does.')
 
+  // The lines stand behind one line, which opens with a key.
+  await page.locator('summary', { hasText: 'See or change all 2 runs' }).focus()
+  await page.keyboard.press('Enter')
   // The button of the second row. Its name changes to Close while the row is open.
   const change = page.locator('.read-row > .link-button').nth(1)
   await expect(change).toHaveAccessibleName('Change Week 1, Sunday, 9.0 km')
@@ -200,10 +228,11 @@ test.describe('320 px wide', () => {
     const fits = async (where) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), where).toBe(0)
     await fits('empty')
     await page.getByRole('button', { name: 'Try an example plan' }).click()
-    await expect(answer(page)).toContainText('2 runs')
+    await expect(answer(page)).toContainText('Look at this run first')
     await fits('the example')
     await box(page).fill(`Week 1: 5 km, 8 km, 12 km\nWeek 2: ${'averyveryverylongwordwithnospaces'.repeat(6)} 5 km\nWeek 3: 3 km, 42.2 km, 100 km`)
-    await longest(page).fill('11')
+    await ranLast(page, '11')
+    await openLines(page)
     await page.getByRole('button', { name: /^Change/ }).first().click()
     await fits('a long word, an ultra and an open row')
     const small = await page.locator('main').locator('button, select, textarea, input:not([type=checkbox]):not([type=radio]), a').evaluateAll((nodes) =>
@@ -233,11 +262,13 @@ test('plan check: nothing typed is sent, stored or put in the address', async ({
   const cookiesBefore = JSON.stringify(await context.cookies())
 
   await box(page).fill(`${secret} plan\nWeek 1: 5 km, 8 km, 12 km\nWeek 2: 5 km, 8 km, 17.77 km\nWeek 3: 6 km`)
-  await longest(page).fill('11.11')
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  await ranLast(page, '11.11')
+  await expect(answer(page)).toHaveText('One run to look at: week 2, 17.77 km.')
+  await openLines(page)
   await page.getByRole('button', { name: /^Change Week 2, 17.77 km/ }).click()
   await page.locator('.read-edit').getByLabel('Distance').fill('13.33')
   await page.getByRole('button', { name: 'Copy this check' }).click()
+  await page.getByRole('button', { name: 'Clear' }).click()
   await page.getByRole('button', { name: 'Try an example plan' }).click()
   await page.getByLabel('I have not run in the past 30 days').check()
   // Long enough for anything that waits before it sends.
@@ -262,7 +293,7 @@ test('plan check: the ways in, and a print of the answer', async ({ page }) => {
   await page.emulateMedia({ media: 'print' })
   await expect(answer(page)).toBeVisible()
   await expect(page.locator('.week-bar').first()).toBeVisible()
-  await expect(page.getByText('Week 6, Sunday: 15.4 km in place of 16.0 km.')).toBeVisible()
+  await expect(page.getByText('Week 6, Sunday: 16.5 km in place of 18.0 km.')).toBeVisible()
   await expect(box(page)).toBeHidden()
   await expect(page.getByRole('button', { name: 'Copy this check' })).toBeHidden()
 })
@@ -271,8 +302,9 @@ test('plan check: a long plan is laid out at once, in every engine', async ({ pa
   // Grids inside grids inside grids made Safari's engine take 1.5 seconds for one layout of a six-week plan.
   await open(page)
   await box(page).fill(Array.from({ length: 90 }, (_, week) => `Week ${week + 1}: Tue 5 km, Thu 6 km, Sun 12 km`).join('\n'))
-  await longest(page).fill('11')
+  await ranLast(page, '11')
   await expect(page.locator('.read-row')).toHaveCount(270)
+  await openLines(page)
   await page.locator('.read-row > .link-button').first().click()
   await expect(page.locator('.read-edit')).toBeVisible()
   const took = await page.evaluate(() => {
@@ -303,9 +335,15 @@ test('plan check: a plan under way is checked against what was run, kept when as
   await expect(rest(page).getByText('Still missing: your longest run in the 30 days before week 1.')).toBeVisible()
   await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
   await expect(rest(page).getByText('Still missing: how week 1 went.')).toBeVisible()
-  await week(page, 1, 'Different')
+  await week(page, 1, 'Something else')
   await rest(page).getByLabel('Your longest run in week 1').fill('8')
   await week(page, 2, 'No runs')
+  // Nobody knows on which day of week 1 the 8 km was, so it may be two weeks ago.
+  await expect(rest(page).getByText('One more answer above: the day of your last run.')).toBeVisible()
+  await rest(page).getByLabel('When was your last run?').fill(await page.evaluate(() => new Date(Date.now() - 9 * 86_400_000).toISOString().slice(0, 10)))
+  // Three weeks on, a run from before the plan may no longer count. So its day is asked for, once it matters.
+  await expect(rest(page).getByText('One more question above: how long before week 1 was your longest run?')).toBeVisible()
+  await rest(page).getByRole('group', { name: 'How long before week 1 was that run?' }).getByLabel('Up to 7 days before').check()
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await expect(rest(page).getByText('2 runs ahead are too far now. The first is in week 3.')).toBeVisible()
   await expect(rest(page).getByText('Week 3, Sunday: 11.0 km, not 12.0 km')).toBeVisible()
@@ -318,18 +356,35 @@ test('plan check: a plan under way is checked against what was run, kept when as
   await expect(box(page)).toHaveValue(/Week 3: Tue 5 km, Sun 11 km/)
   await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
   await expect(rest(page).getByText('This plan is kept in this browser.')).toBeVisible()
-  // A second Enter must not press the Delete that took its place.
-  await expect(rest(page).locator('.rest-answer')).toBeFocused()
+  // A second Enter must not press the Delete that took its place. The day is not known, so the focus is where it is asked for.
+  await expect(rest(page).locator('.keep')).toBeFocused()
+  await expect(rest(page).locator('.keep').getByLabel('When did week 1 start?')).toBeVisible()
 
   // A week later: one new question, and how the runner feels is asked again.
   await page.reload()
   await expect(box(page)).toHaveValue(/Sun 11 km/)
   await expect(rest(page).getByText('One more question above')).toBeVisible()
+  // What was answered before is one line, and the one open question is in sight. "Change" brings each answer back, with the focus on the first.
+  const answered = rest(page).locator('.rest-answered')
+  await expect(rest(page).getByRole('heading', { name: 'The weeks ahead of you' })).toBeVisible()
+  await expect(answered).toContainText('Weeks 1 and 2 answered.')
+  await expect(rest(page).getByRole('group')).toHaveCount(1)
+  await expect(rest(page).getByLabel('Your longest run in the 30 days before week 1')).toHaveCount(0)
+  await answered.getByRole('button', { name: 'Change the answers of weeks 1 and 2' }).press('Enter')
+  await expect(answered).toHaveCount(0)
+  await expect(rest(page).getByLabel('Your longest run in the 30 days before week 1')).toBeFocused()
+  await expect(rest(page).getByLabel('Your longest run in week 1')).toHaveValue('8')
+  await expect(rest(page).getByRole('group', { name: 'How did week 2 go?' }).getByLabel('No runs')).toBeChecked()
+  await page.reload()
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await rest(page).getByRole('button', { name: 'I have finished week 3' }).click()
   await expect(rest(page).getByLabel('Which week starts next?')).toBeFocused()
   await expect(rest(page).getByText('Answer each question above.')).toBeVisible()
-  await week(page, 3, 'As planned')
+  // Week 3 came after an empty one: it was to stay well under the plan, so "As in the plan" is not offered.
+  const three = rest(page).getByRole('group', { name: 'What was your longest run in week 3?' })
+  await expect(three.getByRole('radio')).toHaveCount(2)
+  await three.getByLabel('I ran').check()
+  await rest(page).getByLabel('Your longest run in week 3').fill('6')
   await rest(page).getByLabel('Still ill, or something hurts').check()
   await expect(rest(page).getByText('No distances while you are ill or something hurts.')).toBeVisible()
   await expect(page.locator('.plan-result')).not.toContainText(/\d ?km/)
@@ -351,8 +406,8 @@ test('plan check: another plan does not take over the answers or the keeping of 
   await box(page).fill(UNDERWAY)
   await rest(page).getByLabel('Which week starts next?').selectOption('3')
   await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
-  await week(page, 1, 'As planned')
-  await week(page, 2, 'As planned')
+  await week(page, 1, 'As in the plan')
+  await week(page, 2, 'As in the plan')
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await rest(page).getByRole('button', { name: 'Keep this plan in this browser' }).click()
   await box(page).fill('Mon 20 km\nWed 22 km\nFri 24 km')
@@ -370,7 +425,7 @@ test('plan check: a plan with no days asks when the last run was, and never says
   await expect(rest(page).getByRole('heading', { name: 'Already started this plan?' })).toBeInViewport()
   await rest(page).getByLabel('Which week starts next?').selectOption('5')
   await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
-  for (const number of [1, 2, 3]) await week(page, number, 'As planned')
+  for (const number of [1, 2, 3]) await week(page, number, 'As in the plan')
   await week(page, 4, 'No runs')
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await expect(rest(page).getByText('One more answer above: the day of your last run.')).toBeVisible()
@@ -389,17 +444,20 @@ test('plan check: a plan with no days asks when the last run was, and never says
 test('plan check: a plan can be kept with the first check, and with questions still open', async ({ page }) => {
   await open(page)
   await box(page).fill(UNDERWAY)
-  await longest(page).fill('9')
+  await ranLast(page, '9')
   await page.getByRole('button', { name: 'Keep this plan in this browser' }).click()
   await expect(page.getByText('This plan is kept in this browser. Once you have started it')).toBeVisible()
   await page.reload()
   await expect(box(page)).toHaveValue(UNDERWAY)
   await expect(longest(page)).toHaveValue('9')
+  await expect(page.getByRole('group', { name: 'How long before the plan was that run?' }).getByLabel('Up to 7 days before')).toBeChecked()
   await rest(page).getByLabel('Which week starts next?').selectOption('3')
-  await week(page, 1, 'As planned')
+  // The first check brought week 1 down to 9.9 km, so that is the distance the answer names.
+  await week(page, 1, '9.9 km')
   await page.reload()
   await expect(rest(page).getByText('Still missing')).toBeVisible()
-  await expect(rest(page).getByRole('group', { name: 'How did week 1 go?' }).getByLabel('As planned')).toBeChecked()
+  // We gave something else than the plan for it, so this answer is not folded.
+  await expect(rest(page).getByRole('group', { name: 'How did week 1 go?' }).getByLabel('9.9 km')).toBeChecked()
   await expect(rest(page).getByRole('group', { name: 'How did week 2 go?' }).locator('input:checked')).toHaveCount(0)
   // Deleted is gone, also for the way back from another page.
   await page.getByRole('button', { name: 'Delete it from this browser' }).first().click()
@@ -413,18 +471,46 @@ test('plan check: a look at another page of the site does not lose the plan, and
   await open(page)
   await box(page).fill(UNDERWAY)
   await rest(page).getByLabel('Which week starts next?').selectOption('3')
-  await week(page, 1, 'Different')
+  await week(page, 1, 'Something else')
   await rest(page).getByLabel('Your longest run in week 1').fill('7.5')
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
   await expect(heading(page)).not.toHaveText('Check a plan before you run it')
   await page.goBack()
   await expect(box(page)).toHaveValue(UNDERWAY)
+  await rest(page).getByRole('button', { name: 'Change the answers of week 1' }).click()
   await expect(rest(page).getByLabel('Your longest run in week 1')).toHaveValue('7.5')
   await expect(rest(page).getByLabel('Well, and nothing hurts')).not.toBeChecked()
   expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
   await page.reload()
   await expect(box(page)).toHaveValue('')
+})
+
+test('plan check: after Back the page is put where it was, and then leaves the visitor alone', async ({ page }) => {
+  await open(page)
+  await box(page).fill(UNDERWAY)
+  await rest(page).getByLabel('Which week starts next?').selectOption('3')
+  await week(page, 1, 'Something else')
+  await rest(page).getByLabel('Your longest run in week 1').fill('7.5')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  // The page is shorter when it comes back, so the place at its very end is never reached again.
+  for (const act of ['scroll', 'press']) {
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
+    await expect(heading(page)).toHaveText('Privacy')
+    const [before, after] = await page.evaluate((kind) => new Promise((resolve) => {
+      window.addEventListener('popstate', () => setTimeout(() => {
+        const at = window.scrollY
+        if (kind === 'press') document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        // What the press itself does to the page, such as a part that opens above it.
+        window.scrollTo(0, 100)
+        setTimeout(() => resolve([at, window.scrollY]), 800)
+      }, 60), { once: true })
+      window.history.back()
+    }), act)
+    expect(before, 'put back to where it was').toBeGreaterThan(300)
+    expect(after, `not moved after a ${act}`).toBe(100)
+    await expect(box(page)).toHaveValue(UNDERWAY)
+  }
 })
 
 test('plan check: another week and back keeps each answer for its own week', async ({ page }) => {
@@ -438,8 +524,8 @@ test('plan check: another week and back keeps each answer for its own week', asy
   // The run of the past 30 days is not the run from before the plan.
   await expect(before).toHaveValue('')
   await before.fill('10')
-  await week(page, 1, 'As planned')
-  await week(page, 2, 'Different')
+  await week(page, 1, 'As in the plan')
+  await week(page, 2, 'Something else')
   await week2.fill('7.5')
   await next.selectOption('2')
   await expect(rest(page).getByRole('group', { name: 'How did week 2 go?' })).toHaveCount(0)
@@ -471,8 +557,8 @@ for (const size of [{ width: 360, height: 740 }, { width: 320, height: 480 }]) {
     await box(page).fill(UNDERWAY)
     await rest(page).getByLabel('Which week starts next?').selectOption('3')
     await rest(page).getByLabel('Well, and nothing hurts').check()
-    await week(page, 2, 'As planned')
-    await week(page, 1, 'As planned')
+    await week(page, 2, 'As in the plan')
+    await week(page, 1, 'As in the plan')
     const see = rest(page).getByRole('button', { name: 'See your answer' })
     await expect(see).toHaveCount(0)
     const start = rest(page).getByLabel('Your longest run in the 30 days before week 1')
@@ -509,10 +595,10 @@ test.describe('320 px wide, a plan under way', () => {
     await open(page)
     await page.getByRole('button', { name: 'Try an example plan' }).click()
     await rest(page).getByLabel('Which week starts next?').selectOption('7')
-    for (const number of [2, 3, 4, 5]) await week(page, number, 'As planned')
-    await week(page, 6, 'Different')
+    for (const number of [2, 3, 4, 5]) await week(page, number, 'As in the plan')
+    await week(page, 6, 'Something else')
     await rest(page).getByLabel('Your longest run in week 6').fill('6')
-    await rest(page).getByLabel('Well again, after being ill').check()
+    await rest(page).getByLabel('Well again, after being ill or hurt').check()
     await expect(rest(page).locator('.rest-answer h3')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
   })
@@ -520,7 +606,7 @@ test.describe('320 px wide, a plan under way', () => {
 
 const reminder = (page) => rest(page).locator('.reminder')
 const fileMade = async (page) => {
-  const [file] = await Promise.all([page.waitForEvent('download'), reminder(page).getByRole('button', { name: 'Download the calendar file' }).press('Enter')])
+  const [file] = await Promise.all([page.waitForEvent('download'), reminder(page).getByRole('button', { name: 'Download the reminder' }).press('Enter')])
   expect(file.suggestedFilename()).toBe('plan-check-reminder.ics')
   return readFile(await file.path(), 'utf8')
 }
@@ -533,7 +619,7 @@ test.describe('320 px wide, a reminder', () => {
     await box(page).fill(UNDERWAY)
     await rest(page).getByLabel('Which week starts next?').selectOption('2')
     await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
-    await week(page, 1, 'As planned')
+    await week(page, 1, 'As in the plan')
     await rest(page).getByLabel('Well, and nothing hurts').check()
     await expect(rest(page).getByRole('button', { name: 'Keep this plan in this browser' })).toBeVisible()
     await expect(reminder(page)).toHaveCount(0)
@@ -550,7 +636,7 @@ test.describe('320 px wide, a reminder', () => {
     expect(asked).toEqual([])
     expect(first).toContain('\r\nDTSTART:20270102T190000\r\n')
     expect(first).toContain('\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\n')
-    expect(first).toContain(`\r\nURL:${new URL(page.url()).origin}/plan-check\r\n`)
+    expect(first).toContain(`\r\nURL:${new URL(page.url()).origin}/\r\n`)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
 
     // With the day the plan started there is nothing to choose. After a reload it is still the same event.
@@ -576,5 +662,104 @@ test('plan check: “m” is asked about once', async ({ page }) => {
   await longest(page).fill('5')
   await expect(answer(page)).toHaveText('Does “m” mean miles here?')
   await page.getByLabel('Miles').check()
-  await expect(answer(page)).toHaveText('1 run in this plan jumps too far. It is in week 2.')
+  await when(page).getByLabel('Up to 7 days before').check()
+  await expect(answer(page)).toHaveText('One run to look at: week 2, Saturday, 9.0 mi.')
+})
+
+test('plan check: on a phone the box says that the answer is there, and goes to it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page)
+  await box(page).fill(CLUB)
+  const see = page.locator('.see-answer')
+  await expect(see).toHaveCount(0)
+  await ranLast(page, '5')
+  await expect(see).toContainText('Look at this run first: week 1, Sunday, 6.0 km.')
+  const before = await page.evaluate(() => window.scrollY)
+  await page.waitForTimeout(200)
+  expect(await page.evaluate(() => window.scrollY), 'nothing scrolls by itself').toBe(before)
+  // Everything that is folded says how many are in it.
+  for (const label of [/^\d+ other runs past the guide, by size$/, /^The \d+ runs that would change$/, /^See or change all 47 runs$|^See or change all 48 runs$/]) await expect(page.locator('summary', { hasText: label })).toHaveCount(1)
+  // From the last thing typed to the answer is less than one screen.
+  const typed = await when(page).boundingBox()
+  expect((await answer(page).boundingBox()).y - typed.y - typed.height).toBeLessThan(844)
+  await see.getByRole('button', { name: 'See the answer' }).press('Enter')
+  await expect(answer(page)).toBeFocused()
+  await expect(answer(page)).toBeInViewport({ ratio: 1 })
+  // On a desk the two stand side by side.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(see).toBeHidden()
+  expect(await page.locator('.plan-entry').evaluate((node) => node.scrollHeight - node.clientHeight), 'nothing scrolls inside the box for the plan').toBe(0)
+})
+
+// 16 weeks to a half marathon, as a club sends them: eight runs are past the guide for somebody who starts at 5 km.
+const CLUB = [6, 7, 8, 6, 9, 10, 12, 8, 13, 14, 16, 10, 18, 14, 10].map((km, i) => `Week ${i + 1}: Tue 4 km, Thu 5 km, Sun ${km} km`).join('\n') + '\nWeek 16: Tue 4 km, Sun 21.1 km race'
+
+for (const size of [{ width: 360, height: 740 }, { width: 1440, height: 900 }]) {
+  test.describe(`${size.width} by ${size.height}`, () => {
+    test.use({ viewport: size })
+    test('plan check: the run to look at first, with its size, fits one screen, and the cost stands before the changed plan', async ({ page }) => {
+      await open(page)
+      await box(page).fill(CLUB)
+      await ranLast(page, '5')
+      await expect(answer(page)).toHaveText('Look at this run first: week 1, Sunday, 6.0 km.')
+      const top = await page.locator('.card.answer').boundingBox()
+      const end = await page.locator('.first-jump').boundingBox()
+      expect(end.y + end.height - top.y).toBeLessThan(size.height)
+      const cost = page.locator('.plan-cost')
+      const [said, copy] = await Promise.all([cost.getByText('Your longest run before the race goes from').boundingBox(), page.locator('.plan-take').getByRole('button', { name: 'Copy the changed plan' }).boundingBox()])
+      expect(said.y).toBeLessThan(copy.y)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+    })
+  })
+}
+
+test('plan check: an old longest run does not count past its 30 days, here or in a plan under way', async ({ page }) => {
+  await open(page)
+  await box(page).fill('Week 1: Tue 5 km, Sun 6 km\nWeek 2: Tue 5 km, Sun 6 km\nWeek 3: Tue 5 km, Sun 6 km\nWeek 4: Tue 5 km, Sun 6 km\nWeek 5: Tue 22 km, Sun 12 km\nWeek 6: Sun 10 km')
+  await longest(page).fill('20')
+  await expect(answer(page)).toHaveText('The result comes after one more answer: how long before the plan was your longest run?')
+  await when(page).getByLabel('15 to 21 days before').check()
+  await expect(answer(page)).toHaveText('One run to look at: week 5, Tuesday, 22.0 km.')
+  // Another distance is another run: its day is asked for again.
+  await longest(page).fill('19')
+  await expect(answer(page)).toHaveText('The result comes after one more answer: how long before the plan was your longest run?')
+
+  await rest(page).getByLabel('Which week starts next?').selectOption('5')
+  await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('20')
+  for (const number of [1, 2, 3, 4]) await week(page, number, 'As in the plan')
+  await rest(page).getByLabel('Well, and nothing hurts').check()
+  await expect(rest(page).getByText(/Carry on/)).toHaveCount(0)
+  await rest(page).getByRole('group', { name: 'How long before week 1 was that run?' }).getByLabel('Longer before').check()
+  await expect(rest(page).getByText('Week 5, Tuesday: 6.6 km, not 22.0 km')).toBeVisible()
+})
+
+test('plan check: a page heading hides no jump, and a plan with no usable distance says why', async ({ page }) => {
+  await open(page)
+  await longest(page).fill('11')
+  const plan = 'City Half Marathon 2027\nWeek 5\nSun 11 km\nCity Half Marathon 2027\nWeek 6\nSun 19 km\nWeek 7\nSun 12 km'
+  await box(page).fill(plan)
+  await when(page).getByLabel('Up to 7 days before').check()
+  await expect(answer(page)).toHaveText('One run to look at: week 6, Sunday, 19.0 km.')
+
+  await box(page).fill(`${plan}\n${plan}`)
+  await page.getByRole('button', { name: 'Keep one of them' }).click()
+  await expect(box(page)).toHaveValue(plan)
+  await expect(box(page)).toBeFocused()
+
+  await box(page).fill('Mon Easy Run 35:00\nWed 40 min jog\nSun Long Run 1:20:00')
+  await expect(answer(page)).toHaveText('This plan is in minutes, and the check needs distances.')
+  await box(page).fill('Athlete\tMon\tWed\tSat\nAsha\t5\t8\t16\nBen\t6\t10\t22')
+  await expect(answer(page)).toHaveText('There are plans for more than one person or group here.')
+})
+
+test('plan check: calendar text pasted into the box becomes the lines of a plan, and none of it is cut', async ({ page }) => {
+  await open(page)
+  await longest(page).fill('11')
+  const day = (n) => new Date(Date.UTC(2027, 0, 4 + n)).toISOString().slice(0, 10)
+  const events = Array.from({ length: 80 }, (_, i) => `BEGIN:VEVENT\r\nUID:${'x'.repeat(200)}${i}\r\nDTSTART;VALUE=DATE:${day(i).replaceAll('-', '')}\r\nSUMMARY:Run ${i === 79 ? 19 : 5} km\r\nEND:VEVENT\r\n`)
+  await box(page).focus()
+  await pasteInto(page, `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events.join('')}END:VCALENDAR`)
+  await expect(box(page)).toHaveValue(new RegExp(`^${day(0)}: Run 5 km\\n[\\s\\S]*${day(79)}: Run 19 km$`))
+  await expect(page.getByText('80 events read from the calendar.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^80 runs read/ })).toBeVisible()
 })

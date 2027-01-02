@@ -33,13 +33,15 @@ const write = (name, text) => {
   fs.writeFileSync(path.join(temp, name), text)
 }
 write('secret.txt', PRIVATE)
-// The three pages the build leaves (vite.config.js, drawnFront). Here the front page is drawn, as for STORE=sample.
+// The four pages the build leaves (vite.config.js, drawnFront). Here the front page is drawn, as for STORE=sample.
 const EMPTY = '<!doctype html><title>Stride Circle</title><div id="root"></div>'
 const PLAN_CHECK = '<!doctype html><title>Plan check | Stride Circle</title><div id="root"></div>'
+const MY_RUNS = '<!doctype html><title>Your own runs | Stride Circle</title><div id="root"></div>'
 const DRAWN = '<!doctype html><title>Stride Circle</title><div id="root"><h1>Linking a watch is not open yet</h1></div>'
 write('dist/app.html', EMPTY)
 write('dist/front.html', DRAWN)
 write('dist/plan-check.html', PLAN_CHECK)
+write('dist/my-runs.html', MY_RUNS)
 write('dist/sitemap.xml', '<urlset/>')
 write('dist/assets/index-Ab3_x-9Z.js', SCRIPT)
 write('dist/mark.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
@@ -171,17 +173,17 @@ describe('pages', () => {
     assert.equal((await site.request('/', { method: 'HEAD' })).headers['content-length'], String(DRAWN.length))
   })
 
-  it('gives Plan check its own page, with or without a session, at the addresses vercel.json names', async () => {
+  for (const [name, at, html] of [['Plan check', '/plan-check', PLAN_CHECK], ['the page for a runner\'s own files', '/my-runs', MY_RUNS]]) it(`gives ${name} its own page, with or without a session, at the addresses vercel.json names`, async () => {
     const site = await startSample()
     const { rewrites } = JSON.parse(fs.readFileSync(path.join(repo, 'vercel.json'), 'utf8'))
-    const rules = rewrites.filter((rule) => rule.destination === '/plan-check.html')
-    assert.deepEqual(rules, ['/plan-check', '/plan-check/'].map((source) => ({ source, destination: '/plan-check.html' })))
+    const rules = rewrites.filter((rule) => rule.destination === `${at}.html`)
+    assert.deepEqual(rules, [at, `${at}/`].map((source) => ({ source, destination: `${at}.html` })))
     assert.ok(rewrites.indexOf(rules.at(-1)) < rewrites.findIndex((rule) => rule.destination === '/app.html'))
     const { cookie } = await openSampleRunner(site)
-    for (const url of [...rules.map((rule) => rule.source), '/plan-check?from=chat']) {
+    for (const url of [...rules.map((rule) => rule.source), `${at}?from=chat`]) {
       for (const headers of [{}, { cookie }]) {
         const answer = await site.request(url, { headers })
-        assert.equal(answer.text, PLAN_CHECK, url)
+        assert.equal(answer.text, html, url)
         assert.equal(answer.headers['cache-control'], 'no-store', url)
         assert.equal(answer.headers['content-type'], 'text/html; charset=utf-8')
       }
@@ -195,7 +197,7 @@ describe('pages', () => {
 
   it('gives no page an address of its own, and knows no index.html', async () => {
     const site = await startSample()
-    for (const url of ['/front.html', '/app.html', '/plan-check.html', '/index.html']) assert.equal((await site.request(url)).status, 404, url)
+    for (const url of ['/front.html', '/app.html', '/plan-check.html', '/my-runs.html', '/index.html']) assert.equal((await site.request(url)).status, 404, url)
   })
 
   it('keeps a front page that was drawn for the sample-only site away from a site that is not one', async () => {

@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readPlan } from '../../shared/engine/plan-read.js'
-import { buildCheck } from '../../src/lib/plancheck.js'
-import { addRead, changedBy, dayNotice, dayNumber, editsIn, editsSaid, editsWith, dayOfRun, fillFromRuns, few, heldDay, inUnitOf, NOTHING_GIVEN, planNow, planStart, readWords, skippedLines, startProblem, skippedCount, startChangedBy, startWords, typedIn, unitSaid, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
+import { buildCheck as build } from '../../src/lib/plancheck.js'
+import { firstDay, addRead, changedBy, dayNotice, dayNumber, editsIn, editsSaid, editsWith, dayOfRun, fillFromRuns, few, heldDay, inUnitOf, NOTHING_GIVEN, planNow, planStart, readWords, skippedLines, startProblem, skippedCount, startChangedBy, startWords, typedIn, unitSaid, weekWords, withFiles, withoutFiles } from '../../src/lib/planfill.js'
 import { forget, keep, readKept } from '../../src/lib/plankeep.js'
 import { random } from '../providers/fuzz-lib.js'
-import { answersBefore, buildRest, inUnit, weeksBehind } from '../../src/lib/planrest.js'
+import { worked } from '../support/worked.js'
+import { answersBefore, buildRest as buildAnswer, inUnit, weeksBehind } from '../../src/lib/planrest.js'
+
+// Somebody who ran their longest in the week before the plan. Without that answer the page asks.
+const buildCheck = (asked) => build({ when: '7', ...asked })
+const buildRest = (check, answers) => buildAnswer(check, { startWhen: '7', ...answers })
 
 // Past weeks of a plan, filled in from runs that were read from files. Every plan and every run is invented.
 const PLAN = Array.from({ length: 8 }, (_, i) => `Week ${i + 1}: Tue 5 km, Sun ${10 + i} km`).join('\n')
@@ -184,9 +189,9 @@ describe('run files: what was read', () => {
 
   it('names the files of a very large zip without a wait', () => {
     const many = Array.from({ length: 65_000 }, (_, i) => ({ name: `${i}.txt`, why: 'This is not a run.' }))
-    const begun = performance.now()
+    const begun = worked()
     assert.deepEqual(skippedLines(many), [{ why: 'This is not a run.', names: '0.txt, 1.txt, 2.txt and 64997 more' }])
-    assert.ok(performance.now() - begun < 500, 'it grows with the square of the files')
+    assert.ok(worked() - begun < 500, 'it grows with the square of the files')
   })
 })
 
@@ -288,6 +293,74 @@ describe('the day a plan starts, from the plan', () => {
     assert.equal(start('Week ending 13 Dec: Sun 10 km\nWeek ending 20 Dec: Sun 11 km'), '', 'the last day of a week is not its first')
     assert.equal(start('Week of 04/01: Sun 10 km\nWeek of 11/01: Sun 11 km'), '')
     assert.equal(readPlan('3 weeks to go (7 Dec): Sun 10 km\n2 weeks to go: Sun 11 km\n1 week to go: Sun 12 km').starts, null)
+  })
+
+  const WEEKS = 'Week 1: Tue 5 km, Sun 10 km\nWeek 2: Tue 6 km, Sun 11 km'
+  // 4 January 2027 is a Monday.
+  it('is read from the words of a coach', () => {
+    for (const words of [
+      '16 week half marathon plan. Starts Mon 4 Jan', 'Start date: 2027-01-04', 'Week 1 begins 4 January', 'From 4th Jan', 'W1 starts on Monday 4 Jan',
+      '# Half plan (starts 4 January 2027)', 'Beginner plan [start: 4 Jan 2027]', 'Our training starts on Monday the 4th of January', 'Plan from 4 Jan to 25 April',
+      'Half marathon on 25 April. Plan starts 4 Jan.', 'Starts 4 Jan, race 25 April', 'Commencing 04.01.2027 (Monday)', 'Start: Mon 4 Jan 2027 | Race: Sun 25 Apr 2027',
+    ]) {
+      assert.equal(start(`${words}\n${WEEKS}`, '2027-01-08'), '2027-01-04', words)
+      assert.deepEqual(readPlan(`${words}\n${WEEKS}`).rows.filter((row) => row.dist !== null).map((row) => [row.week, row.pos, row.dist]), [[1, 1, 5], [1, 6, 10], [2, 1, 6], [2, 6, 11]], words)
+    }
+    assert.equal(start(`${WEEKS}\nStart date 4 January 2027`, '2027-01-08'), '2027-01-04')
+    assert.equal(start('Week 1 starting 4 Jan\nTue 5 km\nSun 10 km\nWeek 2 starting 11 Jan\nTue 6 km\nSun 11 km', '2027-01-08'), '2027-01-04')
+    assert.equal(start('Week 3 starts 18 Jan: Tue 5 km, Sun 10 km\nWeek 4: Sun 11 km', '2027-01-20'), '2027-01-18')
+  })
+
+  it('is not guessed from words that do not say it for sure', () => {
+    for (const words of [
+      'Start date: 4/1/2027', 'Starts Tue 4 Jan 2027', 'Starts 31 Feb', 'Race day 25 April', 'Race starts 25 April', 'Pune Half Marathon\nStarts 25 April', 'Starts 25 April (race day)',
+      'Registration starts 4 Jan', 'Group A starts 4 Jan', 'Strength training starts 4 Jan', 'Starts 4 Jan or 11 Jan', 'Plan starts 4 Jan\nWeek 2 starts 18 Jan', 'Starts at 6 am', 'Start 5/10 effort',
+      'From 4 Jan no runs on Friday', 'The plan does not start on 4 Jan',
+    ]) assert.equal(readPlan(`${words}\n${WEEKS}`).starts, null, words)
+    assert.equal(readPlan('Week 1: Tue 5 km, Sun 10 km\nStarts 11 Jan\nWeek 2: Tue 6 km, Sun 11 km').starts, null)
+  })
+
+  it('takes one of the two readings of 4/1 only when the weekday settles it', () => {
+    assert.equal(start(`Starts Mon 4/1/2027\n${WEEKS}`, '2027-01-08'), '2027-01-04')
+    assert.equal(start(`Starts Thu 4/1/2027\n${WEEKS}`, '2027-04-08'), '2027-04-01')
+    assert.equal(start(`Starts 18/1/2027\n${WEEKS}`, '2027-01-20'), '2027-01-18')
+  })
+
+  it('goes by the days in the plan itself before those words', () => {
+    assert.equal(start('Starts 4 Jan\nWeek 1 (11 Jan): Sun 10 km\nWeek 2 (18 Jan): Sun 11 km', '2027-01-12'), '2027-01-11')
+    assert.equal(start('Starts 4 Jan\n2027-01-05: 5 km\n2027-01-10: 10 km', '2027-01-12'), '2027-01-05')
+  })
+
+  const MONTH = 'Week 1: Tue 5 km, Sun 10 km\nWeek 2: Sun 11 km\nWeek 3: Sun 12 km\nWeek 4: Tue 5 km'
+  it('stands beside the day of the race, when the two agree', () => {
+    for (const text of [
+      `Hi Sam, here is your plan! Starts Mon 4 Jan. Any questions just shout.\n${MONTH}\nSun 31 Jan: RACE DAY half marathon 21.1 km\nGood luck, Coach`,
+      `Start date: 4 January 2027\n${MONTH}\n31 January 2027 - Race, 21.1 km`, `Starts Mon 4 Jan\nSun 31 Jan: race day\n${MONTH}`, `From 4th Jan\n${MONTH}\n31/1/2027: RACE`,
+      'Starts Mon 4 Jan\nWeek 1 (4 Jan): Sun 10 km\nWeek 2: Sun 11 km\nSun 17 Jan: race',
+    ]) assert.equal(start(text, '2027-01-08'), '2027-01-04', text)
+    assert.equal(start(`Starts Mon 28 Dec\n${MONTH}\nSun 24 Jan: RACE DAY`, '2027-01-08'), '2026-12-28')
+    for (const text of [
+      `Starts Mon 4 Jan\n${MONTH}\nSun 7 Feb: RACE DAY`, `Starts Mon 11 Jan\n${MONTH}\nSun 31 Jan: RACE DAY 21.1 km`, `Starts Mon 4 Jan\nSun 3 Jan: race day\n${MONTH}`, `Starts 4 Jan 2027\n${MONTH}\nSun 31 Jan 2026: RACE`,
+      'Starts Mon 4 Jan\nWeek 1 (11 Jan): Sun 10 km\nWeek 2: Sun 11 km\nSun 24 Jan: race',
+    ]) assert.equal(readPlan(text).starts, null, text)
+  })
+
+  it('is never the start of something else, of another plan, or one that was moved', () => {
+    for (const words of [
+      'Injured, started 20 Dec', 'Injured\nstarted 20 Dec', 'I started 20 Dec', 'Antibiotics: start 4 Jan', 'Ibuprofen from 4 Jan', 'Physio plan starts 4 Jan', 'Rehab programme starts 4 Jan', 'Meal plan starts Mon 4 Jan',
+      'New job\nStarts 4 Jan', 'Starts 4 Jan: new job', 'Work schedule starts 4 Jan', 'City race series starts 10 Jan', 'My training started 1 Nov, then I got hurt', 'Recovery plan starts 4 Jan', 'Her training starts 4 Jan',
+      'Plan starts Mon 4 Jan, not Mon 11 Jan', 'Plan started Mon 4 Jan (moved to 11 Jan)', 'Plan starts 4 Jan (was 28 Dec)', 'Plan starts 4 Jan\nSorry, moved to 11 Jan', 'Plan starts 4 Jan\nActually the plan starts 11 Jan', 'Does the plan start 4 Jan?',
+    ]) assert.equal(readPlan(`${words}\n${WEEKS}`).starts, null, words)
+    for (const words of ['Next plan starts Mon 8 Feb', 'Marathon plan starts 8 Feb', 'Plan 2 starts 8 Feb', 'Training for the full starts 8 Feb', 'Injured, started 20 Dec']) assert.equal(readPlan(`${WEEKS}\n${words}`).starts, null, words)
+  })
+
+  it('with no year and another weekday it is no answer, now or for a calendar', () => {
+    for (const today of ['2027-01-02', '2027-01-08']) {
+      assert.equal(start(`Starts Tue 4 Jan\n${WEEKS}`, today), '')
+      assert.equal(firstDay(checkOf(`Starts Tue 4 Jan\n${WEEKS}`), today), '')
+    }
+    assert.equal(start(`Starts Mon 4 Jan\n${WEEKS}`, '2027-01-02'), '', 'it is still to come')
+    assert.equal(firstDay(checkOf(`Starts Mon 4 Jan\n${WEEKS}`), '2027-01-02'), '2027-01-04')
   })
 
   it('agrees with the days the plan itself puts on its runs', () => {

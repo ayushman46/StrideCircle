@@ -33,9 +33,10 @@ const PlanBars = ({ weeks, unit }) => {
         {weeks.map((item) => {
           const { week, run } = item
           const past = run?.state === 'past'
+          const cut = past && run.guide !== null
           const judged = run && run.guide !== null && run.state !== 'beyond'
           return (
-            <li key={week} className={past ? 'week-bar past' : 'week-bar'}>
+            <li key={week} className={past ? `week-bar past${run.near ? ' near' : ''}` : 'week-bar'}>
               <span className="week-name" aria-hidden="true">
                 <span className="week-word">Week </span>
                 {week}
@@ -47,11 +48,11 @@ const PlanBars = ({ weeks, unit }) => {
                       className={run.state === 'beyond' ? 'bar-fill unjudged' : 'bar-fill'}
                       x="0"
                       y="0"
-                      width={pct(past ? run.guide : run.dist)}
+                      width={pct(cut ? run.guide : run.dist)}
                       height={BAR}
                     />
                   )}
-                  {past && <rect x={pct(run.guide)} y="0" width={pct(run.dist - run.guide)} height={BAR} fill={`url(#${id})`} />}
+                  {cut && <rect x={pct(run.guide)} y="0" width={pct(run.dist - run.guide)} height={BAR} fill={`url(#${id})`} />}
                   {judged && <line className="bar-guide" x1={pct(run.guide)} x2={pct(run.guide)} y1="0" y2={BAR} />}
                 </svg>
               </span>

@@ -190,6 +190,27 @@ describe('STORE=sample', () => {
       assert.deepEqual(instances.flatMap((app) => app.logs), [])
     })
 
+    it('stops again at a second yes within a minute of the first, once a doctor had cleared that one', async () => {
+      const { instances, on, next } = await visitor(3)
+      const chest = (await on(0).post('/checkins', { pain: 0, unwell: true })).json.checkIn
+      for (const app of instances) app.clock.now = new Date(Date.parse(NOW) + 20_000).toISOString()
+      assert.notEqual((await on(0).post(`/checkins/${chest.id}/clear`, { doctor: true })).json.pain.status, 'stop')
+      for (const app of instances) app.clock.now = new Date(Date.parse(NOW) + 40_000).toISOString()
+      const again = await on(0).post('/checkins', { pain: 0, unwell: true })
+      assert.equal(again.json.pain.status, 'stop')
+      assert.notEqual(again.json.checkIn.id, chest.id)
+      for (let turn = 0; turn < 3; turn += 1) {
+        for (const path of PATHS) assert.ok(stopped(await next().get(path), path), path)
+      }
+      // Cleared as well, and then sore, none, sore: no instance may take the second for the first.
+      assert.notEqual((await on(1).post(`/checkins/${again.json.checkIn.id}/clear`, { doctor: true })).json.pain.status, 'stop')
+      for (const [at, pain] of [[42, 2], [44, 0], [46, 2]]) {
+        for (const app of instances) app.clock.now = new Date(Date.parse(NOW) + at * 1000).toISOString()
+        await on(2).post('/checkins', pain ? { pain, area: 'knee' } : { pain })
+      }
+      for (let index = 0; index < 3; index += 1) assert.equal((await on(index).get('/today')).json.safe.rest, true, `instance ${index}`)
+    })
+
     it('answers requests sent at the same time, to the same and to other instances', async () => {
       const { on } = await visitor(3)
       await on(0).get('/today') // instance 0 knows the runner, 1 and 2 never saw them

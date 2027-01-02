@@ -11,8 +11,9 @@ has() { case "$2" in *"$3"*) echo "ok: $1" ;; *) echo "FAILED: $1: '$3' is not i
 # The server reads and packs every page before it listens.
 curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null "$site/health"
 same 'the health check answers' "$(curl -fsS "$site/health")" '{"ok":true}'
-has 'the front page is in the HTML for a visitor without a session' "$(curl -fsS "$site/")" 'Is that too far today?</h1>'
+has 'the front page is in the HTML for a visitor without a session' "$(curl -fsS "$site/")" 'Is that too far today?</span></h1>'
 has 'a shared link to Plan check shows its own title' "$(curl -fsS "$site/plan-check")" '<title>Plan check | Stride Circle</title>'
+has 'a shared link to the page for your own files shows its own title' "$(curl -fsS "$site/my-runs")" '<title>Your own runs | Stride Circle</title>'
 has 'any other page address gets the empty page' "$(curl -fsS "$site/privacy")" '<div id="root"></div>'
 same 'the browser icon is there' "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$site/favicon.ico")" '200 image/x-icon'
 same 'a file that does not exist is an error, not a page' "$(curl -s -o /dev/null -w '%{http_code}' "$site/assets/gone-12345678.js")" 404

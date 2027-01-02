@@ -1,5 +1,6 @@
 import { request } from './api.js'
 import { keys } from './keys.js'
+import { noteRunner } from './known.js'
 
 const NOBODY = {
   user: null,
@@ -38,12 +39,14 @@ export function refreshRunner(client) {
 
 /** The session ended. Consents go too, so the next person is not shown boxes somebody else ticked. */
 export function markSignedOut(client) {
+  noteRunner(null)
   client.setQueryData(keys.me, (me) => (me ? { ...me, ...NOBODY } : me))
   forgetRunner(client)
 }
 
 /**
- * The browser brought the page back from its memory (pageshow, persisted). Who is signed in may have changed, and the
+ * The browser brought the page back from its memory (pageshow, persisted), or another tab saved a check-in or changed
+ * who is signed in (tabs.js). Who is signed in may have changed, and the
  * answers may be from another day: the page waits for new ones and shows no old one meanwhile.
  */
 export function returnToPage(client) {
@@ -54,6 +57,7 @@ export function returnToPage(client) {
 /** Another tab can log out or open a different runner. Nothing of the first one may stay on screen here. */
 export async function fetchMe({ client, signal }) {
   const next = await request('/me', { signal })
+  noteRunner(next.user)
   const before = client.getQueryData(keys.me)
   if (before && before.user?.id !== next.user?.id) forgetRunner(client)
   return next

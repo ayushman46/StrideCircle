@@ -23,8 +23,12 @@ const OWN_REMARKS = {
     /The execution of microtasks on this page was reordered to avoid unsafe execution.*\/plan-check"/,
   ],
   // Said of any page that is kept apart from other windows but does not ask for shared memory.
-  // And, as in Firefox, of a page fetched ahead of its use on a slow machine.
-  webkit: [/^warning: This document is not cross-origin isolated/, /was preloaded using link preload but not used within a few seconds/],
+  // And, as in Firefox, of a page fetched ahead of its use on a slow machine. And that a label which measured itself again while
+  // the page was laid out (src/lib/measure.js) is measured one frame later: nothing is lost.
+  webkit: [
+    /^warning: This document is not cross-origin isolated/, /was preloaded using link preload but not used within a few seconds/,
+    /^uncaught: ResizeObserver loop completed with undelivered notifications\.$/,
+  ],
 }
 
 export const test = base.extend({

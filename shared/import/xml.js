@@ -52,3 +52,11 @@ export const time = (value) => {
   const parsed = Date.parse(/(Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value}Z`)
   return Number.isFinite(parsed) ? parsed : null
 }
+
+/** Minutes ahead of UTC in "2026-12-20T07:00:00+01:00", which is the runner's own clock. Null for a time in Z: that says nothing about it. */
+export function offsetIn(value) {
+  const m = /T.*([+-])(\d\d):?(\d\d)$/.exec(value ?? '')
+  if (!m) return null
+  const minutes = (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]))
+  return minutes !== 0 && minutes >= -720 && minutes <= 840 ? minutes : null
+}

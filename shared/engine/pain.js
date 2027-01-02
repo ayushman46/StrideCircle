@@ -165,7 +165,8 @@ function stageOf({ level, ms, settledMs }, nowMs) {
  * What the check-ins ask for now: the most careful stage any report of pain still calls for, and
  * that report. A little pain is over within 3 weeks; any more counts however old it is, until a check-in without
  * pain. `level` is 1 a little, 2 sore, 3 see somebody: pain that made the runner stop (`rank` 3), the same
- * place on 3 or more days within 3 weeks (`rank` 2), or two or more days rising to sore (`rank` 1).
+ * place, or no place given, on 3 or more days within 3 weeks (`rank` 2), or sore on a later day than a lower report
+ * within 3 weeks (`rank` 1).
  * Null when nothing asks for care.
  */
 export function careFor({ checkIns, runs, nowMs, offset = 0 }) {
@@ -194,16 +195,20 @@ export function careFor({ checkIns, runs, nowMs, offset = 0 }) {
     const days = items.map((c) => dayOf(c.ms))
     items.forEach((c, at) => {
       const worstByDay = new Map()
+      let lowestBefore = Infinity
       for (let i = at; i >= 0 && items[i].ms >= c.ms - PATTERN_MS; i--) {
         worstByDay.set(days[i], Math.max(worstByDay.get(days[i]) ?? 0, items[i].pain))
+        if (days[i] !== days[at]) lowestBefore = Math.min(lowestBefore, items[i].pain)
       }
       const daily = [...worstByDay.values()] // newest day first
-      // Without a body area we cannot say it is the same pain, so only pain that stopped a run counts.
-      const repeated = area !== null && daily.length >= 3
-      const rising = area !== null && daily.length >= 2 && daily[0] >= 2 && daily[0] > Math.min(...daily)
+      // Without a body area we cannot say that it is another pain each time, so it counts as one that keeps coming back.
+      const repeated = daily.length >= 3
+      // Any lower report of an earlier day counts, also one with a worse report later that same day. Going by the worst
+      // of each day, one more report of pain would hide the rise, and give a longer run than silence.
+      const rising = area !== null && daily[0] >= 2 && lowestBefore < daily[0]
       const rank = c.pain >= 3 ? 3 : repeated ? 2 : rising ? 1 : 0
       const level = rank > 0 ? 3 : c.pain
-      const report = { area, ms: c.ms, lastMs: last.ms, pain: c.pain, level, rank, count: daily.length, settledMs: settledAt(c, level) }
+      const report = { area, ms: c.ms, lastMs: last.ms, pain: c.pain, level, rank, count: daily.length, settledMs: settledAt(c, level), worseNow: daily[0] > Math.min(...daily) }
       reports.push({ ...report, stage: stageOf(report, nowMs) })
     })
   }
@@ -282,7 +287,7 @@ export function freeWords(care) {
 export function patternFrom({ checkIns, runs, nowMs, usable, profile }) {
   const stop = medicalStop({ checkIns })
   if (stop) return { status: 'stop', area: CHEST, side: null, runsBefore: [], care: null, ...stop }
-  const care = careFor({ checkIns, runs, nowMs, offset: latestOffset(usable) })
+  const care = careFor({ checkIns, runs, nowMs, offset: latestOffset(usable, profile) })
   if (!care) {
     return {
       status: 'none',
@@ -313,8 +318,8 @@ export function patternFrom({ checkIns, runs, nowMs, usable, profile }) {
     const days = `${care.count} ${care.count === 1 ? 'day' : 'days'}`
     const why = {
       3: `You reported pain that made you stop a run ${when}.`,
-      2: `You reported it on ${days} within 3 weeks${care.overdue ? `, the last time ${when}` : ''}.`,
-      1: `You reported it on ${days} within 3 weeks, and it was worse the last time${care.overdue ? `, ${when}` : ''}.`,
+      2: `You reported ${care.area ? 'it' : 'pain'} on ${days} within 3 weeks${care.overdue ? `, the last time ${when}` : ''}.`,
+      1: `You reported it on ${days} within 3 weeks, and it ${care.worseNow ? 'was worse the last time' : 'got worse'}${care.overdue ? `, ${when}` : ''}.`,
     }[care.rank]
     const seenBy = care.ask ? `If it still hurts, please see ${whom}.` : 'That is worth having checked in person.'
     detail = `${why}${unheard(care)} ${seenBy} This site cannot tell you what is causing it. ${care.overdue ? `${OVERDUE} ` : ''}Until then, do not run. ${freeWords(care)}`

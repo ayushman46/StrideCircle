@@ -237,7 +237,7 @@ async function planCheck(page, text = PLAN) {
   await plan(page).fill(text)
 }
 /** Week 3 comes next, and every question but how the runner is now has its answer. */
-async function underway(page, week2 = 'As planned') {
+async function underway(page, week2 = 'As in the plan') {
   await rest(page).getByLabel('Which week starts next?').selectOption('3')
   await rest(page).getByLabel('Your longest run in the 30 days before week 1').fill('10')
   await group(page, 'How did week 1 go?').getByLabel(week2).check()
@@ -246,6 +246,7 @@ async function underway(page, week2 = 'As planned') {
 
 test('screen reader: a distance we cannot read has an error at its own field in Plan check', async ({ page }) => {
   await planCheck(page)
+  await page.locator('summary', { hasText: 'See or change' }).click()
   await page.getByRole('button', { name: /^Change/ }).first().click()
   const dist = page.getByLabel('Distance', { exact: true })
   await dist.fill('abc')
@@ -279,6 +280,7 @@ test('screen reader: keeping a plan is said once, and so is deleting it', async 
 test('screen reader: a copy that the browser refused is said', async ({ page }) => {
   await planCheck(page)
   await page.getByLabel('Your longest run in the past 30 days').fill('10')
+  await group(page, 'How long before the plan was that run?').getByLabel('Up to 7 days before').check()
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('refused')) })
   await page.getByRole('button', { name: 'Copy this check' }).click()
   await expect(page.locator('.plan-check-page').getByRole('alert')).toHaveText('We could not copy it for you. Select this text and copy it.')
@@ -308,8 +310,8 @@ test('screen reader: an answer that comes back after a question about the plan i
   await expect(rest(page).getByText(CARRY_ON)).toBeVisible()
   await saidOnce(page, CARRY_ON)
   // What changes after that is said by the answer itself, and not a second time.
-  await rest(page).getByLabel('Well again, after being ill').check()
-  await saidOnce(page, 'After being ill, begin with a short, easy run.')
+  await rest(page).getByLabel('Well again, after being ill or hurt').check()
+  await saidOnce(page, 'After being ill or hurt, begin with a short, easy run.')
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await page.clock.runFor(3000)
   expect(await count(page, CARRY_ON)).toBe(2)
@@ -347,9 +349,10 @@ test('screen reader: the answer of Plan check is said again once a stop is over'
   await other.bringToFront()
   await other.goto('/today')
   await other.getByRole('button', { name: 'A doctor has said I can run again' }).click()
+  // Before the yes: the first tab hears of it at once, and may say its answer before this one shows a distance.
+  await page.evaluate(() => { window.said = [] })
   await other.getByRole('button', { name: 'Yes, a doctor has said so' }).click()
   await expect(heading(other)).toContainText('km')
-  await page.evaluate(() => { window.said = [] })
   await page.bringToFront()
   await page.clock.fastForward(300_000)
   await expect(rest(page).getByText(CARRY_ON)).toBeVisible()
@@ -403,9 +406,9 @@ test('screen reader: after an illness, "carry on" is not said without the easy s
   await underway(page)
   await rest(page).getByLabel('Well, and nothing hurts').check()
   await saidOnce(page, 'Carry on with your plan as it is.')
-  await rest(page).getByLabel('Well again, after being ill').check()
-  await saidOnce(page, 'After being ill, begin with a short, easy run.')
-  await expect(rest(page).getByText('After being ill, begin with a short, easy run.')).toHaveCount(1)
+  await rest(page).getByLabel('Well again, after being ill or hurt').check()
+  await saidOnce(page, 'After being ill or hurt, begin with a short, easy run.')
+  await expect(rest(page).getByText('After being ill or hurt, begin with a short, easy run.')).toHaveCount(1)
 })
 
 test('screen reader: Plan check says "No distances" and "Start again" once each', async ({ page }) => {
@@ -446,6 +449,7 @@ test.describe('320 px wide, text at twice the size', () => {
     await today.fill('22.75')
     expect(await cutOff(today)).toBe(0)
     await planCheck(page)
+    await page.locator('summary', { hasText: 'See or change' }).click()
     await page.getByRole('button', { name: /^Change/ }).first().click()
     for (const name of ['Your longest run in the past 30 days', 'Distance']) {
       const box = page.getByLabel(name, { exact: true })
@@ -453,4 +457,18 @@ test.describe('320 px wide, text at twice the size', () => {
       expect(await cutOff(box), name).toBe(0)
     }
   })
+})
+
+test('screen reader: the numbers of a list of contents are not read out as part of its links', async ({ page }) => {
+  for (const path of ['/privacy', '/terms']) {
+    await page.goto(path)
+    const contents = page.getByRole('navigation', { name: 'On this page' })
+    await expect(contents).toBeVisible()
+    // Folded away on a phone.
+    const fold = contents.locator('summary')
+    if (await fold.count()) await fold.click()
+    const names = [...(await contents.ariaSnapshot()).matchAll(/link "(.*)"/g)].map(([, name]) => name)
+    expect(names.length).toBeGreaterThan(5)
+    expect(names).toEqual(await contents.getByRole('link').allTextContents())
+  }
 })

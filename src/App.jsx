@@ -1,5 +1,6 @@
 import { lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
+import KeptPlace from './components/KeptPlace.jsx'
 import RequireRunner from './components/RequireRunner.jsx'
 import Shell from './components/Shell.jsx'
 import { landing } from './lib/landing.js'
@@ -17,6 +18,7 @@ const More = lazy(() => import('./pages/More.jsx'))
 const Settings = lazy(() => import('./pages/Settings.jsx'))
 const Accuracy = lazy(() => import('./pages/Accuracy.jsx'))
 const PlanCheck = lazy(() => import('./pages/PlanCheck.jsx'))
+const MyRuns = lazy(() => import('./pages/MyRuns.jsx'))
 const Privacy = lazy(() => import('./pages/Privacy.jsx'))
 const Terms = lazy(() => import('./pages/Terms.jsx'))
 const NotFound = lazy(() => import('./pages/NotFound.jsx'))
@@ -24,10 +26,11 @@ const NotFound = lazy(() => import('./pages/NotFound.jsx'))
 const App = () => (
   <Routes>
     <Route element={<Shell />}>
-      <Route index element={<landing.Page />} />
+      <Route index element={<landing.Page Kept={KeptPlace} />} />
       <Route path="connect" element={<Connect />} />
       <Route path="accuracy" element={<Accuracy />} />
       <Route path="plan-check" element={<PlanCheck />} />
+      <Route path="my-runs" element={<MyRuns />} />
       <Route path="privacy" element={<Privacy />} />
       <Route path="terms" element={<Terms />} />
       <Route element={<RequireRunner />}>

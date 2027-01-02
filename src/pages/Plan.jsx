@@ -1,29 +1,20 @@
 import { Link } from 'react-router-dom'
 import ErrorState from '../components/ErrorState.jsx'
 import { GlyphMoon, GlyphRun } from '../components/icons.jsx'
+import Km from '../components/Km.jsx'
 import Loading from '../components/Loading.jsx'
 import PainAnswer from '../components/PainAnswer.jsx'
 import RunCredit from '../components/RunCredit.jsx'
 import { RestScene } from '../components/Scenes.jsx'
 import Stale from '../components/Stale.jsx'
 import { localDay } from '../lib/dates.js'
-import { formatDay, formatKm } from '../lib/format.js'
+import { formatDay } from '../lib/format.js'
 import { useTitle } from '../lib/hooks.js'
 import { usePlan } from '../lib/queries.js'
 import { glue } from '../lib/words.js'
 import '../styles/pages/plan.css'
 
 const KIND = { rest: 'Rest', easy: 'Easy run', long: 'Longer run', quality: 'Faster run' }
-
-/** "6.5 km" with the figure strong and the unit quiet. The words stay the same. */
-const Km = ({ km }) => {
-  const [figure, ...unit] = formatKm(km * 1000).split(' ')
-  return (
-    <span className="plan-km">
-      <b>{figure}</b> {unit.join(' ')}
-    </span>
-  )
-}
 
 // The first sentence of the note is what the week comes to. Sentences end at a full stop followed by a capital.
 function split(note) {
@@ -51,9 +42,9 @@ const Week = ({ note, resting }) => {
     )
   }
   return (
-    <section className="card plan-week">
+    <section className="card bare">
       <p className="eyebrow">This week</p>
-      <h2 className="title">{first}</h2>
+      <h2 className="voice second">{first}</h2>
       {more && <p>{more}</p>}
     </section>
   )
@@ -116,7 +107,7 @@ const Plan = () => {
       <div className="column">
         <section className="card answer">
           {resting && <RestScene />}
-          <ol className="plan-days">
+          <ol className="rows plan-days">
             {days.map((day, index) => (
               <li
                 className={`plan-day ${day.kind in KIND ? day.kind : 'easy'}${day.dateIso === today ? ' today' : ''}`}
@@ -137,7 +128,7 @@ const Plan = () => {
                     <span className="plan-hint">{day.note}</span>
                   )}
                 </div>
-                {day.km > 0 && <Km km={day.km} />}
+                {day.km > 0 && <Km m={day.km * 1000} className="plan-km" />}
               </li>
             ))}
           </ol>

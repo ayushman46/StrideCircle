@@ -91,9 +91,19 @@ h2,
   text-wrap: balance;
 }
 
-.title.big {
+/* The title of a page that has nothing to answer: something did not load. */
+h1.title.big {
   font-size: var(--text-xl);
   line-height: var(--lh-xl);
+}
+
+/* A title that only names what is under it: a month of runs, a distance. */
+.title.label {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 h3 {
@@ -221,7 +231,7 @@ main:focus {
   A highlighted figure and the full stop after it stay on one line, unless the line is too short for it: a long
   figure, a narrow phone, very large text. In rem, so it follows the reader's text size.
 */
-.keep {
+span.keep {
   white-space: nowrap;
 }
 
@@ -230,7 +240,7 @@ main:focus {
 }
 
 @container (max-width: 15rem) {
-  .keep {
+  span.keep {
     white-space: normal;
   }
 
@@ -258,6 +268,14 @@ main:focus {
 
 .muted {
   color: var(--muted);
+}
+
+/* The unit beside a figure: smaller and quieter than the figure it belongs to. */
+.unit {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
 }
 
 .small {

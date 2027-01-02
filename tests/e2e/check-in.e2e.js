@@ -56,6 +56,32 @@ test('pain in a check-in turns the distance into rest, and removing it brings th
   await expect(heading(page)).toHaveText('Up to 13.2 km is a sensible limit today.')
 })
 
+test('on a phone, a save without an answer brings the question back with the focus on it', async ({ page, brands }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await arrive(page, brands)
+  await page.goto('/check-in')
+  const save = page.getByRole('button', { name: 'Save check-in' })
+  const missing = async (question, message, first) => {
+    const group = page.getByRole('group', { name: question })
+    // Out of sight above, as it is for somebody who answered further down and then pressed the pinned button.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    await save.click()
+    await expect(group.getByText(message)).toBeInViewport({ ratio: 1 })
+    await expect(group.getByText(question)).toBeInViewport({ ratio: 1 })
+    await expect(group.getByLabel(first, { exact: true })).toBeFocused()
+    await expect(group.getByRole('radio', { checked: true })).toHaveCount(0)
+    // The focused answer is not under the pinned button.
+    const answer = await group.locator('.choice').first().boundingBox()
+    expect(answer.y + answer.height).toBeLessThan((await save.boundingBox()).y)
+  }
+  await missing('Any pain?', 'Pick how it feels first. None is fine.', 'None')
+  await page.getByLabel('Sore', { exact: true }).check()
+  await missing('Where?', 'Pick where it hurts, so we can tell if it keeps coming back.', 'Foot')
+  // And again, for somebody who presses twice.
+  await missing('Where?', 'Pick where it hurts, so we can tell if it keeps coming back.', 'Foot')
+})
+
 test('the same sore spot on three days says to see a physiotherapist', async ({ page, brands, skip }) => {
   await arrive(page, brands)
   for (const day of [1, 2, 3]) {
@@ -243,9 +269,13 @@ test('yes to chest pain, trouble breathing or feeling faint stops every answer u
   await expect(item).toHaveCount(0)
 })
 
+// Tabs of one browser tell each other at once (stop-everywhere.e2e.js). A phone hears nothing, and neither do these.
+const deaf = (page) => page.addInitScript(() => { delete window.BroadcastChannel })
+
 test('a second tab that was open before the stop does not go on giving running advice', async ({ page, brands, context }) => {
   await arrive(page, brands)
   const other = await context.newPage()
+  await deaf(other)
   await other.goto('/today')
   await expect(heading(other)).toHaveText('Up to 13.2 km is a sensible limit today.')
 
@@ -265,9 +295,11 @@ test('a second tab that was open before the stop does not go on giving running a
 test('a page left open learns of the stop by itself within a few minutes, with nothing typed or tapped', async ({ page, brands, context }) => {
   await arrive(page, brands)
   const today = await context.newPage()
+  await deaf(today)
   await today.goto('/today')
   await expect(heading(today)).toHaveText('Up to 13.2 km is a sensible limit today.')
   const runs = await context.newPage()
+  await deaf(runs)
   await runs.goto('/runs')
   await expect(runs.getByRole('region', { name: 'Medical help' })).toHaveCount(0)
 
@@ -276,8 +308,8 @@ test('a page left open learns of the stop by itself within a few minutes, with n
   await page.getByRole('button', { name: 'Save check-in' }).click()
   await expect(heading(page)).toHaveText('Check-in saved')
 
-  // Once: all tabs share this clock, and a second jump would make an answer still on its way look minutes late.
-  await today.bringToFront()
+  // Once: all tabs share this clock, and a second jump would make an answer still on its way look minutes late. So would bringing
+  // this tab to the front before it, because a tab that comes into view asks at once.
   await today.clock.fastForward(5 * 60_000)
   await expect(heading(today)).toHaveText(STOP)
   await expect(today.getByRole('main')).not.toContainText('13.2 km')

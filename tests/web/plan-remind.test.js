@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildCheck } from '../../src/lib/plancheck.js'
+import { buildCheck as build } from '../../src/lib/plancheck.js'
 import { calendarLines } from '../../src/lib/planfile.js'
 import { dayNumber, isoOf, weekdayOf } from '../../src/lib/planfill.js'
-import { folded, lastDay, newReminderId, reminderDays, reminderFile } from '../../src/lib/planremind.js'
+import { folded, newEventId } from '../../src/lib/icsfile.js'
+import { lastDay, reminderDays, reminderFile } from '../../src/lib/planremind.js'
+
+// Somebody who ran their longest in the week before the plan. Without that answer the page asks.
+const buildCheck = (asked) => build({ when: '7', ...asked })
 
 // The calendar reminder for a kept plan. Every plan is invented.
 const SUNDAY = 6
@@ -38,8 +42,15 @@ describe('the days of the reminder', () => {
     assert.equal(days(4, '2026-12-07', '2027-01-03'), null, 'today is the only day left, and the runner is here')
     assert.equal(days(5, '2026-12-07', '2027-01-04'), null)
     assert.equal(days(6, '2026-12-07', '2027-01-11'), null)
-    assert.equal(days(null, '2026-12-07', '2026-12-08'), null)
     assert.deepEqual(days(2, '2026-12-14', '2026-12-27'), ['2027-01-03', '2027-01-10', 2])
+  })
+
+  it('before the first week is over, and before it has begun, it counts from the day that was given', () => {
+    assert.deepEqual(days(null, '2027-01-11', '2027-01-02'), ['2027-01-17', '2027-02-07', 4], 'kept nine days before it starts')
+    assert.deepEqual(days(null, '2026-12-07', '2026-12-08'), ['2026-12-13', '2027-01-03', 4])
+    assert.deepEqual(days(null, '2026-12-07', '2026-12-13'), ['2026-12-20', '2027-01-03', 3], 'the evening week 1 ends')
+    assert.deepEqual(days(null, '2026-12-07', '2026-12-23'), ['2026-12-27', '2027-01-03', 2])
+    for (const [started, today] of [['', '2027-01-02'], ['2026-12-07', '2027-01-05'], ['2026-12-07', '2027-02-05']]) assert.equal(days(null, started, today), null)
   })
 
   it('a plan left for weeks goes on from this week, and never looks back', () => {
@@ -69,7 +80,7 @@ describe('the calendar file', () => {
     const lines = unfolded(text)
     assert.ok(text.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:') && text.endsWith('\r\nEND:VCALENDAR\r\n'))
     assert.doesNotMatch(text.replaceAll('\r\n', ''), /[\r\n]/)
-    for (const line of [`UID:plan-check-${ID}`, 'DTSTAMP:20261230T090807Z', 'DTSTART:20270110T190000', 'DURATION:PT10M', 'RRULE:FREQ=WEEKLY;COUNT=3', 'URL:https://example.com/plan-check', 'ACTION:DISPLAY', 'TRIGGER:PT0M']) {
+    for (const line of [`UID:plan-check-${ID}`, 'DTSTAMP:20261230T090807Z', 'DTSTART:20270110T190000', 'DURATION:PT10M', 'RRULE:FREQ=WEEKLY;COUNT=3', 'URL:https://example.com/', 'ACTION:DISPLAY', 'TRIGGER:PT0M']) {
       assert.equal(lines.filter((one) => one === line).length, 1, line)
     }
     assert.doesNotMatch(text, /TZID|METHOD/)
@@ -82,8 +93,8 @@ describe('the calendar file', () => {
     assert.equal(of(again, 'UID'), of(text, 'UID'))
     assert.equal(Number(of(again, 'SEQUENCE')), Number(of(text, 'SEQUENCE')) + 1)
     assert.ok(Number(of(text, 'SEQUENCE')) < 2 ** 31)
-    assert.match(newReminderId(), /^[0-9a-f]{32}$/)
-    assert.notEqual(newReminderId(), newReminderId())
+    assert.match(newEventId(), /^[0-9a-f]{32}$/)
+    assert.notEqual(newEventId(), newEventId())
   })
 
   it('no line is over 75 bytes, and folding loses nothing', () => {

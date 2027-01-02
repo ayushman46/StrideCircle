@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { request } from '../../src/lib/api.js'
 import { keys } from '../../src/lib/keys.js'
+import { mayHaveRunner } from '../../src/lib/known.js'
 import { queryClient as client } from '../../src/lib/queryClient.js'
 import {
   applyCheckIn, applyClearedCheckIn, applyProfile, applyRemovedCheckIn, applyRun, assumeStranger, fetchMe, forgetRunner, markSignedOut,
@@ -304,5 +305,65 @@ describe('the front page that arrives already drawn (src/front.jsx)', () => {
     globalThis.fetch = async () => { throw new TypeError('offline') }
     await client.fetchQuery({ queryKey: keys.me, queryFn: (context) => fetchMe({ client, ...context }), retry: false }).catch(() => {})
     assert.deepEqual([client.getQueryData(keys.me).user, client.getQueryData(keys.me).sampleOnly], [null, true])
+  })
+})
+
+describe('the note that this browser has had a runner', () => {
+  const held = new Map()
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const put = (value) => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true })
+  beforeEach(() => {
+    held.clear()
+    put({ getItem: (key) => held.get(key) ?? null, setItem: (key, value) => held.set(key, value), removeItem: (key) => held.delete(key) })
+  })
+  afterEach(() => {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before)
+    else delete globalThis.localStorage
+  })
+  const ask = (me) => {
+    reply(200, me)
+    return fetchMe({ client })
+  }
+
+  it('comes with a runner, holds one time and nothing else, and ends with the session', async () => {
+    assert.equal(mayHaveRunner(), false)
+    await ask(meFor('a'))
+    assert.equal(mayHaveRunner(), true)
+    assert.equal(held.size, 1)
+    assert.match([...held.values()][0], /^\d+$/)
+    const days = (count) => Date.now() + count * 86_400_000
+    assert.deepEqual([mayHaveRunner(days(29)), mayHaveRunner(days(31))], [true, false])
+    await ask({ ...meFor('a'), user: { id: 'a', isDemo: true } })
+    assert.deepEqual([mayHaveRunner(days(0.9)), mayHaveRunner(days(1.1))], [true, false])
+  })
+
+  it('goes when nobody is signed in, and stays when the account cannot be reached', async () => {
+    await ask(meFor('a'))
+    reply(503, {})
+    await fetchMe({ client }).catch(() => {})
+    assert.equal(mayHaveRunner(), true)
+    await ask(meFor(null))
+    assert.equal(mayHaveRunner(), false)
+    await ask(meFor('a'))
+    markSignedOut(client)
+    assert.equal(held.size, 0)
+  })
+
+  it('is done without where the browser allows no storage', async () => {
+    put({ getItem() { throw new Error('no') }, setItem() { throw new Error('no') }, removeItem() { throw new Error('no') } })
+    await ask(meFor('a'))
+    assert.equal(mayHaveRunner(), false)
+  })
+})
+
+describe('a tab that comes back into view', () => {
+  it('asks again for what gives advice, however new it is, and not for the long lists', () => {
+    signIn('a')
+    const { refetchOnWindowFocus: again } = client.getDefaultOptions().queries
+    const of = (key) => again(client.getQueryCache().find({ queryKey: key }))
+    for (const key of [keys.today(null), keys.plan, keys.race(5000), keys.checkIns, keys.me]) assert.equal(of(key), 'always', key.join('/'))
+    for (const key of [keys.runs, keys.records, keys.providers]) assert.equal(of(key), true, key.join('/'))
+    client.setQueryData(keys.me, meFor(null))
+    assert.equal(of(keys.me), true)
   })
 })

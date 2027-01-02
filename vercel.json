@@ -30,6 +30,14 @@
       "destination": "/plan-check.html"
     },
     {
+      "source": "/my-runs",
+      "destination": "/my-runs.html"
+    },
+    {
+      "source": "/my-runs/",
+      "destination": "/my-runs.html"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/app.html"
     }

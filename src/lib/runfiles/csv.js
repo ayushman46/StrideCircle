@@ -123,13 +123,105 @@ function metresReader(columns, rows, timeOf) {
 const many = (count, one, more) => (count === 1 ? one : `${count} ${more}`)
 
 /**
- * The list of activities from the full export of a running site: `{ runs, whys }`, or null when the text is no table of
- * activities at all. Columns are found by their names.
+ * A number with the marks of its country, "1,234.56" or "1.234,56", when `decimal` says which mark comes before the
+ * decimals. "--" and everything else is null.
+ */
+function markedNumber(cell, decimal) {
+  const group = decimal === '.' ? ',' : '.'
+  const m = new RegExp(`^(\\d{1,3}(?:\\${group}\\d{3})+|\\d+)(?:\\${decimal}(\\d+))?$`).exec((cell ?? '').trim())
+  return m ? positive(Number(`${m[1].replaceAll(group, '')}.${m[2] ?? '0'}`)) : null
+}
+
+/**
+ * The mark before the decimals, as the numbers themselves show it: "10.08" can only be read in one way, "1,234" in two.
+ * '.' when there are none to tell from, and null when the numbers speak for both.
+ */
+function decimalOf(cells) {
+  const shown = new Set()
+  for (const cell of cells) {
+    const text = (cell ?? '').trim()
+    const last = /([.,])(\d+)$/.exec(text)
+    if (!last) continue
+    const both = text.includes('.') && text.includes(',')
+    if (text.split(last[1]).length > 2) shown.add(last[1] === '.' ? ',' : '.')
+    else if (both || last[2].length !== 3) shown.add(last[1])
+    else shown.add(`${last[1]}?`)
+  }
+  const sure = ['.', ','].filter((mark) => shown.has(mark))
+  if (sure.length === 2) return null
+  return sure[0] ?? (shown.size ? null : '.')
+}
+
+/** "1:02:03" and "00:30:08.4". Garmin Connect rounds some times to "1:22", hours and minutes, so two parts are never read. */
+const longSeconds = (cell) => (/^\d+:\d{2}:\d{2}/.test(cell?.trim() ?? '') ? seconds(cell) : null)
+
+/** The list of a runner's activities writes the clock on the wall, with no zone: on this device, the same clock. */
+function wallStart(cell) {
+  const ms = /^\d{4}-\d\d-\d\d[T ][\d:.]+$/.test(cell?.trim() ?? '') ? startOf(cell) : null
+  if (ms === null) return null
+  const wall = new Date(ms)
+  const at = new Date(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(), wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds())
+  return { startAt: at.toISOString(), utcOffsetMin: Math.round((ms - at.getTime()) / 60_000) }
+}
+
+/** On a track the list may write metres between the km of the other rows. No single run is this many km or miles. */
+const MOST_IN_LIST = 200
+
+/**
+ * The activity list of Garmin Connect, Activities.csv: `{ runs: [], whys, units: { km, mi }, longest }`. It writes its distances
+ * with no unit, in the one the runner has set there, and nothing in it says which. So both answers are made, and the runner is asked.
+ */
+function runsFromList(rows, { type, date, distance, moving, time, elapsed }) {
+  const ran = rows.filter((row) => isRunning(row[type] ?? ''))
+  const others = rows.length - ran.length
+  const whys = othersWhy(others)
+  if (!ran.length) return { runs: [], whys: others ? whys : ['There are no activities in this file.'] }
+  const decimal = decimalOf(ran.map((row) => row[distance]))
+  if (!decimal) return { runs: [], whys: [...whys, 'The distances in this file can be read in two ways, so no run was taken from it.'] }
+  const read = ran.map((row) => ({
+    start: wallStart(row[date]),
+    said: markedNumber(row[distance], decimal),
+    sec: [moving, time].map((at) => longSeconds(row[at])).find((sec) => sec !== null) ?? null,
+    // The whole time is no moving time, but nobody runs faster than it allows.
+    whole: longSeconds(row[elapsed]),
+  }))
+  const inUnit = (unit) => {
+    const runs = []
+    let [undated, unmeasured] = [0, 0]
+    for (const { start, said, sec, whole } of read) {
+      const metres = said !== null && said < MOST_IN_LIST ? said * unit : null
+      const least = sec ?? whole
+      if (start === null) undated += 1
+      else if (metres === null || (least !== null && (least > MAX_SEC || metres / least > MAX_SPEED))) unmeasured += 1
+      else runs.push({ ...start, distanceM: Math.round(metres * 10) / 10, movingSec: sec === null ? null : Math.round(sec) })
+    }
+    return { runs, whys: leftOutWhys(undated, unmeasured) }
+  }
+  const units = { km: inUnit(UNITS.km), mi: inUnit(UNITS.mi) }
+  if (!units.km.runs.length && !units.mi.runs.length) return { runs: [], whys: [...whys, ...units.km.whys] }
+  const longest = read.filter(({ start, said }) => start && said !== null && said < MOST_IN_LIST).reduce((a, b) => (b.said > a.said ? b : a))
+  return { runs: [], whys, units, longest: { said: longest.said, ...longest.start } }
+}
+
+const othersWhy = (others) => (others ? [many(others, '1 activity in this file is not a run.', 'activities in this file are not runs.')] : [])
+const leftOutWhys = (undated, unmeasured) => [
+  ...(undated ? [many(undated, '1 run in this file has a date that we could not read.', 'runs in this file have a date that we could not read.')] : []),
+  ...(unmeasured ? [many(unmeasured, '1 run in this file has no distance that we can trust.', 'runs in this file have no distance that we can trust.')] : []),
+]
+
+/**
+ * The list of activities from the full export of a running site, or from Garmin Connect (`runsFromList`): `{ runs, whys }`, or
+ * null when the text is no table of activities at all. Columns are found by their names.
  */
 export function runsFromCsv(text) {
   const rows = csvRows(text)
   const header = (rows.shift() ?? []).map((cell) => cell.trim().toLowerCase())
   const named = (...names) => header.flatMap((cell, at) => (names.includes(cell) ? [at] : []))
+  const [listed] = named('date')
+  if (named('activity type').length && listed !== undefined && !named('activity date').length && named('distance').length === 1) {
+    const [type, distance, moving, time, elapsed] = ['activity type', 'distance', 'moving time', 'time', 'elapsed time'].map((name) => named(name)[0])
+    return runsFromList(rows, { type, date: listed, distance, moving, time, elapsed })
+  }
   const [type] = named('activity type')
   const [date] = named('activity date')
   const distances = header.flatMap((cell, at) => {
@@ -138,14 +230,14 @@ export function runsFromCsv(text) {
   }).slice(0, MAX_DISTANCES)
   if (header.length < 2) return null
   if (type === undefined || date === undefined || !distances.length) {
-    return { runs: [], whys: ['This table does not have the columns Activity Date, Activity Type and Distance, in English.'] }
+    return { runs: [], whys: ['This table does not have the columns Activity Type, Distance and Date or Activity Date, in English.'] }
   }
   const moving = named('moving time')
   const elapsed = named('elapsed time')
   const firstOf = (row, columns) => columns.map((at) => seconds(row[at])).find((sec) => sec !== null) ?? null
   const ran = rows.filter((row) => isRunning(row[type] ?? ''))
   const others = rows.length - ran.length
-  const whys = others ? [many(others, '1 activity in this file is not a run.', 'activities in this file are not runs.')] : []
+  const whys = othersWhy(others)
   if (!ran.length) return { runs: [], whys: others ? whys : ['There are no activities in this file.'] }
   const metresOf = metresReader(distances, ran, (row) => firstOf(row, [...moving, ...elapsed]))
   if (!metresOf) {
@@ -166,7 +258,5 @@ export function runsFromCsv(text) {
       })
     }
   }
-  if (undated) whys.push(many(undated, '1 run in this file has a date that we could not read.', 'runs in this file have a date that we could not read.'))
-  if (unmeasured) whys.push(many(unmeasured, '1 run in this file has no distance that we can trust.', 'runs in this file have no distance that we can trust.'))
-  return { runs, whys }
+  return { runs, whys: [...whys, ...leftOutWhys(undated, unmeasured)] }
 }

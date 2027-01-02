@@ -110,7 +110,7 @@ const Saved = ({ title, now, given = true, action, say, children }) => {
         <button
           ref={toggle}
           type="button"
-          className="link-button change"
+          className="button tonal compact"
           onClick={() => {
             setSaved(false)
             say('')
@@ -248,7 +248,7 @@ const StorageRenewal = () => {
   const agree = useAgree()
   return (
     <section className="card renewal">
-      <h2 className="title big">We changed what you agree to</h2>
+      <h2 className="title">We changed what you agree to</h2>
       <p>
         Stride Circle stores your runs, heart rate, sleep and what you say about pain and injuries. This is health data. It
         is used only to work out your answers. We fetch no new runs until you agree.
@@ -366,7 +366,7 @@ const Settings = () => {
         </section>
         <Answers profile={profile} />
       </div>
-      <div className="column aside equal">
+      <div className="column aside">
         <section className="card">
           <h2 className="title">Your data</h2>
           <p>The download is one file with everything we hold about you.</p>

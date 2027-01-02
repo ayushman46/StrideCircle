@@ -172,16 +172,42 @@ const Privacy = () => {
           valid one. There are no tracking cookies.
         </p>
         <p>
-          On Plan check you can ask your browser to keep a plan, with how its weeks went, the day it started and the first
-          day of each of those weeks. If you filled the weeks in from run files, it also keeps the few runs that the
+          While you are signed in, your browser also keeps one note: that a runner has been signed in here, and when that
+          note runs out. That is 30 days after your last visit, or one day for the sample runner. Plan check,
+          the front page and the page for your own files work without an account, and with this note they show no distance
+          until your account has answered. It does not say who you are, holds nothing about your health and is never sent
+          to us. It goes when you log out, leave the sample or delete everything, and when we find that nobody is signed in.
+        </p>
+        <p>
+          On Plan check you can ask your browser to keep a plan, with how its weeks went, the day it starts or started, the first
+          day of each of those weeks, and the day you last said which week comes next. If you filled the weeks in from run files, it also keeps the few runs that the
           answer needs, at most one for a day: how far each was, in metres, and how many days after the start of its
           week, or before the start of the plan. For each week it keeps the day of your first run too. That gives the
           dates of those runs. The files, their names, and the times and places in them are not kept.
-          If you download a calendar reminder there, it also keeps a random name for it, so that a newer one can take its
-          place. The file is made in your browser. It holds the days to come back, a link to Plan check and that name, and
-          no distances. Once you add it to a calendar, whoever runs that calendar has it, and it stays there until you delete it there.
+          If you download a calendar file there, it also keeps a random name for it, so that a newer one can take its
+          place. The file is made in your browser. A reminder holds the days to come back, a link to the front page and that name, and
+          no distances. A file of your runs holds the day, the distance and the week of each run ahead, and what your plan said where we changed it. Once you add it to a calendar, whoever runs that calendar has it, and it stays there until you delete it there.
           What your browser keeps stays in that browser and is never sent to us. Anyone who uses the browser can see it. It goes when you press Delete there, or clear the
           site’s data in the browser. “Delete everything” in Settings does not reach it, because we do not have it.
+        </p>
+        <p>
+          On Your own runs, your browser reads the files you choose, and nothing in them is sent to us. They are gone when you close the page,
+          unless you tick “Keep on this device”. Your browser then keeps, for each run, when it began, how far the clock there was from UTC, which
+          is your time zone, what kind of run it was, its distance and its times, with your fastest stretches and stops, and whether you called
+          it a race. It also keeps whether some of your files were not read. It does not keep the files, their names,
+          routes, places, heart rate or how you feel. Anyone who uses the browser can see it. It goes when you press Remove or take the tick
+          away there, or clear the site’s data in the browser. “Delete everything” does not reach this either.
+          If you say there or on Plan check that you are ill or something hurts, Plan check knows it until you say something else, for that day and only while
+          the page is open. That answer is not stored.
+        </p>
+        <p>
+          You can also share a plan from Plan check as a link. The link itself holds the plan: its weeks, days or dates,
+          distances and races, the day it starts when the plan says so, and how many lines could not be checked. It does not hold your longest run, your answers, names or notes. Your browser does not send
+          that part of the link to us, so we do not get the plan. The app you send it with does, and anyone with the link
+          can read the plan. We cannot take a link back once you have sent it. A browser that opens it may keep it in its history.
+          When you open such a link, your browser also remembers the plan with that page, in that tab, so that it is still there after a reload or Back. What you type
+          beside it is not in there. It goes when you put another plan in the box, keep the plan, or close the tab. A browser that restores
+          closed tabs can bring it back.
         </p>
       </Part>
 

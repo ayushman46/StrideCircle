@@ -31,7 +31,9 @@ const Terms = () => {
           </li>
           <li>
             After you report that something is sore, made you stop, or keeps coming back, we give no distance until you
-            check in without pain. Days going by do not change that. If somebody has seen it, go by what they told you.
+            check in without pain. Keeps coming back means pain in one place, or with no place given, on 3 or more days
+            within 3 weeks, even a little. Days going by do not change that. If somebody has seen it, go by what they
+            told you.
           </li>
           <li>The reasons for a run are the ones your data supports. The real reason may be something we cannot see.</li>
           <li>The race range is an estimate. We show our misses next to our hits.</li>

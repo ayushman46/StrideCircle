@@ -36,8 +36,10 @@ Around those three answers:
 
 - **Plan check:** paste a training plan from any app, book or coach. It shows which runs jump too far and the smallest change that
   would fit. Already started, or missed some weeks? Say what you really ran, and the rest of your own plan is checked against that.
-  A calendar file can remind you to come back each week.
+  Calendar files can put the runs in your calendar and remind you to come back each week.
   It needs no account, and the plan never leaves your browser. [Open Plan check](https://stridecircle.vercel.app/plan-check)
+- **Your own runs:** choose the files your watch or running app exported and get how far today, your records and a race range. It
+  needs no account, and your browser reads the files: nothing in them is sent.
 - **Honest records:** your fastest time without stopping, beside the time your watch shows when it hides pauses.
 - **Check-ins:** a quick note on pain and effort after a run. Pain makes every answer more careful, and pain that is
   sore or stopped a run gets no distance until you check in without pain. Chest pain, trouble breathing or

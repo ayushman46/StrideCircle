@@ -3,7 +3,11 @@ const SAME_DISTANCE = 0.05
 /** A distance worked out from points is less exact. */
 const SAME_FROM_POINTS = 0.12
 
-const known = (run) => (run.fromPoints ? 0 : 4) + (run.utcOffsetMin !== null ? 2 : 0) + (run.movingSec !== null ? 1 : 0)
+/**
+ * With `facts` (see read.js), the copy that can give a time over a distance comes before every other, and of two such copies
+ * the one that was just read comes before the one this browser kept, which has no heart rate.
+ */
+const known = (run) => (run.facts?.efforts.length ? 8 : 0) + (run.facts && !run.kept ? 0.5 : 0) + (run.fromPoints ? 0 : 4) + (run.utcOffsetMin !== null ? 2 : 0) + (run.movingSec !== null ? 1 : 0)
 
 /**
  * The same run from two files: a start within 3 minutes and a distance within 5%, as in mergeRuns. Not when the later one
@@ -33,6 +37,6 @@ export function withoutDoubles(runs) {
     if (spans.has(span)) spans.get(span).push(run)
     else spans.set(span, [run])
   }
-  return kept.sort((a, b) => a.ms - b.ms).map(({ startAt, utcOffsetMin, distanceM, movingSec, source, fromPoints }) =>
-    ({ startAt, utcOffsetMin, distanceM, movingSec, source, ...(fromPoints && { fromPoints }) }))
+  return kept.sort((a, b) => a.ms - b.ms).map(({ startAt, utcOffsetMin, distanceM, movingSec, source, fromPoints, facts, kept: wasKept }) =>
+    ({ startAt, utcOffsetMin, distanceM, movingSec, source, ...(fromPoints && { fromPoints }), ...(facts && { facts }), ...(wasKept && { kept: true }) }))
 }

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { AREAS, PAIN, UNWELL, UNWELL_QUESTION } from '../lib/constants.js'
 import { useSaveCheckIn } from '../lib/queries.js'
 import Button from './Button.jsx'
@@ -33,7 +33,17 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
   const [error, setError] = useState(null)
   const save = useSaveCheckIn()
   const hurts = pain > 0
-  const errorFor = (question) => (error?.about === question ? `${id}-error` : undefined)
+  const errorFor = (question) => (error?.about === question ? error : null)
+  const form = useRef(null)
+
+  // On a phone the question is out of sight above the pinned button, which then seemed to do nothing. Each press brings
+  // it back, with the focus on its first answer: nothing is chosen by that.
+  useEffect(() => {
+    if (!error) return
+    const group = form.current.querySelector('.field-error').closest('fieldset')
+    group.querySelector('input').focus({ preventScroll: true })
+    group.scrollIntoView({ block: 'start' })
+  }, [error])
 
   // What was missing is being filled in, so it no longer says that it is missing.
   const answer = (set) => (value) => {
@@ -71,7 +81,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
   }
 
   return (
-    <form className="checkin" onSubmit={submit} noValidate>
+    <form className="checkin" ref={form} onSubmit={submit} noValidate>
       <Choices legend={UNWELL_QUESTION} options={UNWELL} value={unwell} onChange={answer(setUnwell)} columns="two" />
       <div role="status">
         {unwell && (
@@ -86,8 +96,8 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
           </div>
         )}
       </div>
-      {!unwell && <Choices legend="Any pain?" options={PAIN} value={pain} onChange={answer(setPain)} errorId={errorFor('pain')} />}
-      {!unwell && hurts && <Choices legend="Where?" options={AREAS} value={area} onChange={answer(setArea)} errorId={errorFor('area')} />}
+      {!unwell && <Choices legend="Any pain?" options={PAIN} value={pain} onChange={answer(setPain)} error={errorFor('pain')} />}
+      {!unwell && hurts && <Choices legend="Where?" options={AREAS} value={area} onChange={answer(setArea)} error={errorFor('area')} />}
       {!unwell && hurts && <Choices legend="Which side?" options={SIDES} value={side} onChange={setSide} columns="three" />}
       {!unwell && runId && (
         <div>
@@ -122,7 +132,7 @@ const CheckInForm = ({ runId = null, about = null, onSaved, onCancel }) => {
           />
         </div>
       </Drawer>
-      <FormError error={error ?? save.error} id={`${id}-error`} />
+      <FormError error={save.error} id={`${id}-error`} />
       <div className="checkin-save actions">
         <Button className="button" type="submit" busy={save.isPending}>
           Save check-in

@@ -1,5 +1,5 @@
 import { expect, test } from './support/fixtures.js'
-import { getAs, heading, nav } from './support/steps.js'
+import { heading, nav } from './support/steps.js'
 
 // The first public version of the site: no database, no watches, only invented runners.
 test.use({ siteEnv: { STORE: 'sample' } })
@@ -41,7 +41,7 @@ test('sample only: every page opens with answers, by menu and by address', async
     await nav(page, name).click()
     await expect(heading(page)).toHaveText(text)
   }
-  const { runs } = await (await getAs(page, '/api/runs')).json()
+  const { runs } = await (await page.request.get('/api/runs')).json()
   for (const [path, text] of [
     ['/today', /km/], ['/runs', /You ran/], [`/runs/${runs[0].id}`, /./], ['/race', /honestly aim for/], ['/records', /without stopping is/],
     ['/check-in', 'How does your body feel?'], ['/plan', 'A simple plan for the next 7 days'], ['/settings', 'Settings'],

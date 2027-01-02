@@ -43,7 +43,7 @@ test('a rest answer opens with the pain, before how the distance was worked out'
   assert.equal(answer.headline, 'Do not run until it has settled.')
   assert.equal(
     answer.detail,
-    `${PAIN} Your longest run in the last 30 days was 8.0 km on 4 May. We add 10% to that. A bigger jump was linked with more injuries in one large study. ${GUIDE} This uses 4 runs from the last 30 days, so we are fairly sure of the starting point.`,
+    `${PAIN} Your longest run in the last 30 days was 8.0 km on 4 May. We add 10% to that. Runs more than 10% longer were linked with more overuse injuries in one large study. ${GUIDE} This uses 4 runs from the last 30 days, so we are fairly sure of the starting point.`,
   )
   // Nothing stands under "do not run": the guide sentence is about the distance, and is with how it was worked out.
   assert.equal(answer.caveat, null)

@@ -29,8 +29,8 @@ export function calendarLines(text) {
   let event = null
   let left = 0
   let repeats = 0
-  // A long line goes on in the next one after a space.
-  for (const line of text.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n')) {
+  // A long line goes on in the next one after a space. The last event may have lost its end when it was copied.
+  for (const line of `${text}\nEND:VEVENT`.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n')) {
     if (/^BEGIN:VEVENT/i.test(line)) event = {}
     else if (/^END:VEVENT/i.test(line) && event) {
       const title = plain(event.SUMMARY ?? '')
@@ -52,6 +52,30 @@ export function calendarLines(text) {
   return { text: events.map(({ day, said }) => `${day}: ${said}`).join('\n'), left, repeats, count: events.length }
 }
 
+/**
+ * The events of a calendar, in text that was pasted or in a file, as lines of a plan, with what stands around them kept: `{ text, note }`.
+ * Null when there is no calendar in it, or no run in the calendar.
+ */
+export function readCalendar(text, name = 'calendar') {
+  const all = text.replace(/\r\n?/g, '\n')
+  const from = all.search(/^(?:BEGIN:VCALENDAR|BEGIN:VEVENT)[ \t]*$/im)
+  if (from < 0) return null
+  const close = [...all.matchAll(/^END:(?:VCALENDAR|VEVENT)[ \t]*$/gim)].at(-1)
+  const open = [...all.matchAll(/^BEGIN:VEVENT[ \t]*$/gim)].at(-1)
+  const end = close && close.index > (open?.index ?? 0) ? close.index + close[0].length : all.length
+  const { text: lines, left, repeats, count } = calendarLines(all.slice(from, end))
+  if (!count) return null
+  return {
+    text: [all.slice(0, from).trim(), lines, all.slice(end).trim()].filter(Boolean).join('\n'),
+    note: [
+      `${count} ${count === 1 ? 'event' : 'events'} read from the ${name}.`,
+      left ? `${left} ${left === 1 ? 'was' : 'were'} left out: no distance and no word about running.` : null,
+      repeats ? `${repeats} ${repeats === 1 ? 'event repeats: only its first day is' : 'events repeat: only their first days are'} read.` : null,
+      count > MAX_LINES ? `Only the first ${MAX_LINES} are checked.` : null,
+    ].filter(Boolean).join(' '),
+  }
+}
+
 const copyInstead = (what) => `This is ${what}. Open it, select the plan, copy it and paste it here.`
 
 /** What a file holds: `{ text, note }`, or `{ error }` in words when there is no plan to be had from it. */
@@ -65,17 +89,7 @@ export function planFromBytes(bytes) {
   if (text.includes('\u0000')) return { error: 'We could not read this file as text. Open it, copy the plan and paste it here.' }
   if (!text.trim()) return { error: 'This file is empty.' }
   if (!/^\s*BEGIN:VCALENDAR/i.test(text)) return { text, note: null }
-  const { text: lines, left, repeats, count } = calendarLines(text)
-  if (!count) return { error: 'We found no runs in this calendar file.' }
-  return {
-    text: lines,
-    note: [
-      `${count} ${count === 1 ? 'event' : 'events'} read from the calendar file.`,
-      left ? `${left} ${left === 1 ? 'was' : 'were'} left out: no distance and no word about running.` : null,
-      repeats ? `${repeats} ${repeats === 1 ? 'event repeats: only its first day is' : 'events repeat: only their first days are'} read.` : null,
-      count > MAX_LINES ? `Only the first ${MAX_LINES} are checked.` : null,
-    ].filter(Boolean).join(' '),
-  }
+  return readCalendar(text, 'calendar file') ?? { error: 'We found no runs in this calendar file.' }
 }
 
 export async function planFromFile(file) {

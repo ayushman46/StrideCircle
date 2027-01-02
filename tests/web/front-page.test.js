@@ -41,9 +41,9 @@ const words = (html) =>
 const DATE = /\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/
 
 describe('the pages the build leaves', () => {
-  it('are app.html, front.html and plan-check.html, and no index.html that a host would serve at "/" by itself', () => {
+  it('are app.html, front.html, my-runs.html and plan-check.html, and no index.html that a host would serve at "/" by itself', () => {
     assert.ok(sample.app && sample.front)
-    assert.deepEqual(sample.names.filter((name) => name.endsWith('.html')).sort(), ['app.html', 'front.html', 'plan-check.html'])
+    assert.deepEqual(sample.names.filter((name) => name.endsWith('.html')).sort(), ['app.html', 'front.html', 'my-runs.html', 'plan-check.html'])
     assert.equal(sample.names.includes('index.html'), false)
   })
 
@@ -87,11 +87,11 @@ describe('the front page in the HTML, on a site with only the sample runner', ()
     const { PLAN_EXAMPLE } = await import('../../src/lib/planexample.js')
     const { lines, longest, ...answers } = PLAN_EXAMPLE
     assert.deepEqual(Object.keys(answers), ['headline', 'why', 'change'])
-    for (const said of [...lines.map((line) => line.join('')), `was ${longest}.`, ...Object.values(answers)]) assert.ok(text.includes(said), said)
+    for (const said of [...lines.map((line) => line.join('')), `was ${longest}, in the week before the plan.`, ...Object.values(answers)]) assert.ok(text.includes(said), said)
     // One run is marked, and the answer and the change are about that run.
     const [[, marked]] = lines.filter((line) => line.length > 1)
     assert.equal(lines.filter((line) => line.length > 1).length, 1)
-    for (const said of [answers.why, answers.change]) assert.ok(said.includes(marked.replace(' km', '.0 km')), said)
+    for (const said of [answers.headline, answers.change]) assert.ok(said.includes(marked.replace(' km', '.0 km')), said)
     assert.ok(sample.landing.includes(answers.headline))
     assert.ok(!sample.scripts.some((name) => /plancheck|plan-read/i.test(name) && sample.front.includes(name)))
     assert.ok(!sample.landing.includes('Weekly totals are not checked'), 'the words of Plan check are not in the page')

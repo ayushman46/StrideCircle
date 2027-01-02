@@ -1,0 +1,59 @@
+/* The card of a kept plan on the front page. Everything here starts with .kept-plan: a stylesheet stays loaded after the visitor moves on. */
+
+.kept-plan {
+  gap: var(--space-4);
+}
+
+.kept-plan .kept-head,
+.kept-plan .past-week,
+.kept-plan .kept-answer:not(:empty) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+/* Nothing to say yet: it stays on the page for a screen reader and takes no room. */
+.kept-plan .kept-undo:empty,
+.kept-plan .kept-answer:empty {
+  margin-top: calc(var(--space-4) * -1);
+}
+
+.kept-plan .kept-answer:not(:empty) {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.kept-plan .kept-undo:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
+.kept-plan .past-week {
+  gap: var(--space-3);
+}
+
+.kept-plan .actions {
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+}
+
+.kept-plan > .link-button {
+  justify-self: start;
+}
+
+/* Three answers of a few words stand side by side only where the longest word of them fits. */
+@media (max-width: 23.99rem) {
+  .kept-plan .choices.three.wordy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* On a desk the questions need no more than the width of a phone or two. */
+@media (min-width: 45rem) {
+  .kept-plan fieldset,
+  .kept-plan .field {
+    max-width: 34rem;
+  }
+}

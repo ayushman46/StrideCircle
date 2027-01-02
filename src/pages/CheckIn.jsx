@@ -44,7 +44,7 @@ const Past = ({ items }) => {
   const isAdded = (index) => index > 0 && index === shown - PAGE && items.length <= shown
 
   return (
-    <section className="card">
+    <section className="card bare">
       <h2 className="title" ref={heading} tabIndex={-1}>
         Past check-ins
       </h2>
@@ -158,7 +158,7 @@ const CheckIn = () => {
               about={
                 run && (
                   <p className="about-run small">
-                    About your run on {formatRunDayShort(run)}, {formatKm(run.distanceM)}.{' '}
+                    About your run on {formatRunDayShort(run)}, <span className="keep">{formatKm(run.distanceM)}</span>.{' '}
                     <button type="button" className="link-button" onClick={leaveRun}>
                       Not about that run
                     </button>
