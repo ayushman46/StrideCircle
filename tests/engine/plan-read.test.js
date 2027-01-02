@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { distanceIn, MAX_CHARS, MAX_LINES, readPlan, WHY } from '../../shared/engine/plan-read.js'
-import { buildCheck, planWithChanges } from '../../src/lib/plancheck.js'
+import { buildCheck as build, planWithChanges } from '../../src/lib/plancheck.js'
 import { seeded } from './helpers.js'
+import { worked } from '../support/worked.js'
+
+// Somebody who ran their longest in the week before the plan. Without that answer the page asks.
+const buildCheck = (asked) => build({ when: '7', ...asked })
 
 // Every plan here is invented for this file: no real person's plan, and none copied from a book, an app or a site.
 
@@ -258,6 +262,23 @@ describe('plans in the shapes people have them in', () => {
     }
   })
 
+  test('the runs past the guide are the ones the rule gives, counted here in the plainest way, in every shape', () => {
+    const random = seeded(29)
+    let flagged = 0
+    for (let n = 0; n < 60; n++) {
+      const weeks = invented(random)
+      const days = [[-1, 9], ...weeks.flatMap((week, w) => week.flatMap((km, d) => (km ? [[w * 7 + d, km]] : [])))]
+      const before = (day) => Math.max(...days.filter(([other]) => other < day && other >= day - 30).map(([, km]) => km))
+      const expected = days.slice(1, -1).filter(([day, km]) => km > before(day) * 1.1 + 1e-6).map(([day, km]) => `${day} ${km}`)
+      for (const [name, write] of Object.entries(SHAPES)) {
+        const { result } = buildCheck({ text: write(weeks), longest: '9' })
+        assert.deepEqual(result.flags.map((r) => `${r.day} ${r.dist}`), expected, name)
+        flagged += expected.length
+      }
+    }
+    assert.ok(flagged > 1000, `${flagged} runs were flagged`)
+  })
+
   test('with only the needed distances changed, no shape has anything past the guide', () => {
     const random = seeded(28)
     let changed = 0
@@ -285,9 +306,9 @@ describe('plans in the shapes people have them in', () => {
 const inAMoment = (work, name) => {
   const tries = []
   while (tries.length < 3) {
-    const started = performance.now()
+    const started = worked()
     const answer = work()
-    tries.push(Math.round(performance.now() - started))
+    tries.push(Math.round(worked() - started))
     if (tries.at(-1) < 500) return answer
   }
   return assert.fail(`${name}: ${tries.join(', ')} ms`)
@@ -358,7 +379,7 @@ describe('no line is lost without a word', () => {
   ]
   for (const [name, text, expected] of FOUR) test(name, () => assert.deepEqual(rowsOf(text), expected))
 
-  test('every day that is named has a row, unless it is a rest day', () => {
+  test('every day that is named has a row, unless it is a day of rest or strength', () => {
     const random = seeded(41)
     const pick = (list) => list[Math.floor(random() * list.length)]
     const WHAT = ['5 km', '6 km tempo', '8k speed', '10k pace', '7 km easy', '45 min', '6 x 800 m', '6 x 800 m tempo', 'easy', 'gym', 'bike 20 km', 'tempo',
@@ -366,7 +387,9 @@ describe('no line is lost without a word', () => {
     for (let n = 0; n < 3000; n++) {
       const days = DAYS.filter(() => random() < 0.6)
       const text = `Week ${1 + (n % 20)}: ${days.map((day) => `${day} ${pick(WHAT)}`).join(pick([', ', '; ', ' / ']))}`
-      const seen = new Set(readPlan(text).rows.map((row) => DAYS[row.dow]))
+      const { rows, quiet } = readPlan(text)
+      assert.ok(quiet.every((row) => text.includes(`${DAYS[row.dow]} gym`)), text)
+      const seen = new Set([...rows, ...quiet].map((row) => DAYS[row.dow]))
       assert.deepEqual(days.filter((day) => !seen.has(day)), [], text)
     }
   })
@@ -548,4 +571,28 @@ describe('words beside a distance that are not another run', () => {
     ['but a distance with two decimals stays one', 'Tue easy 6.50\nThu 8.50\nSun with Tom 18.30 km', ['w1 Tue 6.5km', 'w1 Thu 8.5km', 'w1 Sun 18.3km']],
   ]
   for (const [name, text, expected] of CASES) test(name, () => assert.deepEqual(rowsOf(text), expected))
+})
+
+describe('lines that are surely no run', () => {
+  const PLAN = 'Week 1: Tue 5 km, Sun 10 km'
+  const unread = (line) => [`${line}\n${PLAN}`, `${PLAN}\n${line}`].map((text) => readPlan(text).rows.filter((row) => row.dist === null).length)
+  test('a greeting, and strength or rest days, need no warning', () => {
+    for (const line of ['Hi all', 'Hi Sam, here is your plan!', 'Good luck!', 'Good luck, Coach', 'Thank you all!', 'Dear all,', 'Mon: Strength 30 min', 'Thu: strength', 'Thu strength + core', 'Wed: yoga', 'Fri: rest']) assert.deepEqual(unread(line), [0, 0], line)
+  })
+  test('a day of strength in the line of a week needs none, and one that may hold a run does', () => {
+    const inWeek = (day) => readPlan(`Week 1: Tue 5 km, ${day}, Sun 10 km`).rows.map((row) => row.dist)
+    for (const day of ['Thu strength', 'Thu strength 30 min', 'Thu gym']) assert.deepEqual(inWeek(day), [5, 10], day)
+    for (const day of ['Thu strength or 4', 'Thu strength + easy run', 'Thu gym then jog', 'Thu swim 1 km']) assert.deepEqual(inWeek(day), [5, null, 10], day)
+  })
+  test('nor does the line that gave the start day', () => {
+    assert.equal(readPlan(`Starts Mon 4 Jan\n${PLAN}`).rows.length, 2)
+  })
+  test('whatever may hold a run or a distance is still shown', () => {
+    for (const line of ['Thu: easy run', 'Thu: strength and jog', 'Thu: cross training or run', 'Good luck on Sunday, run easy', 'Hi all, easy week', 'Sun: Good luck!', 'Thu: strength or 5', 'Thu: swim 1 km', 'Thu: TBC', 'Wed: club session', 'Good luck in the half marathon!']) {
+      for (const count of unread(line)) assert.ok(count > 0, line)
+    }
+  })
+  test('a week with strength alone is still a week', () => {
+    assert.deepEqual(readPlan(`${PLAN}\nWeek 2: Thu strength`).rows.at(-1).week, 2)
+  })
 })

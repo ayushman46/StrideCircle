@@ -121,7 +121,6 @@
   --shadow-tint: rgb(84 62 28 / 0.1);
   --shadow-tint-soft: rgb(84 62 28 / 0.06);
   --edge: rgb(84 62 28 / 0.09); /* the 1 px rim that keeps a card crisp */
-  --scrim: rgb(246 241 233 / 0.86); /* behind the floating tab bar */
   --focus: var(--accent);
 
   /* ---------- Colour: mixes. Worked out from the tokens above, so they follow the theme by themselves. */
@@ -194,7 +193,6 @@
   --control-height: 3.25rem; /* 52 px: buttons */
   --field-height: 3.5rem; /* 56 px: fields */
   --top-height: 3.75rem;
-  --tabbar-height: 4.25rem;
   --rail-width: 16.5rem;
 
   /* ---------- Radius: soft everywhere, and bigger things are rounder. */
@@ -262,7 +260,6 @@
 
     /* After dark the sky is the charcoal of the wells, with the last of the sun along the hills. */
     --sky: linear-gradient(to top, var(--sun-soft), var(--sunken) 85%);
-    --scrim: rgb(20 24 21 / 0.86);
   }
 }
 

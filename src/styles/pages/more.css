@@ -4,8 +4,7 @@
 .more-page .more-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  padding-inline: var(--space-1);
+  gap: var(--space-3);
 }
 
 .more-page .more-group + .more-group {
@@ -38,11 +37,6 @@
 
 .more-page .run-row:active {
   background: var(--sunken);
-}
-
-.more-page .run-row .glyph {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
 }
 
 @media (min-width: 65rem) {

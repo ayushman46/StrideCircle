@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
-import { builtOrigin, canonicalFor, FRONT_TITLE, PLAN_CHECK, siteOrigin, titleFor } from '../../src/lib/site.js'
+import { builtOrigin, canonicalFor, FRONT_TITLE, MY_RUNS, PLAN_CHECK, siteOrigin, titleFor } from '../../src/lib/site.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 delete process.env.VERCEL_PROJECT_PRODUCTION_URL // so that a build on Vercel tests the same thing
@@ -25,6 +25,7 @@ async function buildWith(address) {
   return {
     html: text('app.html'),
     planCheck: text('plan-check.html'),
+    myRuns: text('my-runs.html'),
     sitemap: text('sitemap.xml'),
     robots: text('robots.txt'),
     script: output.filter((file) => file.type === 'chunk').map((file) => file.code).join('\n'),
@@ -91,6 +92,17 @@ describe('what a shared link to Plan check shows', () => {
     for (const text of Object.values(PLAN_CHECK)) assert.doesNotMatch(text, /[<>&"!\u2013\u2014]|\bsafe|injur/i)
   })
 
+  it('does the same for the page that reads a runner\'s own files, with the picture of the front page', async () => {
+    const { html, myRuns } = await buildWith('https://stride.example')
+    const address = 'https://stride.example/my-runs'
+    assert.equal(title(myRuns), 'Your own runs | Stride Circle')
+    assert.deepEqual(tag(myRuns, 'og:title'), [MY_RUNS.heading])
+    for (const name of ['description', 'og:description']) assert.deepEqual(tag(myRuns, name), [MY_RUNS.description], name)
+    assert.deepEqual([tag(myRuns, 'og:image'), tag(myRuns, 'og:image:alt')], [tag(html, 'og:image'), tag(html, 'og:image:alt')])
+    assert.deepEqual([tag(myRuns, 'og:url'), myRuns.match(/<link rel="canonical"[^>]*>/g)], [[address], [`<link rel="canonical" href="${address}" />`]])
+    for (const text of Object.values(MY_RUNS)) assert.doesNotMatch(text, /[<>&"!\u2013\u2014]|\bsafe|injur/i)
+  })
+
   it('leaves the front page its one title, in the HTML and in the browser, which does not promise what is safe', () => {
     assert.equal(title(source('index.html')), FRONT_TITLE)
     assert.equal(titleFor(null), FRONT_TITLE)
@@ -101,7 +113,7 @@ describe('what a shared link to Plan check shows', () => {
 describe('the sitemap', () => {
   it('lists the public pages and no other, and robots.txt says where it is', async () => {
     const { sitemap, robots } = await buildWith('https://stride.example')
-    const pages = ['/', '/connect', '/accuracy', '/plan-check', '/privacy', '/terms']
+    const pages = ['/', '/connect', '/accuracy', '/plan-check', '/my-runs', '/privacy', '/terms']
     assert.deepEqual([...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((found) => found[1]), pages.map((path) => `https://stride.example${path}`))
     assert.equal(robots, 'User-agent: *\nDisallow: /api/\n\nSitemap: https://stride.example/sitemap.xml\n')
   })

@@ -5,6 +5,7 @@ import {
   IconCheckIn,
   IconPlan,
   IconPrivacy,
+  IconRuns,
   IconSettings,
   IconTerms,
 } from '../components/icons.jsx'
@@ -18,6 +19,7 @@ const GROUPS = [
       ['/check-in', 'Check in', 'Tell us how your body feels', IconCheckIn],
       ['/plan', 'Simple 7-day plan', 'For weeks with no other plan', IconPlan],
       ['/plan-check', 'Plan check', 'Check a plan from any app before you run it', IconPlan],
+      ['/my-runs', 'Your own runs', 'Answers from files of your watch', IconRuns],
       ['/settings', 'Settings', 'Watches, your answers, your data', IconSettings],
     ],
   ],
@@ -40,7 +42,7 @@ const More = () => {
       </div>
       {GROUPS.map(([name, links]) => (
         <section className="more-group" key={name}>
-          <h2 className="eyebrow">{name}</h2>
+          <h2 className="title">{name}</h2>
           <ul className="more-links">
             {links.map(([to, title, sub, Icon]) => (
               <li key={to}>

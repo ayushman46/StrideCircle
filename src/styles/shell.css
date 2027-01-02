@@ -432,7 +432,7 @@ main {
   align-items: baseline;
   justify-content: space-between;
   gap: 2px var(--space-6);
-  padding: var(--space-2) var(--space-1) 0;
+  padding-top: var(--space-2);
 }
 
 /* Above every page of the sample: whose runs these are. In line with the page under it. */
@@ -445,12 +445,19 @@ main {
   color: var(--muted);
 }
 
+/* As tall as a button to press, in a line that stays as low as its words. */
+.sample-note a {
+  display: inline-block;
+  margin-block: calc((var(--lh-sm) - var(--target)) / 2);
+  padding-block: calc((var(--target) - var(--lh-sm)) / 2);
+}
+
 /* A title and a few words on the bare page, before the cards start. */
 .page-intro {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-1) var(--space-2);
+  padding-block: var(--space-4) var(--space-2);
 }
 
 .column {
@@ -659,7 +666,7 @@ main {
     padding-top: 0;
   }
 
-  .sample-note:has(+ :is(.wide, .two-up)) {
+  .sample-note:has(+ :is(.wide, .two-up, .list, .welcome-page)) {
     max-width: var(--page-wide);
   }
 
@@ -668,7 +675,7 @@ main {
     left edge as a page of two, so a card does not change places when its answer arrives or fails to.
   */
   .has-tabs .page:not(.wide, .two-up),
-  .has-tabs .sample-note:not(:has(+ :is(.wide, .two-up))) {
+  .has-tabs .sample-note:not(:has(+ :is(.wide, .two-up, .list))) {
     margin-inline: max(0px, (100% - var(--page-wide)) / 2) auto;
   }
 
@@ -676,21 +683,6 @@ main {
   .page.wide > .span,
   .page.two-up > .span {
     grid-column: 1 / -1;
-  }
-
-  /* Everything in the column of an answer keeps the answer's inner edge. */
-  .page.wide > .column:has(> .answer) > .card {
-    --card-pad: var(--space-8);
-  }
-
-  /* An aside says less than the column beside it. With `equal` it says as much: Settings. */
-  .aside:not(.equal) {
-    --card-pad: var(--space-6);
-  }
-
-  .aside:not(.equal) .title {
-    font-size: var(--text-lg);
-    line-height: 1.5rem;
   }
 
   /* Two cards side by side. */

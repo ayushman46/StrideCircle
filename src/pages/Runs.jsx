@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import Button from '../components/Button.jsx'
 import ErrorState from '../components/ErrorState.jsx'
 import { Arrow } from '../components/icons.jsx'
+import Km from '../components/Km.jsx'
 import Stale from '../components/Stale.jsx'
 import Waiting from '../components/Waiting.jsx'
 import { raceName } from '../lib/constants.js'
@@ -53,7 +54,7 @@ const Row = ({ run, longest }) => {
           </span>
         </span>
         <span className="dist">
-          {formatKm(run.distanceM)}
+          <Km m={run.distanceM} />
           <Arrow />
         </span>
       </Link>
@@ -153,7 +154,7 @@ const Runs = () => {
       {byMonth(list).map((month, index, months) => (
         <section className="card" key={month.runs[0].id}>
           <div className="month-head">
-            <h2 className="title">{month.name}</h2>
+            <h2 className="title label">{month.name}</h2>
             {/* A total only for a month that is all here: the last one may go on in the runs still to load. */}
             {(index < months.length - 1 || !runs.hasNextPage) && (
               <p className="month-total">

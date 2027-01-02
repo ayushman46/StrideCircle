@@ -29,7 +29,7 @@ for (const width of [375, 1280]) {
     test.use({ viewport: { width, height: 800 } })
 
     test('signed out, nothing scrolls sideways', async ({ page }) => {
-      for (const path of ['/', '/connect', '/connect?error=already_linked', '/privacy', '/terms', '/accuracy', '/plan-check', '/no-such-page']) {
+      for (const path of ['/', '/connect', '/connect?error=already_linked', '/privacy', '/terms', '/accuracy', '/plan-check', '/my-runs', '/no-such-page']) {
         await page.goto(path)
         await expect(heading(page)).toBeVisible()
         await openAll(page)
@@ -81,4 +81,57 @@ test('on a phone, the bar at the bottom never covers the last thing on the page'
     })
     expect.soft(gap, path).toBeGreaterThanOrEqual(0)
   }
+})
+
+test('nothing moves under a finger that presses it', async ({ page }) => {
+  await page.goto('/plan-check')
+  await page.evaluate(() => document.fonts.ready)
+  const moved = []
+  for (const name of ['Open a file', 'Try an example plan']) {
+    const button = page.getByRole('button', { name })
+    await button.scrollIntoViewIfNeeded()
+    const box = () => button.evaluate((node) => { const { x, y, width, height } = node.getBoundingClientRect(); return [x, y, width, height].join() })
+    const before = await box()
+    await button.hover()
+    await page.mouse.down()
+    await button.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)))
+    if (await box() !== before) moved.push(name)
+    await page.mouse.move(1, 1)
+    await page.mouse.up()
+  }
+  expect(moved).toEqual([])
+})
+
+const PLAN = 'Week 1: 5 km, 8 km, 12 km\nWeek 2: 5 km, 8 km, 13 km\nWeek 3: 5 km, 18 km'
+
+// On paper, and with the colours of Windows high contrast, a card is a line around its words.
+test('a card with a line around it keeps its words off the line', async ({ page, brands }) => {
+  await arrive(page, brands)
+  const tight = async () => page.evaluate(() => [...document.querySelectorAll('main :is(.card, .notice, .offer)')].filter((node) => {
+    const style = getComputedStyle(node)
+    const line = (side) => parseFloat(style[`border${side}Width`]) > 0 || (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0)
+    return node.offsetHeight > 0 && line('Left') && line('Right') && parseFloat(style.paddingLeft) < 12
+  }).map((node) => node.className))
+  for (const path of ['/today', '/check-in', '/plan', '/runs', '/race', '/records', '/settings', '/accuracy', '/connect', '/plan-check']) {
+    await page.goto(path)
+    await expect(heading(page)).toBeVisible()
+    if (path === '/plan-check') {
+      await page.getByLabel('Your plan').fill(PLAN)
+      await expect(page.locator('summary', { hasText: 'See or change' })).toBeVisible()
+    }
+    for (const media of [{ media: 'print', forcedColors: 'none' }, { media: 'screen', forcedColors: 'active' }]) {
+      await page.emulateMedia(media)
+      expect.soft(await tight(), `${path}, ${media.media}`).toEqual([])
+    }
+    await page.emulateMedia({ media: 'screen', forcedColors: 'none' })
+  }
+})
+
+test('on a phone, the way out of the sample is as tall as a button', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByRole('button', { name: /sample runner/ }).first().click()
+  const leave = page.getByRole('link', { name: 'Leave the sample' })
+  await expect(leave).toBeVisible()
+  expect((await leave.boundingBox()).height).toBeGreaterThanOrEqual(44)
 })

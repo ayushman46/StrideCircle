@@ -68,7 +68,7 @@ const Accuracy = () => {
         </Answer>
       </div>
       <div className="column aside">
-        <section className="card">
+        <section className="card bare">
           <h2 className="title">How we count</h2>
           <ul className="plain-list">
             <li>Before a race we give a range, from a fast time to a slow one.</li>

@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { waysIn } from '../lib/access.js'
 import { focusMain, useCanonical, usePageName, usePlace } from '../lib/hooks.js'
@@ -19,15 +19,19 @@ const NAV = [
   ['/more', 'More', IconMore],
 ]
 
-const UNDER_MORE = ['/settings', '/check-in', '/plan', '/plan-check', '/accuracy', '/privacy', '/terms']
+const UNDER_MORE = ['/settings', '/check-in', '/plan', '/plan-check', '/my-runs', '/accuracy', '/privacy', '/terms']
 
 /**
  * The header of a visitor. Nothing is shown until the account is known: a button that arrived late would push the
  * links beside it. The same links are in the footer of every page.
  */
-const STOP_ON = ['/runs', '/records', '/more', '/settings']
+const STOP_ON = ['/runs', '/records', '/more', '/settings', '/welcome']
 
-const PublicLinks = ({ me, pathname }) => {
+const PublicLinks = ({ me, pathname, state }) => {
+  // Somebody who opened a shared plan has one thing to do. It stays so until the page is left, also once the plan is changed or kept.
+  const [wasShared, setWasShared] = useState(false)
+  const isShared = pathname.startsWith('/plan-check') && (wasShared || Boolean(state?.sharedPlan))
+  if (isShared !== wasShared) setWasShared(isShared)
   if (!me) return null
   const signedIn = Boolean(me.user)
   return (
@@ -48,7 +52,7 @@ const PublicLinks = ({ me, pathname }) => {
         </Link>
       )}
       {/* The way on from a page of words. The front page and the connect page have this button already. */}
-      {!signedIn && !waysIn(me).linkingOpen && pathname !== '/' && pathname !== '/connect' && (
+      {!signedIn && !waysIn(me).linkingOpen && pathname !== '/' && pathname !== '/connect' && !isShared && (
         <SampleButton look="button tonal compact" />
       )}
     </>
@@ -70,7 +74,7 @@ const clearOfBar = ({ target }) => {
 const Shell = () => {
   const { data: me } = useMe()
   const stop = useStop()
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   useCanonical(pathname)
   usePlace()
   const signedIn = Boolean(me?.user)
@@ -95,7 +99,7 @@ const Shell = () => {
               </Link>
             )
           ) : (
-            <PublicLinks me={me} pathname={pathname} />
+            <PublicLinks me={me} pathname={pathname} state={state} />
           )}
         </div>
       </header>
@@ -149,6 +153,9 @@ const Shell = () => {
           <ul>
             <li>
               <Link to="/plan-check">Plan check</Link>
+            </li>
+            <li>
+              <Link to="/my-runs">Your own runs</Link>
             </li>
             <li>
               <Link to="/accuracy">Our accuracy</Link>

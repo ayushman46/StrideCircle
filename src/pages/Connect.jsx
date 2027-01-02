@@ -99,8 +99,8 @@ const NotOpen = ({ me, sentHere }) => (
       <h1>Linking a watch is not open yet</h1>
       <p className="lead">There is nothing to sign up for here, and we store nothing about you or your running.</p>
     </div>
-    <section className="way-on main">
-      <h2 className="title big">Look around with a sample runner</h2>
+    <section className="card answer">
+      <h2 className="title">Look around with a sample runner</h2>
       <p>
         {sentHere && 'The page you asked for shows a runner’s own runs. '}
         The sample runner shows every answer, worked out from made-up runs. You do not need an account.
@@ -115,7 +115,18 @@ const NotOpen = ({ me, sentHere }) => (
         )}
       </div>
     </section>
-    <section className="way-on">
+    <section className="card bare">
+      <h2 className="title">Use files from your watch instead</h2>
+      <p className="muted">
+        Linking is not open yet. Your watch’s app can export your runs as files. Choose them here and get your own answers. Your browser
+        reads them, and nothing is sent.
+      </p>
+      <Link className="text-link" to="/my-runs">
+        Open your own runs
+        <Arrow />
+      </Link>
+    </section>
+    <section className="card bare">
       <h2 className="title">Or check a training plan</h2>
       <p className="muted">Paste your plan and see which runs jump too far. You do not need an account.</p>
       <Link className="text-link" to="/plan-check">
@@ -184,7 +195,7 @@ const LinkPage = ({ me }) => {
 
       {askInvite ? (
         <section className="card">
-          <h2 className="eyebrow step-label" ref={agreeing} tabIndex={-1}>
+          <h2 className="title step-label" ref={agreeing} tabIndex={-1}>
             <Step number="1" />
             First, your invite code
           </h2>
@@ -194,7 +205,7 @@ const LinkPage = ({ me }) => {
       ) : (
         <>
           <section className="card">
-            <h2 className="eyebrow step-label" ref={agreeing} tabIndex={-1}>
+            <h2 className="title step-label" ref={agreeing} tabIndex={-1}>
               <Step number="1" />
               First, two things to agree
             </h2>
@@ -221,7 +232,7 @@ const LinkPage = ({ me }) => {
           </section>
 
           <section className="card">
-            <h2 className="eyebrow step-label">
+            <h2 className="title step-label">
               <Step number="2" />
               Then pick your watch
             </h2>
@@ -243,7 +254,7 @@ const LinkPage = ({ me }) => {
             )}
             {providers.data && !ready.length && <p>None is ready yet. We are still setting up the links.</p>}
             {ready.length > 0 && (
-              <ul className="brands">
+              <ul className="rows brands">
                 {ready.map((provider) => (
                   <Brand
                     key={provider.id}
@@ -258,7 +269,7 @@ const LinkPage = ({ me }) => {
               <>
                 <hr className="divide" />
                 <h3 className="eyebrow">Not ready yet</h3>
-                <ul className="later">
+                <ul className="rows later">
                   {notReady.map((provider) => (
                     <li key={provider.id}>
                       <b>{provider.name}</b>

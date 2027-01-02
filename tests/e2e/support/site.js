@@ -61,6 +61,9 @@ export async function startSite({ brands, dist, startMs, env: { SERVED_BY, ...en
   let handler = null
 
   const server = createServer(async (req, res) => {
+    // For WebKit door.js gives `__Host-` cookies another name inside the browser. Here they get it back, also in a request that a
+    // test sends with the page's cookies past the proxy.
+    if (req.headers.cookie) req.headers.cookie = req.headers.cookie.replace(/(^|; )door-/g, '$1__Host-')
     if (/^\/api\//.test(req.url)) {
       req.url = asVercel(req.url)
       return handler(req, res)

@@ -2,11 +2,6 @@
 
 /* ------------------------------------------------------------------ the seven days */
 
-.plan-page .plan-days {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
 /* One day: a picture, the date over what to do, and how far.
    Where the three do not fit on a line (large text on a small phone), the distance goes under the words. */
 .plan-page .plan-day {
@@ -14,17 +9,6 @@
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
   align-items: center;
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--line);
-}
-
-.plan-page .plan-day:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.plan-page .plan-day:last-child {
-  padding-bottom: 0;
 }
 
 .plan-page .plan-day > .glyph {
@@ -55,13 +39,8 @@
   font-weight: var(--weight-medium);
 }
 
-.plan-page .plan-day.long .plan-what > b,
-.plan-page .plan-day.quality .plan-what > b {
-  font-weight: var(--weight-strong);
-}
-
 /* Today: a tint across the row and the word itself. The hairlines around it step aside. */
-.plan-page .plan-day.today {
+.plan-page .plan-days > .plan-day.today {
   margin-inline: calc(var(--space-3) * -1);
   padding: var(--space-3);
   border: 1px solid transparent;
@@ -81,26 +60,19 @@
   font-weight: var(--weight-strong);
 }
 
-/* How far: figures in one column, right edges and digits lined up down the week, the unit smaller and quieter. */
+/* How far: figures in one column, right edges and digits lined up down the week. */
 .plan-page .plan-km {
   min-width: 4.5rem;
   margin-left: auto;
-  color: var(--muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-xl);
   line-height: var(--lh-xl);
-  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
   text-align: right;
   white-space: nowrap;
 }
 
-.plan-page .plan-km b {
-  color: var(--ink);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-tight);
-}
-
-.plan-page .plan-day.today .plan-km {
+.plan-page .plan-day.today .unit {
   color: var(--accent-ink);
 }
 
@@ -112,17 +84,6 @@
 /* The line under it may say "Do not run.": full ink, never a quieter colour than on any other row. */
 .plan-page .plan-day.today .plan-hint {
   color: var(--ink);
-}
-
-/* ------------------------------------------------------------------ what the week comes to */
-
-/* Words on the page, not one more card: the days under it are the thing to look at, and today stays in view. */
-.plan-page .plan-week {
-  gap: var(--space-2);
-  padding: 0 var(--space-1);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
 }
 
 /* ------------------------------------------------------------------ desk: what the week comes to on the left, the days beside it */
@@ -143,30 +104,11 @@
     position: sticky;
     top: var(--space-6);
   }
-
-  .plan-page .plan-week {
-    gap: var(--space-3);
-    padding-top: var(--space-5);
-  }
-
-  .plan-page .aside .plan-week .title {
-    font-family: var(--font-voice);
-    font-size: var(--text-2xl);
-    line-height: var(--lh-2xl);
-    font-weight: var(--weight-body);
-  }
 }
 
+/* Very large text beside the rail (see shell.css): one under the other again, and nothing pinned. */
 @container beside-rail (max-width: 36rem) {
-  .has-tabs .plan-page.wide > .column.aside {
+  .plan-page.page.wide > .column.aside {
     position: static;
-  }
-}
-
-/* Where the system chooses the colours a card gets an edge. These are words on the page: no box around them. */
-@media (forced-colors: active) {
-  .plan-page .plan-week {
-    border: 0;
-    outline: 0;
   }
 }

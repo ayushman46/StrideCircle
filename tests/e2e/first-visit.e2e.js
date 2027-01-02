@@ -22,6 +22,7 @@ test('first visit: the front page says what works today, and the connect page is
   await expect(works.getByRole('listitem')).toHaveText([
     'The box at the top of this page, for your own runs, on any day. Nothing you type there is saved or sent.',
     'Plan check, for a whole plan of your own. It needs no account.',
+    'Your own runs, from files that your watch or running app exported. Your browser reads them, and nothing is sent.',
     'The sample runner, for a look at every answer with made-up runs.',
     'Linking your own watch is not open yet, so there is nothing to sign up for.',
   ])

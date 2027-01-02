@@ -1,21 +1,39 @@
-import { useEffect, useId, useState } from 'react'
-import { AFTER_BREAK, GUIDE_IS, showDist } from '../lib/plancheck.js'
+import { useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { AFTER_BREAK, agoOf, GUIDE_IS, showDist, WHEN, WHEN_HINT } from '../lib/plancheck.js'
 import { startWords, weekWords } from '../lib/planfill.js'
-import { FEELINGS, HOW, restLines, restMore, spanOf, weeksAhead } from '../lib/planrest.js'
-import { glue } from '../lib/words.js'
+import { FEELINGS, HOW, nextTitle, NO_MAKING_UP, restLines, restMore, spanOf, weeksAhead } from '../lib/planrest.js'
+import { glue, weeksSaid } from '../lib/words.js'
 import Choices from './Choices.jsx'
+import { PainLine } from './OwnToday.jsx'
 
-/** How one past week went. */
-const PastWeek = ({ item, found, unit, onAnswer }) => {
+const hintOf = ({ planned, choice }, unit) =>
+  !planned ? 'The plan has no distance that we could read in this week.'
+    : !choice ? 'One run. The distance in your plan does not count here.'
+    : choice < planned ? null // both distances stand there by name
+    : `Planned longest run: ${showDist(planned, unit)}.`
+
+/** Where we gave a shorter distance than the plan, both stand there by name. Where we gave none, only the runner's own distance counts. */
+const optionsOf = ({ planned, choice }, unit) =>
+  !choice ? HOW.filter(({ value }) => value !== 'done').map((how) => (how.value === 'other' ? { ...how, label: 'I ran' } : how))
+    : choice === planned ? HOW
+    : [
+        { value: 'done', label: `${showDist(choice, unit)}, as we said` },
+        { value: 'plan', label: `${showDist(planned, unit)}, as in the plan` },
+        ...HOW.filter(({ value }) => value !== 'done'),
+      ]
+
+/** How one past week went: see `choice` in buildRest. */
+export const PastWeek = ({ item, found, unit, onAnswer }) => {
   const id = useId()
   const words = weekWords(found, item, unit)
   return (
     <div className="past-week">
       <Choices
-        legend={`How did week ${item.week} go?`}
-        hint={item.planned ? `Planned longest run: ${showDist(item.planned, unit)}.` : 'The plan has no distance that we could read in this week.'}
-        columns="segments"
-        options={item.planned ? HOW : HOW.filter((how) => how.value !== 'done').map((how) => (how.value === 'other' ? { ...how, label: 'I ran' } : how))}
+        legend={item.planned && !item.choice ? `What was your longest run in week ${item.week}?` : `How did week ${item.week} go?`}
+        hint={hintOf(item, unit)}
+        columns={item.choice && item.choice < item.planned ? 'four' : 'segments'}
+        options={optionsOf(item, unit)}
         value={item.how}
         onChange={(how) => onAnswer(item.week, { how, typed: item.typed })}
       />
@@ -54,11 +72,24 @@ const PastWeek = ({ item, found, unit, onAnswer }) => {
   )
 }
 
+/** How old that run was. Asked only where the answer changes with it. */
+export const StartWhen = ({ first, value, onChange }) => (
+  <Choices legend={`How long before week ${first} was that run?`} hint={WHEN_HINT} columns="two" options={WHEN} value={value} onChange={onChange} />
+)
+
+/** The last run before the plan, no older than the longest one. Asked only where there may have been two weeks with no run after it. */
+export const StartLast = ({ first, value, startWhen, onChange }) => (
+  <Choices legend={`How long before week ${first} was your last run?`} hint={WHEN_HINT} columns="two" options={WHEN.filter((when) => Number(when.value) <= agoOf(startWhen))} value={value} onChange={onChange} />
+)
+
 /** What is still to be answered, by name: an empty box further up is easily missed. */
 function waitWords(rest, start, first) {
   if (rest.waitsFor === 'start') return `One more answer above: the day week ${first} started. Without it we cannot tell how long ago your runs were.`
+  if (rest.waitsFor === 'when') return `One more question above: how long before week ${first} was your longest run?`
+  if (rest.waitsFor === 'near') return `One more question above: how long before week ${first} was your last run?`
   if (rest.waitsFor === 'last') return 'One more answer above: the day of your last run. The plan does not say how long ago it was.'
   if (rest.waitsFor === 'feeling') return 'One more question above: how are you now?'
+  if (rest.waitsFor === 'files') return 'No answer yet: your files and the chosen week do not fit together.'
   if (rest.waitsFor === 'day') return 'No answer yet: the day and the week do not fit together.'
   if (rest.waitsFor !== 'weeks') return ''
   const week = rest.asked.find((item) => item.open)
@@ -68,8 +99,47 @@ function waitWords(rest, start, first) {
   return `Answer each question above. ${missing ? `Still missing: ${missing}.` : ''}`.trim()
 }
 
+/** The longest run from before the plan, asked for only while it can still count. */
+export const StartRun = ({ first, value, bad, about, unit, onChange }) => {
+  const id = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id}>Your longest run in the 30 days before week {first}</label>
+      <p className="hint" id={`${id}-hint`}>
+        One run. It can still count. Write 0 if you had not run.
+      </p>
+      <div className="field-box">
+        <input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          maxLength={10}
+          value={value}
+          aria-invalid={bad ? true : undefined}
+          aria-describedby={`${id}-hint${bad ? ` ${id}-error` : ''}${about ? ` ${id}-files` : ''}`}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <span className="unit" aria-hidden="true">
+          {unit}
+        </span>
+      </div>
+      {bad && (
+        <p className="field-error" id={`${id}-error`} role="alert">
+          Enter a distance from 0.5 to 250, or 0 for none.
+        </p>
+      )}
+      {about && (
+        <p className="hint" id={`${id}-files`}>
+          {about}
+        </p>
+      )}
+    </div>
+  )
+}
+
 /** Asked only where the plan cannot tell how long the break was. */
-const LastRun = ({ value, bad, today, onChange }) => {
+export const LastRun = ({ value, bad, today, onChange }) => {
   const id = useId()
   const isUnsure = value === 'unsure'
   return (
@@ -135,24 +205,48 @@ const SeeAnswer = ({ answerRef }) => {
 /**
  * The part of Plan check for a plan that is already under way. `rest` is what buildRest made of the answers;
  * `children` are the buttons that copy it, and `keepPart` the one that keeps it, which belong to the page. So does `filesPart`, where run files are
- * chosen; `notices` say that the calendar does not fit the chosen week or the answers; `found` is what they say (fillFromRuns).
+ * chosen. What was answered before this part was opened, for a kept plan, is one line until the runner wants to change it, so that the open question
+ * stands near the top. `weekNote` says why another week is chosen than last time. `clash` is what the files say against the chosen week (filesNotice),
+ * and `onClash` takes the week of the files. `notices` say that the calendar does not fit the chosen week or the answers; `found` is what they say (fillFromRuns).
  */
-const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notices, filesPart, keepPart, lastRun, today, answerRef, weekRef, onFrom, onStart, onAnswer, onFeeling, onLastRun, onNextWeek, children }) => {
+const PlanRest = ({ check, rest, from, feeling, start, startWhen, startLast, startByFile, startNote, found, notices, weekNote = null, clash = null, onClash, filesPart, keepPart, isKept, lastRun, today, pain, answerRef, weekRef, onFrom, onStart, onStartWhen, onStartLast, onAnswer, onFeeling, onLastRun, onNextWeek, children }) => {
   const weekId = useId()
-  const startId = useId()
   const weeks = weeksAhead(check)
-  const { first } = spanOf(check)
+  const { first, last } = spanOf(check)
+  const isOver = from !== null && from > last
   const answered = rest.state && rest.state !== 'bad'
-  const aboutStart = startWords(found?.before, startByFile, start, check.unit)
+  const sectionRef = useRef(null)
+  const [isBack] = useState(from !== null)
+  const startOpen = rest.startBad || start.trim() === ''
+  const [folded, setFolded] = useState(() => ({ weeks: rest.asked.filter((item) => !item.open).map((item) => item.week), start: !startOpen, when: startWhen !== null, last: startLast !== null }))
+  // A question that is open again, because something else was changed, comes out by itself.
+  // So does every answer while run files are in the page or a day does not fit: the runner has to see what stands there.
+  // And so does a week for which we gave something else than the plan: its question says what we gave.
+  const isPlainBack = !found && notices.length === 0 && !clash
+  const isAsWritten = (item) => !item.planned || item.choice === item.planned
+  const answeredWeeks = rest.asked.filter((item) => isPlainBack && !item.open && isAsWritten(item) && folded.weeks.includes(item.week)).map((item) => item.week)
+  const hidesStart = folded.start && !startOpen && !startNote
+  const change = () => {
+    flushSync(() => setFolded({ weeks: [], start: false, when: false, last: false }))
+    sectionRef.current.querySelector('input[type=text], .past-week input:checked').focus()
+  }
+  const isLastDone = ['done', 'plan'].includes(rest.asked.at(-1)?.how)
+  const aboutStart = startWords(found?.before, startByFile, start, check.unit) ?? startNote
   return (
-    <section className="card plan-rest">
-      <h2 className="title">Already started this plan?</h2>
-      <p>Tell us how the last weeks really went. We check the weeks ahead against what you ran, not against what was planned.</p>
+    <section className="card plan-rest" ref={sectionRef}>
+      <h2 className="title">{isOver ? 'Your plan is over' : isBack ? 'The weeks ahead of you' : 'Already started this plan?'}</h2>
+      <p>{isOver ? 'There are no weeks left to check. On the front page you can check your next plan.' : isBack ? 'They are checked against what you ran, not against what was planned.' : 'Tell us how the last weeks went, and we check the weeks ahead against what you really ran.'}</p>
       <div className="field">
         <label htmlFor={weekId}>Which week starts next?</label>
+        {weekNote && (
+          <p className="hint" id={`${weekId}-note`}>
+            {weekNote}
+          </p>
+        )}
         <select
           id={weekId}
           ref={weekRef}
+          aria-describedby={weekNote ? `${weekId}-note` : undefined}
           className="input"
           value={from === null || !weeks.includes(from) ? '' : String(from)}
           onChange={(event) => onFrom(event.target.value === '' ? null : Number(event.target.value))}
@@ -172,49 +266,32 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
             {notice}
           </p>
         ))}
+        {clash && <p className="caution-note">{clash.text}</p>}
       </div>
-      {rest.asksStart && (
-        <div className="field">
-          <label htmlFor={startId}>Your longest run in the 30 days before week {first}</label>
-          <p className="hint" id={`${startId}-hint`}>
-            One run. It can still count. Write 0 if you had not run.
-          </p>
-          <div className="field-box">
-            <input
-              id={startId}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              maxLength={10}
-              value={start}
-              aria-invalid={rest.startBad ? true : undefined}
-              aria-describedby={`${startId}-hint${rest.startBad ? ` ${startId}-error` : ''}${aboutStart ? ` ${startId}-files` : ''}`}
-              onChange={(event) => onStart(event.target.value)}
-            />
-            <span className="unit" aria-hidden="true">
-              {check.unit}
-            </span>
-          </div>
-          {rest.startBad && (
-            <p className="field-error" id={`${startId}-error`} role="alert">
-              Enter a distance from 0.5 to 250, or 0 for none.
-            </p>
-          )}
-          {aboutStart && (
-            <p className="hint" id={`${startId}-files`}>
-              {aboutStart}
-            </p>
-          )}
-        </div>
+      {clash && (
+        <button type="button" className="button tonal compact" onClick={() => onClash(clash.week)}>
+          {clash.label}
+        </button>
       )}
-      {rest.asked.map((item) => (
+      {answeredWeeks.length > 0 && (
+        <p className="rest-answered">
+          {weeksSaid(answeredWeeks)} answered.{' '}
+          <button type="button" className="link-button" onClick={change}>
+            Change<span className="visually-hidden">the answers of {weeksSaid(answeredWeeks).replace('W', 'w')}</span>
+          </button>
+        </p>
+      )}
+      {rest.asksStart && !(hidesStart && answeredWeeks.length > 0) && <StartRun first={first} value={start} bad={rest.startBad} about={aboutStart} unit={check.unit} onChange={onStart} />}
+      {rest.asksWhen && !(folded.when && startWhen !== null && answeredWeeks.length > 0) && <StartWhen first={first} value={startWhen} onChange={onStartWhen} />}
+      {rest.asksNear && !(folded.last && startLast !== null && answeredWeeks.length > 0) && <StartLast first={first} value={startLast} startWhen={startWhen} onChange={onStartLast} />}
+      {rest.asked.filter((item) => !answeredWeeks.includes(item.week)).map((item) => (
         <PastWeek key={item.week} item={item} found={found?.weeks[item.week]} unit={check.unit} onAnswer={onAnswer} />
       ))}
       {rest.asksLast && <LastRun value={lastRun} bad={rest.lastBad} today={today} onChange={onLastRun} />}
       {from !== null && (
         <Choices
           legend="How are you now?"
-          hint="This answer is never kept."
+          hint="This answer is never stored. After “ill”, this page gives no distance today until you say something else."
           columns="three wordy"
           options={FEELINGS}
           value={feeling}
@@ -222,11 +299,12 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
         />
       )}
       <p className="muted small rest-waits" role="status">
-        {from === null ? '' : waitWords(rest, start, first)}
+        {from === null || isOver ? '' : waitWords(rest, start, first)}
       </p>
 
       {rest.headline && <SeeAnswer answerRef={answerRef} />}
       <div className="rest-answer" ref={answerRef} tabIndex={-1} aria-live="polite">
+        {pain && answered && <PainLine pain={pain} />}
         {rest.headline && <h3 className="voice second">{glue(rest.headline)}</h3>}
         {/* After an illness, what to do is said with the answer: "carry on" alone is not all of it. */}
         {restLines(rest).map((line) => <p key={line}>{glue(line)}</p>)}
@@ -236,7 +314,7 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
         <>
           {rest.next.length > 0 && (
             <section className="found">
-              <h3 className="title">The next two weeks</h3>
+              <h3 className="title">{nextTitle(rest)}</h3>
               <ul className="plain-list">
                 {rest.next.map((run) => (
                   <li key={run.id}>{run.changed ? <b>{glue(run.text)}</b> : glue(run.text)}</li>
@@ -262,7 +340,8 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
               ))}
             </section>
           ))}
-          {restMore(rest).map((line) => (
+          {/* After a week that went as planned nobody thinks of making up for it. */}
+          {restMore(rest).filter((line) => !(isLastDone && line === NO_MAKING_UP)).map((line) => (
             <p key={line}>{glue(line)}</p>
           ))}
           {rest.state === 'back' && <p className="caution-note">{AFTER_BREAK}</p>}
@@ -276,7 +355,8 @@ const PlanRest = ({ check, rest, from, feeling, start, startByFile, found, notic
         </>
       )}
       {/* The questions left can wait: what is kept is what was answered. */}
-      {from !== null && !rest.state && keepPart}
+      {/* Before the plan has begun it stands with the first check. A kept plan whose first check still waits has it here. */}
+      {(from !== null || (isKept && !check.result)) && !rest.state && keepPart}
     </section>
   )
 }

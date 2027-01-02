@@ -1,22 +1,23 @@
-/* Records. Everything here starts with .records-page: a page's stylesheet stays loaded after the visitor moves on. */
+/* Records, and the same times on the page for a runner's own files (RecordTimes.jsx). Everything here starts with the class
+   of a page: a page's stylesheet stays loaded after the visitor moves on. */
 
 /* ------------------------------------------------------------------ the answer: two lanes on one scale */
 
-.records-page .record-lanes,
-.records-page .record-lanes-picture {
+:is(.records-page, .my-runs-page) .record-lanes,
+:is(.records-page, .my-runs-page) .record-lanes-picture {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
-.records-page .record-lane {
+:is(.records-page, .my-runs-page) .record-lane {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
 /* What the lane is on the left, its time on the right. */
-.records-page .record-lane p {
+:is(.records-page, .my-runs-page) .record-lane p {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -27,25 +28,25 @@
   line-height: var(--lh-sm);
 }
 
-.records-page .record-lane b {
+:is(.records-page, .my-runs-page) .record-lane b {
   color: var(--ink);
   font-size: var(--text-lg);
   line-height: 1.5rem;
 }
 
 /* The hatched part of the watch's lane, said in words. */
-.records-page .record-lanes .key {
+:is(.records-page, .my-runs-page) .record-lanes .key {
   justify-content: flex-end;
   margin-top: calc(var(--space-2) * -1);
 }
 
-.records-page .record-lanes .key > span {
+:is(.records-page, .my-runs-page) .record-lanes .key > span {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
 }
 
-.records-page .swatch.stopped {
+:is(.records-page, .my-runs-page) .swatch.stopped {
   width: 1.25rem;
   border-radius: var(--radius-full);
   background: repeating-linear-gradient(125deg, var(--control) 0 2px, var(--sunken) 2px 6px);
@@ -55,89 +56,64 @@
 
 /* Side by side, and level at the foot: where one label takes two lines, the two times still share a line.
    Where there is no room for two (large text on a small phone), one goes under the other. */
-.records-page .record-times {
+:is(.records-page, .my-runs-page) .record-times {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   align-items: end;
   gap: var(--space-4);
 }
 
-.records-page .record-times dt {
+:is(.records-page, .my-runs-page) .record-times dt {
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
 }
 
-.records-page .record-times dd {
+:is(.records-page, .my-runs-page) .record-times dd {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;
 }
 
-.records-page .record-time {
+:is(.records-page, .my-runs-page) .record-time {
   font-size: var(--text-2xl);
   line-height: var(--lh-2xl);
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-tight);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The watch's version is the one to trust less, so it is the quieter of the two. */
-.records-page .record-times .quiet .record-time {
+:is(.records-page, .my-runs-page) .record-times .quiet .record-time {
   color: var(--muted);
-}
-
-/* The date is the only way to that run from here, so it gets a full-size target. */
-.records-page .record-times .text-link {
+  font-size: var(--text-xl);
   font-weight: var(--weight-medium);
 }
 
-.records-page .record-stop {
+/* The date is the only way to that run from here, so it gets a full-size target. */
+:is(.records-page, .my-runs-page) .record-times .text-link {
+  font-weight: var(--weight-medium);
+}
+
+:is(.records-page, .my-runs-page) .record-stop {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
+:is(.records-page, .my-runs-page) .rows > li > * + * {
+  margin-top: var(--space-2);
+}
+
 /* The rows already keep their distance from each other; inside one, the date links bring their own room. */
-.records-page .rows > li > .record-times {
+:is(.records-page, .my-runs-page) .rows > li > .record-times {
   margin-top: var(--space-1);
 }
 
-.records-page .rows > li > .record-stop,
-.records-page .rows > li > .caution-note {
-  margin-top: 0;
-}
-
-.records-page .rows > li > .record-times:last-child {
+:is(.records-page, .my-runs-page) .rows > li > .record-times:last-child {
   margin-bottom: calc(var(--space-3) * -1);
 }
 
-/* ------------------------------------------------------------------ the table of figures */
-
-/* Not a second box under the answer: a table on the paper, a rule over it and a hairline between distances. */
-.records-page .aside > .card {
-  padding: var(--space-4) 0 0;
-  border: 0;
-  border-top: 2px solid var(--ink);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.records-page .rows > li > .title {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.records-page .record-times .quiet .record-time {
-  font-size: var(--text-xl);
-  line-height: var(--lh-2xl);
-  font-weight: var(--weight-medium);
-}
+/* ------------------------------------------------------------------ with more room */
 
 /* With room, the distance is a column of its own on the left and the eye runs down the times. On the desk the table
    stands beside the answer and is narrow again, so the distance goes back over its times. */
@@ -164,8 +140,6 @@
     margin-top: 0;
   }
 }
-
-/* ------------------------------------------------------------------ desk */
 
 @media (min-width: 65rem) {
   /* A little more room beside the answer than other pages give, so two times and their labels fit side by side. */

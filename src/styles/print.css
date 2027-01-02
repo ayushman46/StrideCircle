@@ -122,6 +122,13 @@
     break-inside: avoid;
   }
 
+  /* Words on the page on a screen are words on paper: the rule above them, and no frame for them to touch. */
+  .card.bare,
+  main .plan-check-page .plan-result > .card:has(> .title) {
+    border: 0;
+    border-top: 1px solid var(--control);
+  }
+
   .rows > li,
   .figures > div,
   figure {

@@ -212,7 +212,8 @@ as $$
 $$;
 
 -- Saves a check-in. The same answers again within a minute, a double tap or a request sent twice, give the row that
--- is already there. Nothing comes back when the runner already holds `p_max` check-ins. One at a time for each
+-- is already there, but only when it is the newest one and is not cleared. After "no pain", or after a doctor cleared
+-- the first yes to chest pain, the same words are a new report. Nothing comes back when the runner already holds `p_max` check-ins. One at a time for each
 -- runner, so two requests at the same moment cannot both pass the look that comes before the insert.
 create or replace function sc_add_check_in(
   p_user_id uuid, p_run_id uuid, p_at timestamptz, p_pain integer, p_area text, p_side text, p_effort integer, p_note text,
@@ -227,17 +228,19 @@ begin
   select c.* into held
   from public.sc_check_ins c
   where c.user_id = p_user_id
-    and c.created_at > now() - interval '1 minute'
-    and c.at between p_at - interval '1 minute' and p_at + interval '1 minute'
-    and c.pain = p_pain
-    and c.run_id is not distinct from p_run_id
-    and c.area is not distinct from p_area
-    and c.side is not distinct from p_side
-    and c.effort is not distinct from p_effort
-    and c.note is not distinct from p_note
   order by c.created_at desc
   limit 1;
-  if found then
+  if found
+    and held.cleared_at is null
+    and held.created_at > now() - interval '1 minute'
+    and held.at between p_at - interval '1 minute' and p_at + interval '1 minute'
+    and held.pain = p_pain
+    and held.run_id is not distinct from p_run_id
+    and held.area is not distinct from p_area
+    and held.side is not distinct from p_side
+    and held.effort is not distinct from p_effort
+    and held.note is not distinct from p_note
+  then
     return next held;
     return;
   end if;
@@ -245,8 +248,12 @@ begin
     return;
   end if;
   return query
-    insert into public.sc_check_ins (user_id, run_id, at, pain, area, side, effort, note)
-    values (p_user_id, p_run_id, p_at, p_pain, p_area, p_side, p_effort, p_note)
+    -- now() is when the request began, which can be before the row it waited for. The newest must have the latest time.
+    insert into public.sc_check_ins (user_id, run_id, at, pain, area, side, effort, note, created_at)
+    values (
+      p_user_id, p_run_id, p_at, p_pain, p_area, p_side, p_effort, p_note,
+      greatest(now(), held.created_at + interval '1 microsecond')
+    )
     returning *;
 end
 $$;

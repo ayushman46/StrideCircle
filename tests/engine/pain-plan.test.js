@@ -63,8 +63,11 @@ describe('painPattern', () => {
     assert.equal(pattern([check(8, 2), check(2, 1)]).status, 'watch')
     assert.equal(pattern([check(8, 2), check(2, 2)]).status, 'watch')
   })
-  test('without a body area we never claim it is the same pain', () => {
-    assert.equal(pattern([check(1, 1, null), check(3, 1, null), check(5, 1, null)]).status, 'watch')
+  test('without a body area we never claim it is the same pain, and on three days we do not count on it being another', () => {
+    const answer = pattern([check(1, 1, null), check(3, 1, null), check(5, 1, null)])
+    assert.equal(answer.status, 'see_physio')
+    assert.match(answer.detail, /^You reported pain on 3 days within 3 weeks\./)
+    assert.equal(pattern([check(1, 1, null), check(3, 1, null)]).status, 'watch')
   })
   test('both sides', () => {
     assert.equal(pattern([check(2, 1), check(9, 1, 'knee', { side: 'right' })]).side, 'both')

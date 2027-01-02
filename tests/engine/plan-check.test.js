@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { safeDistance } from '../../shared/engine/index.js'
-import { checkPlan, marathonIn, placeRuns } from '../../shared/engine/plan-check.js'
+import { checkPlan, marathonIn, needsAgo, placeRuns } from '../../shared/engine/plan-check.js'
 import { DAY, makeRun, seeded } from './helpers.js'
 
 // Invented plans only. A run is [week, place in the week (0 is the first day), distance].
@@ -33,6 +33,15 @@ describe('plan check: the rule', () => {
     assert.equal(at(result, 5, 3).fit, 30, 'and it is not changed: there is no guide to bring it down to')
   })
 
+  test('a last run that is training is checked like any other', () => {
+    const plan = (more) => checkPlan({ longest: 18, runs: [run(1, 6, 18), run(2, 6, 24, more)] })
+    assert.equal(plan({}).runs.at(-1).kind, 'last')
+    assert.deepEqual(plan({}).flags, [])
+    assert.equal(plan({ training: true }).runs.at(-1).kind, 'run')
+    assert.equal(plan({ training: true }).flags.length, 1)
+    assert.equal(plan({ training: true, race: true }).runs.at(-1).kind, 'race')
+  })
+
   test('exactly 10% longer is inside the guide, and a step more is past it', () => {
     const result = checkPlan({ longest: 10, runs: [run(1, 0, 11), run(1, 0, 11.01)] })
     assert.deepEqual(result.runs.map((r) => [r.state, r.guide, r.pct]), [['within', 11, 10], ['past', 11, 11]])
@@ -44,6 +53,54 @@ describe('plan check: the rule', () => {
     const result = checkPlan({ unit: 'mi', longest: 10, runs: [run(1, 0, 11), run(1, 0, 11.1)] })
     assert.deepEqual(result.runs.map((r) => [r.state, r.guide]), [['within', 11], ['past', 11]])
     assert.equal(result.unit, 'mi')
+  })
+
+  test('an old longest run drops out 30 days after its own day, not 30 days after the plan began', () => {
+    const runs = [1, 2, 3, 4].flatMap((week) => [run(week, 1, 5), run(week, 6, 6)]).concat(run(5, 1, 22), run(5, 6, 12), run(6, 6, 10))
+    const flags = (ago) => checkPlan({ longest: 20, ago, runs }).flags.map((r) => [r.day, r.dist, r.before])
+    assert.deepEqual(flags(1), [], 'run the day before the plan, 20 km is 30 days old on day 29')
+    for (const ago of [2, 7, 21]) assert.deepEqual(flags(ago), [[29, 22, 6]], `${ago} days before the plan`)
+    assert.equal(needsAgo({ longest: 20, runs }), true)
+    assert.equal(needsAgo({ longest: 5, runs: [run(1, 0, 5), run(1, 3, 5), run(2, 3, 5)] }), false, 'the same answer on every day')
+    const rest = (ago) => checkPlan({ longest: 20, ago, runs, from: 5, ran: {} }).flags.map((r) => r.dist)
+    assert.deepEqual([rest(1), rest(7)], [[], [22]], 'and the same in a plan under way')
+  })
+
+  test('the day of the last run ends the break, and the longest run keeps its own age', () => {
+    const runs = [run(1, 6, 5), run(2, 2, 6), run(3, 6, 20), run(4, 6, 5)]
+    const rest = (ago, last) => checkPlan({ longest: 20, ago, runs, from: 2, ran: { 1: 0 }, real: { weeks: {}, before: null, weekday: 0, today: 7, last } })
+    assert.equal(rest(7, -2).back, false)
+    assert.deepEqual(rest(7, -2).flags, [], '20 km, 7 days before the plan, still counts on day 20')
+    assert.deepEqual(rest(21, -2).flags.map((r) => r.dist), [20], 'and 21 days before it no longer does')
+    assert.equal(rest(7, -10).back, true, 'a last run 10 days before the plan and a week off is a break')
+  })
+
+  test('an older longest run never takes a flag away', () => {
+    const random = seeded(31)
+    let more = 0
+    for (let n = 0; n < 400; n++) {
+      const runs = Array.from({ length: 12 }, (_, week) => [0, 1, 2, 3, 4, 5, 6].filter(() => random() < 0.25).map((pos) => run(week + 1, pos, Math.round(10 + random() * 200) / 10))).flat()
+      const plan = { longest: 3 + Math.floor(random() * 20), runs }
+      const past = (ago) => { const { flags, races } = checkPlan({ ...plan, ago }); return [...flags, ...races].map((r) => r.id) }
+      const least = past(1)
+      for (const ago of [7, 14, 21, 30]) {
+        const now = past(ago)
+        assert.deepEqual(least.filter((id) => !now.includes(id)), [], `${n}, ${ago} days`)
+        more += now.length - least.length
+      }
+    }
+    assert.ok(more > 100, `${more} more`)
+  })
+
+  test('a run past the guide says by how much, in the bands of the study, and a hair past it is still past it', () => {
+    const past = (dist, longest = 10) => checkPlan({ longest, runs: [run(1, 0, dist), run(1, 1, 1)] }).runs[0]
+    const sizes = [11, 11.1, 11.2, 13, 13.1, 20, 20.1].map((dist) => past(dist)).map((r) => [r.state, r.level, r.over, r.near])
+    assert.deepEqual(sizes, [
+      ['within', undefined, undefined, undefined], ['past', 'over', 0.1, true], ['past', 'over', 0.2, false], ['past', 'over', 2, false],
+      ['past', 'far_over', 2.1, false], ['past', 'far_over', 9, false], ['past', 'double', 9.1, false],
+    ])
+    assert.equal(checkPlan({ longest: 9, runs: [run(1, 0, 10), run(1, 1, 1)] }).flags.length, 1, '10 km after 9 km is flagged')
+    assert.equal(past(0.4, 0.3).near, false, 'a third longer is not a hair, however short the run')
   })
 
   test('runs of the plan count as done as written, and two runs on one day each count on their own', () => {

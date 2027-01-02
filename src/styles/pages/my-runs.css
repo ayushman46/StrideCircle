@@ -1,0 +1,80 @@
+/* A runner's own files. Everything here starts with .my-runs-page: a page's stylesheet stays loaded after the visitor moves on. */
+
+/* On a desk the files stand on the left and the answers on the right, in the wide column. */
+@media (min-width: 65rem) {
+  .my-runs-page.page.wide {
+    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.my-runs-page .file-actions,
+.my-runs-page .keep-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* The tick box and the way to take it all away stand side by side, and one under the other where there is no room. */
+.my-runs-page .keep-row .check {
+  flex: 1 1 11rem;
+}
+
+.my-runs-page .files-read,
+.my-runs-page .files-skipped {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+/* Nothing to say yet: the line for a screen reader takes no room. */
+.my-runs-page .files-read:empty {
+  position: absolute;
+}
+
+/* A file can have one long name with no place to break it. */
+.my-runs-page .files-skipped li,
+.my-runs-page .from-file {
+  overflow-wrap: anywhere;
+}
+
+/* The figure is the answer, as on Today. */
+.my-runs-page .answer .voice mark {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Three answers of a few words stand side by side only where the longest word of them fits. */
+@media (max-width: 24.99rem) {
+  .my-runs-page .choices.three.wordy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The date is words here and not a link, so it brings no room of its own. */
+.my-runs-page .record-stop {
+  margin-top: var(--space-2);
+}
+
+/* The help alone in its card has nothing above it to be parted from. */
+.my-runs-page .card > .drawer:first-child {
+  margin-top: 0;
+  border-top: 0;
+}
+
+/* What a file does not say, for the runner to say. */
+.my-runs-page .file-question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.my-runs-page .file-question li,
+.my-runs-page .file-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}

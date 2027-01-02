@@ -1,12 +1,5 @@
 /* Plan check. Everything here starts with .plan-check-page: a page's stylesheet stays loaded after the visitor moves on. */
 
-/* On a desk the plan is typed on the left and read on the right. The answer gets the wide column. */
-@media (min-width: 65rem) {
-  .plan-check-page.page.wide {
-    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
-  }
-}
-
 /*
  * What stands one under the other here is plain blocks with a margin between them, not grids. This page lists up to 400
  * lines inside a card, inside a column, inside the page. With a grid at each of those levels, Safari's engine measures
@@ -28,30 +21,41 @@
   margin-top: var(--stack);
 }
 
+/* The line for a screen reader takes no room, so the first card starts level with the plan beside it. */
+.plan-check-page .column > .visually-hidden:first-child + * {
+  margin-top: 0;
+}
+
 .plan-check-page .card > * + * {
   margin-top: var(--space-4);
 }
 
-.plan-check-page .plan-result .card.answer > * + * {
-  margin-top: var(--space-4);
-}
-
-.plan-check-page .plan-bars > ul,
 .plan-check-page .answer-body > * + * {
   margin-top: var(--space-3);
 }
 
 .plan-check-page .answer-head > * + *,
+.plan-check-page .answer-basis > * + *,
 .plan-check-page .field > * + *,
 .plan-check-page .found > * + * {
   margin-top: var(--space-2);
 }
 
+/* Every list on this page has one step between its lines. */
+.plan-check-page .plain-list {
+  gap: var(--space-2);
+}
+
+/* ------------------------------------------------------------------ the plan, and one question */
+
 .plan-check-page textarea.input {
   min-height: 11rem;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
-  resize: vertical;
+}
+
+.plan-check-page .plan-entry textarea.input.short {
+  min-height: 0;
 }
 
 .plan-check-page .entry-actions {
@@ -67,15 +71,39 @@
   line-height: var(--lh-sm);
 }
 
-.plan-check-page .field-box input:disabled {
-  opacity: 0.55;
+/* The one question stands apart from the plan above it. */
+.plan-check-page .plan-entry .card > .field ~ .field {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+/* A fieldset draws its legend on its own top edge, so a rule or room above would run through the question. */
+.plan-check-page .plan-entry .card > fieldset {
+  margin-top: var(--space-6);
+}
+
+.plan-check-page .see-answer {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+/* ------------------------------------------------------------------ the answer: the largest thing on the page */
+
+.plan-check-page .plan-result .answer .voice.second,
+.plan-check-page .plan-rest .rest-answer .voice.second {
+  font-size: var(--text-voice);
+  line-height: var(--lh-voice);
+  letter-spacing: var(--tracking-tight);
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------------ the drawing: one bar for each week */
 
 .plan-check-page .plan-bars {
-  margin-inline: 0;
-  margin-bottom: 0;
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
 }
 
 .plan-check-page .plan-bars-defs {
@@ -85,11 +113,8 @@
 .plan-check-page .week-bars {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;
-  gap: var(--space-1) var(--space-3);
+  column-gap: var(--space-3);
   align-items: center;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .plan-check-page .week-bar {
@@ -97,15 +122,22 @@
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
   align-items: center;
-  min-height: 1.375rem;
+  min-height: 1.75rem;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
   color: var(--muted);
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
-  font-variant-numeric: tabular-nums;
+}
+
+.plan-check-page .week-bar.past {
+  background: var(--caution-soft);
 }
 
 .plan-check-page .week-dist {
   color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   font-weight: var(--weight-medium);
   text-align: right;
 }
@@ -119,12 +151,11 @@
 .plan-check-page .week-track {
   display: block;
   overflow: hidden;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-full);
   background: var(--sunken);
 }
 
 .plan-check-page .week-track svg {
-  display: block;
   width: 100%;
 }
 
@@ -141,9 +172,11 @@
   stroke-width: 2.5;
 }
 
-.plan-check-page .key {
+.plan-check-page .plan-bars .key {
   justify-content: flex-start;
   gap: var(--space-1) var(--space-5);
+  margin-top: var(--space-4);
+  padding-inline: var(--space-2);
 }
 
 .plan-check-page .swatch.bar {
@@ -165,9 +198,23 @@
   .plan-check-page .week-word {
     display: none;
   }
+
+  .plan-check-page .week-bar {
+    min-height: 1.5rem;
+    padding-block: 2px;
+  }
 }
 
 /* ------------------------------------------------------------------ what was found */
+
+.plan-check-page .plan-result .answer > .drawer {
+  margin-top: var(--space-4);
+}
+
+.plan-check-page .plan-result .answer > .found,
+.plan-check-page .plan-rest > .found {
+  margin-top: var(--space-5);
+}
 
 .plan-check-page .found.clay {
   padding: var(--space-4);
@@ -175,41 +222,67 @@
   background: var(--caution-soft);
 }
 
-.plan-check-page .found .title {
-  font-size: var(--text-lg);
-  line-height: var(--lh-lg);
-}
-
 .plan-check-page .chip.clay {
   background: var(--caution-soft);
   color: var(--caution);
 }
 
-/* ------------------------------------------------------------------ how each line was read */
+/* ------------------------------------------------------------------ under the answer: parts of one page, not more boxes */
+
+.plan-check-page .plan-result > .card:has(> .title) {
+  margin-top: var(--space-8);
+  padding: var(--space-6) 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+@media (max-width: 26rem) {
+  .plan-check-page .plan-result > .card:has(> .title) {
+    margin-top: var(--space-6);
+    padding-top: var(--space-5);
+  }
+}
+
+/* When the part for a plan under way is the first thing said, it starts level with the plan beside it. */
+.plan-check-page .plan-result > .card:has(> .title):first-of-type {
+  margin-top: 0;
+}
+
+.plan-check-page .plan-result > .card:has(> .title) > p:not(.eyebrow, .muted) {
+  max-width: var(--measure);
+}
+
+/* ------------------------------------------------------------------ each line as it was read: the run, the flag, then the source */
 
 .plan-check-page .read-rows {
-  margin-inline: 0;
-  margin-bottom: 0;
-  padding: 0;
-  list-style: none;
+  border-top: 1px solid var(--line);
 }
 
 .plan-check-page .read-row {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-3);
-  align-items: flex-start;
-  padding: var(--space-2) 0;
+  align-items: center;
+  padding: 0 var(--space-3);
   border-top: 1px solid var(--line);
+  border-inline-start: 3px solid transparent;
 }
 
 .plan-check-page .read-row:first-child {
   border-top: 0;
 }
 
+/* Runs that come from one line of the plan stand together: a hairline only where the next line of the plan begins. */
+.plan-check-page .read-row.same {
+  border-top-color: transparent;
+}
+
 .plan-check-page .read-main {
   flex: 1 1 0;
   min-width: 0;
+  padding-block: var(--space-1);
 }
 
 .plan-check-page .read-as {
@@ -221,6 +294,7 @@
 
 .plan-check-page .read-row.unread .read-as b {
   color: var(--caution);
+  font-weight: var(--weight-medium);
 }
 
 .plan-check-page .read-row.off .read-as b {
@@ -230,7 +304,25 @@
 }
 
 .plan-check-page .read-from {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
   overflow-wrap: anywhere;
+}
+
+/* A line past its guide, and a line that was not checked, are found by their edge as well as their words. */
+.plan-check-page .read-row:has(.chip.clay) {
+  border-inline-start-color: var(--caution-solid);
+  background: var(--caution-soft);
+}
+
+/* The row has the colour already, so the words need no pill and stand in line with the others. */
+.plan-check-page .read-row .chip.clay {
+  padding-inline: 0;
+  background: none;
+}
+
+.plan-check-page .read-row.unread {
+  border-inline-start-color: var(--control);
 }
 
 .plan-check-page .read-edit {
@@ -242,59 +334,21 @@
   margin: var(--space-2) 0;
   padding: min(var(--space-4), 5vw);
   border-radius: var(--radius-md);
-  background: var(--sunken);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
 }
 
-.plan-check-page .read-edit .input,
-.plan-check-page .read-edit .field-box input {
-  background-color: var(--surface);
-}
-
-/* On a phone the distance has a line of its own. With more room all three stand side by side. */
-.plan-check-page .read-edit .field:nth-of-type(3) {
-  grid-column: 1 / -1;
-}
-
-@media (min-width: 40rem) {
-  .plan-check-page .read-edit {
-    grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .plan-check-page .read-edit .field:nth-of-type(3) {
-    grid-column: auto;
-  }
-}
-
-/* ------------------------------------------------------------------ on paper: the answer, not the boxes */
-
-@media print {
-  .plan-check-page .plan-entry,
-  .plan-check-page .read-edit,
-  .plan-check-page .entry-actions {
-    display: none;
-  }
-
-  .plan-check-page .card,
-  .plan-check-page .week-bar,
-  .plan-check-page .read-row {
-    break-inside: avoid;
-  }
-
-  .plan-check-page .bar-fill,
-  .plan-check-page .week-track,
-  .plan-check-page .found.clay {
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-}
-
-/* The two ticks of a row stand under its three boxes, each on a line of its own. */
+/* On a phone the distance has a line of its own, and so have the two ticks everywhere. */
+.plan-check-page .read-edit .field:nth-of-type(3),
 .plan-check-page .read-edit .check {
   grid-column: 1 / -1;
-  padding-inline: 0;
 }
 
-/* ------------------------------------------------------------------ a plan that is under way */
+/* ------------------------------------------------------------------ a plan under way, one step after the other */
+
+.plan-check-page .plan-rest {
+  counter-reset: rest-step;
+}
 
 .plan-check-page .plan-rest .past-week > * + *,
 .plan-check-page .plan-rest .rest-answer > * + *,
@@ -303,22 +357,103 @@
 }
 
 /* Nothing to say yet: the line for a screen reader takes no room. */
-.plan-check-page .plan-rest .keep > :empty + * {
+.plan-check-page .plan-rest .keep > :empty + *,
+.plan-check-page .plan-rest .rest-waits:empty,
+.plan-check-page .plan-rest .rest-answer:empty {
   margin-top: 0;
 }
 
-.plan-check-page .plan-rest .past-week {
-  padding-top: var(--space-4);
+.plan-check-page .plan-rest > .field,
+.plan-check-page .plan-rest > fieldset,
+.plan-check-page .plan-rest > .past-week {
+  position: relative;
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  padding-inline-start: var(--space-8);
   border-top: 1px solid var(--line);
+  counter-increment: rest-step;
 }
 
-@media print {
-  .plan-check-page .plan-rest fieldset,
-  .plan-check-page .plan-rest .field,
-  .plan-check-page .plan-rest .keep,
-  .plan-check-page .plan-rest button {
-    display: none;
+/* As above: no rule along the top edge of a fieldset. */
+.plan-check-page .plan-rest > fieldset {
+  margin-top: var(--space-6);
+  padding-top: 0;
+  border-top: 0;
+}
+
+/*
+ * A legend is drawn on the top edge of its fieldset, outside the box that a number could be placed in. Floated, it is
+ * an ordinary line of the fieldset and still its name.
+ */
+.plan-check-page .plan-rest > fieldset > legend {
+  float: inline-start;
+  width: 100%;
+}
+
+.plan-check-page .plan-rest > fieldset > legend + * {
+  clear: both;
+}
+
+/*
+ * The number of the step, a mark for the eye: the questions already say their order. Only where the browser can be told
+ * to leave it out of what is read aloud. An older one draws no number, rather than read "1" before every question.
+ */
+@supports (content: counter(rest-step) / '') {
+  .plan-check-page .plan-rest > .field::before,
+  .plan-check-page .plan-rest > fieldset::before,
+  .plan-check-page .plan-rest > .past-week::before {
+    position: absolute;
+    top: var(--space-5);
+    inset-inline-start: 0;
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: var(--radius-full);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
+    content: counter(rest-step) / '';
   }
+
+  .plan-check-page .plan-rest > fieldset::before {
+    top: 0;
+  }
+}
+
+/* On a phone the number stays beside its question and takes less of the line. */
+@media (max-width: 26rem) {
+  .plan-check-page .plan-rest > .field,
+  .plan-check-page .plan-rest > fieldset,
+  .plan-check-page .plan-rest > .past-week {
+    padding-inline-start: var(--space-7);
+  }
+
+  .plan-check-page .plan-rest > .field::before,
+  .plan-check-page .plan-rest > fieldset::before,
+  .plan-check-page .plan-rest > .past-week::before {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}
+
+/* Three answers of a few words stand side by side only where the longest word of them fits. */
+@media (max-width: 24.99rem) {
+  .plan-check-page .plan-rest .choices.three.wordy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What the answers add up to: set off from the questions by the one strong rule of the site. */
+.plan-check-page .plan-rest .rest-answer:not(:empty) {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 2px solid var(--ink);
+}
+
+.plan-check-page .plan-rest .rest-answer > p {
+  max-width: var(--measure);
 }
 
 /* ------------------------------------------------------------------ past weeks, filled in from run files */
@@ -347,35 +482,93 @@
   overflow-wrap: anywhere;
 }
 
-@media print {
-  .plan-check-page .from-files {
-    display: none;
+/* ------------------------------------------------------------------ a kept plan, opened again */
+
+/* On a desk a question needs no more than the width of a phone or two. */
+.plan-check-page .plan-rest-first :is(.field, fieldset) {
+  max-width: 34rem;
+}
+
+/* What a file does not say, for the runner to say. */
+.plan-check-page .file-question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.plan-check-page .file-question li,
+.plan-check-page .file-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* ------------------------------------------------------------------ with more room */
+
+/* One column between a phone and a desk: in line with the head of the site. */
+@media (min-width: 40rem) and (max-width: 64.99rem) {
+  .plan-check-page.page.wide {
+    max-width: none;
   }
 }
 
-/* Three answers of a few words stand side by side only where the longest word of them fits. */
-@media (max-width: 24.99rem) {
-  .plan-check-page .plan-rest .choices.three.wordy {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 40rem) {
+  .plan-check-page .read-edit {
+    grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .plan-check-page .read-edit .field:nth-of-type(3) {
+    grid-column: auto;
   }
 }
 
-/* ================================================================== the order of the page: paste, one question, the answer */
-
-/* On a desk the page takes more of the width, and what is typed stays in view while the answer is read. */
+/*
+  On a desk the plan is typed on the left and read on the right. The answer gets the wide column: beside the rail the
+  page is narrower, and the column for typing gives way.
+*/
 @media (min-width: 65rem) {
   .plan-check-page.page.wide {
-    max-width: var(--page-public);
+    grid-template-columns: min(24rem, 36%) minmax(0, 1fr);
     column-gap: var(--space-8);
+  }
+
+  /* The answer is beside the box. */
+  .plan-check-page .see-answer {
+    display: none;
   }
 
   .plan-check-page .plan-entry textarea.input {
     min-height: 14rem;
   }
+
+  /* The list of what was read runs in two columns, down the first and then the second: half as long. */
+  .plan-check-page .read-rows {
+    columns: 2;
+    column-gap: var(--space-6);
+    column-rule: 1px solid var(--line);
+  }
+
+  .plan-check-page .read-row {
+    break-inside: avoid;
+  }
+
+  /* One of these two columns is as narrow as a phone. */
+  .plan-check-page .read-edit {
+    grid-template-columns: 5rem minmax(0, 1fr);
+  }
+
+  .plan-check-page .read-edit .field:nth-of-type(3) {
+    grid-column: 1 / -1;
+  }
 }
 
-@media (min-width: 65rem) and (min-height: 50rem) {
-  .plan-check-page .plan-entry {
+/* What is typed stays in view while the answer is read, where all of it fits the window. With one more question, or the note about the example, it does
+   not: then it scrolls with the page, and never inside itself. */
+@media (min-width: 65rem) and (min-height: 56rem) {
+  .plan-check-page .plan-entry:not(:has(fieldset ~ fieldset, .example-note)) {
     position: sticky;
     top: var(--space-4);
     max-height: calc(100vh - var(--space-7));
@@ -387,159 +580,7 @@
   }
 }
 
-/* The one question stands apart from the plan above it. */
-.plan-check-page .plan-entry .card > .field ~ .field,
-.plan-check-page .plan-entry .card > fieldset {
-  margin-top: var(--space-5);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
-}
-
-.plan-check-page .plan-entry .field > label,
-.plan-check-page .plan-entry .field-label {
-  font-weight: var(--weight-strong);
-}
-
-.plan-check-page .plan-entry .field-box input {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-medium);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ------------------------------------------------------------------ the answer: the largest thing on the page */
-
-.plan-check-page .plan-result .answer .voice.second {
-  font-size: var(--text-voice);
-  line-height: var(--lh-voice);
-  letter-spacing: var(--tracking-tight);
-  overflow-wrap: anywhere;
-}
-
-.plan-check-page .plan-result .answer .answer-body {
-  max-width: var(--measure);
-}
-
-.plan-check-page .plan-result .answer .plan-bars {
-  margin-top: var(--space-6);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
-}
-
-.plan-check-page .plan-result .answer > .found {
-  margin-top: var(--space-5);
-}
-
-.plan-check-page .found .plain-list li + li {
-  margin-top: var(--space-2);
-}
-
-/* ------------------------------------------------------------------ the weeks, read at a glance */
-
-.plan-check-page .week-bars {
-  row-gap: 0;
-}
-
-.plan-check-page .week-bar {
-  min-height: 1.75rem;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-xs);
-}
-
-.plan-check-page .week-bar.past {
-  background: var(--caution-soft);
-}
-
-.plan-check-page .week-dist {
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-}
-
-.plan-check-page .week-track {
-  border-radius: var(--radius-full);
-}
-
-.plan-check-page .plan-bars .key {
-  margin-top: var(--space-4);
-  padding-inline: var(--space-2);
-}
-
-/* ------------------------------------------------------------------ under the answer: parts of one page, not more boxes */
-
-.plan-check-page .plan-result > .card:has(> .title) {
-  --card-pad: 0;
-
-  margin-top: var(--space-8);
-  padding-top: var(--space-6);
-  border-top: 1px solid var(--control);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.plan-check-page .plan-result > .card:has(> .title) > .title {
-  font-size: var(--text-xl);
-  line-height: var(--lh-xl);
-}
-
-.plan-check-page .plan-result > .card:has(> .title) > p:not(.eyebrow, .muted) {
-  max-width: var(--measure);
-}
-
-/* ------------------------------------------------------------------ each line as it was read: the run, the flag, then the source */
-
-.plan-check-page .read-rows {
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--line);
-}
-
-.plan-check-page .read-row {
-  align-items: center;
-  padding: var(--space-2) var(--space-3);
-  border-inline-start: 3px solid transparent;
-}
-
-.plan-check-page .read-row:first-child {
-  border-top: 0;
-}
-
-.plan-check-page .read-as b {
-  font-weight: var(--weight-strong);
-  font-variant-numeric: tabular-nums;
-}
-
-.plan-check-page .read-from {
-  margin-top: var(--space-1);
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
-}
-
-/* A line past its guide, and a line that was not checked, are found by their edge as well as their words. */
-.plan-check-page .read-row:has(.chip.clay) {
-  border-inline-start-color: var(--caution-solid);
-  background: var(--caution-soft);
-}
-
-.plan-check-page .read-row.unread {
-  border-inline-start-color: var(--control);
-}
-
-.plan-check-page .read-row.unread .read-as b {
-  font-weight: var(--weight-medium);
-}
-
-.plan-check-page .read-row .link-button {
-  transition: color var(--dur-press) var(--ease-soft);
-}
-
-.plan-check-page .read-row .read-edit {
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
-}
-
-.plan-check-page .read-row .read-edit .input,
-.plan-check-page .read-row .read-edit .field-box input {
-  background-color: var(--sunken);
-}
+/* ------------------------------------------------------------------ Windows high contrast */
 
 @media (forced-colors: active) {
   .plan-check-page .read-row:has(.chip.clay),
@@ -550,162 +591,179 @@
   .plan-check-page .week-bar.past {
     outline: 1px solid CanvasText;
   }
-}
 
-/* ------------------------------------------------------------------ a plan under way, one step after the other */
-
-.plan-check-page .plan-rest {
-  counter-reset: rest-step;
-}
-
-.plan-check-page .plan-rest > .field,
-.plan-check-page .plan-rest > fieldset,
-.plan-check-page .plan-rest > .past-week {
-  position: relative;
-  margin-top: var(--space-5);
-  padding-top: var(--space-5);
-  padding-inline-start: var(--space-8);
-  border-top: 1px solid var(--line);
-  counter-increment: rest-step;
-}
-
-/* The number of the step. It is a mark for the eye: the questions already say their order. */
-.plan-check-page .plan-rest > .field::before,
-.plan-check-page .plan-rest > fieldset::before,
-.plan-check-page .plan-rest > .past-week::before {
-  position: absolute;
-  top: var(--space-5);
-  inset-inline-start: 0;
-  display: grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-strong);
-  font-variant-numeric: tabular-nums;
-  content: counter(rest-step);
-  content: counter(rest-step) / '';
-}
-
-/* On a phone the number stays beside its question and takes less of the line. */
-@media (max-width: 26rem) {
-  .plan-check-page .plan-rest > .field,
-  .plan-check-page .plan-rest > fieldset,
-  .plan-check-page .plan-rest > .past-week {
-    padding-inline-start: var(--space-7);
-  }
-
-  .plan-check-page .plan-rest > .field::before,
-  .plan-check-page .plan-rest > fieldset::before,
-  .plan-check-page .plan-rest > .past-week::before {
-    width: 1.5rem;
-    height: 1.5rem;
+  /* Parts of the page, not boxes: the rule above them is their edge. */
+  .plan-check-page .plan-result > .card:has(> .title) {
+    outline: 0;
   }
 }
 
-.plan-check-page .plan-rest .rest-waits:empty {
-  margin-top: 0;
-}
-
-/* What the answers add up to: set off from the questions, and as large as the answer of the page. */
-.plan-check-page .plan-rest .rest-answer:not(:empty) {
-  margin-top: var(--space-6);
-  padding-top: var(--space-6);
-  border-top: 2px solid var(--ink);
-}
-
-.plan-check-page .plan-rest .rest-answer .voice.second {
-  font-size: var(--text-voice);
-  line-height: var(--lh-voice);
-  letter-spacing: var(--tracking-tight);
-  overflow-wrap: anywhere;
-}
-
-.plan-check-page .plan-rest .rest-answer > p {
-  max-width: var(--measure);
-}
-
-.plan-check-page .plan-rest > .found {
-  margin-top: var(--space-5);
-}
+/* ------------------------------------------------------------------ on paper: the answer, not the boxes */
 
 @media print {
-  .plan-check-page .plan-rest > .field::before,
-  .plan-check-page .plan-rest > fieldset::before,
+  .plan-check-page .plan-entry,
+  .plan-check-page .read-edit,
+  .plan-check-page .entry-actions,
+  .plan-check-page .from-files,
+  .plan-check-page .plan-rest fieldset,
+  .plan-check-page .plan-rest .field,
+  .plan-check-page .plan-rest .keep,
+  .plan-check-page .plan-take,
+  .plan-check-page .plan-rest button,
   .plan-check-page .plan-rest > .past-week::before {
     display: none;
   }
-}
 
-/* A fieldset draws its legend on its own top edge, so a rule or room above would run through the question. */
-.plan-check-page .plan-entry .card > fieldset,
-.plan-check-page .plan-rest > fieldset {
-  margin-top: var(--space-6);
-  padding-top: 0;
-  border-top: 0;
-}
-
-.plan-check-page .plan-rest > fieldset::before {
-  top: 0;
-}
-
-/* ------------------------------------------------------------------ second pass: a shorter list, and a number beside every question */
-
-/* Runs that come from one line of the plan stand together: a hairline only where the next line of the plan begins. */
-.plan-check-page .read-row {
-  padding-block: 0;
-}
-
-.plan-check-page .read-row.same {
-  border-top-color: transparent;
-}
-
-.plan-check-page .read-row .read-main {
-  padding-block: var(--space-1);
-}
-
-.plan-check-page .read-row .read-from {
-  margin-top: 0;
-}
-
-/*
- * A legend is drawn on the top edge of its fieldset, outside the box that a number could be placed in. Floated, it is
- * an ordinary line of the fieldset and still its name.
- */
-.plan-check-page .plan-rest > fieldset > legend {
-  float: inline-start;
-  width: 100%;
-}
-
-.plan-check-page .plan-rest > fieldset > legend + * {
-  clear: both;
-}
-
-/* When the part for a plan under way is the first thing said, it starts level with the plan beside it. */
-.plan-check-page .plan-result > section.card:has(> .title):first-of-type {
-  margin-top: 0;
-}
-
-/* On a desk the list of what was read runs in two columns, down the first and then the second: half as long. */
-@media (min-width: 65rem) {
-  .plan-check-page .read-rows {
-    columns: 2;
-    column-gap: var(--space-6);
-    column-rule: 1px solid var(--line);
+  .plan-check-page .card,
+  .plan-check-page .week-bar,
+  .plan-check-page .read-row {
+    break-inside: avoid;
   }
 
-  .plan-check-page .read-row {
+  .plan-check-page .read-rows {
+    columns: auto;
+  }
+
+  .plan-check-page .bar-fill,
+  .plan-check-page .week-track,
+  .plan-check-page .found.clay {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
+/* ------------------------------------------------------------------ the calendar: one part for the runs, one for the reminder */
+
+.plan-check-page .plan-calendar .found,
+.plan-check-page .plan-calendar fieldset + .field {
+  margin-top: var(--space-4);
+}
+
+.plan-check-page .plan-calendar .found > * + * {
+  margin-top: var(--space-3);
+}
+
+.plan-check-page .plan-calendar h4.title {
+  font-size: var(--text-md);
+  line-height: var(--lh-md);
+}
+
+.plan-check-page .plan-calendar .plain-list li {
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ one run first, then the others by size */
+
+.plan-check-page .first-jump > * + *,
+.plan-check-page .band > * + * {
+  margin-top: var(--space-2);
+}
+
+.plan-check-page .first-jump > p:not(.jump-size),
+.plan-check-page .answer-basis > p {
+  max-width: var(--measure);
+}
+
+.plan-check-page .jump-size {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 4px solid var(--caution-solid);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  line-height: var(--lh-lg);
+}
+
+/* How loud a run is shown follows its size: clay for over 30%, an edge of clay up to there, a plain edge for the last digit. */
+.plan-check-page .band {
+  padding: var(--space-2) var(--space-4);
+  border-inline-start: 4px solid var(--control);
+}
+
+.plan-check-page .bands .band + .band {
+  margin-top: var(--space-4);
+}
+
+.plan-check-page .band.over {
+  border-inline-start-color: var(--caution-solid);
+}
+
+.plan-check-page .jump-size.near {
+  border-inline-start-color: var(--control);
+}
+
+.plan-check-page .band.far_over,
+.plan-check-page .band.double,
+.plan-check-page .jump-size.far_over,
+.plan-check-page .jump-size.double {
+  padding-block: var(--space-3);
+  border-inline-start-color: var(--caution-solid);
+  border-radius: var(--radius-xs);
+  background: var(--caution-soft);
+}
+
+.plan-check-page .band h4 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  line-height: var(--lh-md);
+}
+
+.plan-check-page .week-bar.past.near {
+  background: none;
+}
+
+.plan-check-page .week-bar.past.near .week-dist,
+.plan-check-page .week-bar.past.near .week-name {
+  font-weight: var(--weight-medium);
+}
+
+@media (forced-colors: active) {
+  .plan-check-page .band,
+  .plan-check-page .jump-size {
+    border-inline-start-color: CanvasText;
+  }
+}
+
+@media print {
+  .plan-check-page .band {
     break-inside: avoid;
   }
 }
 
-@media print {
-  .plan-check-page .read-rows {
-    columns: auto;
-  }
+/* ------------------------------------------------------------------ a change further ahead: one closed line until it is opened */
+
+.plan-check-page .plan-ahead > * + * {
+  margin-top: var(--space-4);
+}
+
+.plan-check-page .ahead-answer > * + * {
+  margin-top: var(--space-2);
+}
+
+/* Nothing to say yet: the line for a screen reader takes no room. */
+.plan-check-page .plan-ahead > .ahead-answer:empty {
+  margin-top: 0;
+}
+
+.plan-check-page .ahead-weeks {
+  margin-inline: 0;
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-check-page .ahead-week {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.plan-check-page .ahead-week b {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.plan-check-page .ahead-week .changed {
+  font-weight: var(--weight-strong);
 }
 
 /* ------------------------------------------------------------------ the answer has arrived, further down */
@@ -769,4 +827,27 @@ html:has(.rest-see > div) {
 
 .plan-check-page .card > .keep > :not(:empty) + * {
   margin-top: var(--space-3);
+}
+
+/* The weekly reminder in its drawer, where a plan is kept before it began. */
+.plan-check-page .keep .reminder > * + * {
+  margin-top: var(--space-3);
+}
+
+/* Large text on a phone: a field takes the whole line, under the number of its step, so that the chosen week and a date can be read. */
+.plan-check-page .plan-rest > .field {
+  container-type: inline-size;
+}
+
+@container (max-width: 9.99rem) {
+  .plan-check-page .plan-rest > .field > .input {
+    width: calc(100% + var(--space-7));
+    margin-inline-start: calc(var(--space-7) * -1);
+    padding-inline-start: var(--space-3);
+  }
+
+  .plan-check-page .plan-rest > .field > input[type='date'].input {
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
+  }
 }

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { createServer, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { hostName } from './shared/host.js'
-import { builtOrigin, canonicalFor, PLAN_CHECK, sitemapFor, titleFor } from './src/lib/site.js'
+import { builtOrigin, canonicalFor, MY_RUNS, PLAN_CHECK, sitemapFor, titleFor } from './src/lib/site.js'
 
 // The two font files every first screen needs: the words of the page, and the one sentence in the coach's voice.
 // Latin only: the latin-ext files are fetched by the few pages that use a letter from them.
@@ -43,13 +43,14 @@ const fullPreviewAddress = (origin) => ({
 })
 
 /**
- * The build leaves three pages (docs/ARCHITECTURE.md, "The front page in the HTML"):
- *   app.html    the empty page that the scripts fill, for every address but these two. It is what index.html was.
+ * The build leaves four pages (docs/ARCHITECTURE.md, "The front page in the HTML"):
+ *   app.html    the empty page that the scripts fill, for every address but these three. It is what index.html was.
  *   front.html  what a visitor without a session gets at "/". On a site that has only the sample runner (`sampleOnly`)
  *               the front page stands in it as HTML, so it can be read before any script has run. On any other site
  *               it is a copy of app.html: what the front page says there depends on answers only the server has.
  *   plan-check.html  app.html with a head of its own: chats and many search engines read the HTML and run no script, so a
  *               shared link to Plan check would otherwise show the title, words and picture of the front page.
+ *   my-runs.html  the same for the page that reads a runner's own files.
  * There is no index.html, or Vercel would serve it at "/" before it looks at the rewrites in vercel.json.
  */
 const drawnFront = (sampleOnly, origin) => {
@@ -69,6 +70,7 @@ const drawnFront = (sampleOnly, origin) => {
       this.emitFile({ type: 'asset', fileName: 'app.html', source: empty })
       this.emitFile({ type: 'asset', fileName: 'front.html', source: sampleOnly ? await drawInto(empty, bundle, config) : empty })
       this.emitFile({ type: 'asset', fileName: 'plan-check.html', source: withHead(empty, PLAN_CHECK, origin) })
+      this.emitFile({ type: 'asset', fileName: 'my-runs.html', source: withHead(empty, MY_RUNS, origin) })
     },
   }
 }
@@ -174,6 +176,8 @@ export const OLDEST_BROWSERS = ['chrome111', 'edge111', 'firefox121', 'safari16.
 export default defineConfig({
   plugins: [react(), planExample(), preloadFonts(), fullPreviewAddress(origin), drawnFront(process.env.STORE === 'sample', origin), siteMap(origin)],
   build: { target: OLDEST_BROWSERS },
+  // The worker that reads run files fetches each reader when a file needs it, which only a module can.
+  worker: { format: 'es' },
   // For the canonical link, which each page writes for itself: nearly every address is served the same file.
   // And the company that runs the site, for the privacy page and the consent text.
   define: {

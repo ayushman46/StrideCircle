@@ -1,0 +1,16 @@
+/* A plan that came in a link, and the card that makes one. Part of Plan check: every rule starts with .plan-check-page. */
+
+.plan-check-page .shared-head > * + * {
+  margin-top: var(--space-2);
+}
+
+/* A field is a block on this page, which wins over the browser's own rule for what is hidden. */
+.plan-check-page .plan-entry [hidden] {
+  display: none;
+}
+
+@media print {
+  .plan-check-page .plan-share {
+    display: none;
+  }
+}

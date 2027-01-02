@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { checkPlan } from '../../shared/engine/plan-check.js'
-import { buildCheck, copyText, EXAMPLE_PLAN, parseDist } from '../../src/lib/plancheck.js'
+import { buildCheck as build, copyText, EXAMPLE_PLAN, parseDist } from '../../src/lib/plancheck.js'
 import { forget, isSamePlan, keep, readKept } from '../../src/lib/plankeep.js'
-import { AFTER_ILLNESS, AFTER_WEEK_OFF, answersBefore, BREAK_RULE, buildRest, moveWeek, NO_MAKING_UP, restMore, restWords, weeksAhead, weeksBehind } from '../../src/lib/planrest.js'
+import { AFTER_ILLNESS, AFTER_WEEK_OFF, answersBefore, buildRest as buildAnswer, MAYBE_BREAK, moveWeek, NO_MAKING_UP, restMore, restWords, weeksAhead, weeksBehind } from '../../src/lib/planrest.js'
+
+// Somebody who ran their longest in the week before the plan. Without that answer the page asks.
+const buildCheck = (asked) => build({ when: '7', ...asked })
+const buildRest = (check, answers) => buildAnswer(check, { startWhen: '7', ...answers })
 
 // A plan that is under way, checked against what was really run. Every plan and runner is invented.
 const done = { how: 'done' }
@@ -11,7 +15,7 @@ const none = { how: 'none' }
 const ran = (typed) => ({ how: 'other', typed })
 const PLAN = ['Week 1: Tue 5 km, Sun 10 km', 'Week 2: Tue 5 km, Sun 11 km', 'Week 3: Tue 5 km, Sun 12 km', 'Week 4: Tue 5 km, Sun 13 km', 'Week 5: Tue 5 km, Sun 14 km', 'Week 6: Tue 5 km, Sun 10 km race'].join('\n')
 const check = (text = PLAN, more = {}) => buildCheck({ text, longest: '10', ...more })
-const rest = (from, past, feeling = 'fine', of = check(), start = '10') => buildRest(of, { from, past, feeling, start })
+const rest = (from, past, feeling = 'fine', of = check(), start = '10', more = {}) => buildRest(of, { from, past, feeling, start, ...more })
 
 describe('the rest of a plan', () => {
   it('asks only for the weeks that still count, and takes none as done without an answer', () => {
@@ -90,9 +94,11 @@ describe('the rest of a plan', () => {
         assert.equal(answer.next.length + answer.later.length + answer.notes.length, 0)
       } else {
         seen.other++
-        assert.ok(answer.copied.indexOf(AFTER_ILLNESS) < answer.copied.indexOf('The next two weeks:'), about)
-        const [, ahead] = answer.copied.split('The next two weeks:')
-        for (const line of ahead.split('\n')) if (new RegExp(`Week ${from}\\b`).test(line)) assert.doesNotMatch(line, /\d ?km/, about)
+        const [before, ahead] = answer.copied.split('The week that comes next:')
+        assert.ok(before.includes(AFTER_ILLNESS), about)
+        // The rest opens once this week is reported.
+        assert.doesNotMatch(ahead, /\d ?km/, about)
+        assert.equal(answer.later.length + answer.notes.length, 0, about)
       }
     }
     assert.ok(seen.back > 30 && seen.other > 300, JSON.stringify(seen))
@@ -107,12 +113,14 @@ describe('the rest of a plan', () => {
 
   it('after a week off the limit goes up one step for the week, and the caution stands above the list', () => {
     const of = check('Week 1: Sun 10 km\nWeek 2: Sun 10 km\nWeek 3: Tue 11 km, Thu 12 km, Sun 13 km\nWeek 4: Sun 13 km\nWeek 5: Sun 10 km')
-    const answer = rest(3, { 1: done, 2: none }, 'fine', check('Week 1: Sun 10 km\nWeek 2: Sun 10 km\nWeek 3: Tue 11 km, Thu 12 km, Sat 13 km\nWeek 4: Sun 13 km\nWeek 5: Sun 10 km'))
+    // In weeks that began on a Sunday there are 16 days between the two runs, and the day would be asked for.
+    const began = { weekday: 0, today: 14 }
+    const answer = rest(3, { 1: done, 2: none }, 'fine', check('Week 1: Sun 10 km\nWeek 2: Sun 10 km\nWeek 3: Tue 11 km, Thu 12 km, Sat 13 km\nWeek 4: Sun 13 km\nWeek 5: Sun 10 km'), '10', began)
     assert.deepEqual(answer.next.slice(0, 3).map((run) => run.text), ['Week 3, Tuesday: 11.0 km, as planned', 'Week 3, Thursday: 11.0 km, not 12.0 km', 'Week 3, Saturday: 11.0 km, not 13.0 km'])
     assert.match(answer.headline, /^3 runs ahead are too far now/)
     assert.ok(restWords(answer).includes(AFTER_WEEK_OFF) && !restMore(answer).includes(AFTER_WEEK_OFF))
-    assert.equal(rest(3, { 1: done, 2: none }, 'fine', buildCheck({ text: answer.changed, longest: '10' })).changed, '')
-    assert.equal(rest(3, { 1: done, 2: done }, 'fine', of).next[0].text, 'Week 3, Tuesday: 11.0 km, as planned')
+    assert.equal(rest(3, { 1: done, 2: none }, 'fine', buildCheck({ text: answer.changed, longest: '10' }), '10', began).changed, '')
+    assert.equal(rest(3, { 1: done, 2: done }, 'fine', of, '10', began).next[0].text, 'Week 3, Tuesday: 11.0 km, as planned')
   })
 
   it('hard sessions wait after a week off, and a session with no distance is not dropped', () => {
@@ -242,7 +250,8 @@ describe('the rest of a plan', () => {
     })
     it('says why when longer runs from before a break do not count, and only then', () => {
       const of = check(sundays(14, 16, 18, 20, 22, 24, 26, 20))
-      const after = (past) => rest(6, { 1: done, 2: done, 3: done, ...past }, 'fine', of).words.includes(BREAK_RULE)
+      const after = (past) => rest(6, { 1: done, 2: done, 3: done, ...past }, 'fine', of).words.includes(MAYBE_BREAK)
+      // Nobody has said on which day of week 5 that run was.
       assert.equal(after({ 4: none, 5: ran('8') }), true)
       assert.equal(after({ 4: ran('8'), 5: ran('8') }), false)
       assert.equal(after({ 4: none, 5: done }), false)
@@ -302,7 +311,7 @@ describe('a plan kept in the browser', () => {
     try { work() } finally { if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage }
   }
   it('comes back as it was, goes when told, and broken data counts as nothing', () => using(local, () => {
-    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', longestUnit: 'km', longestEarly: false, noRecent: false, edits: { a: { off: true } }, start: '10', startBy: 'file', startRuns: [[-20, 10_000], [-3, 4000]], startUnit: 'km', startDay: '2026-12-07', held: { says: '[1]', day: '2026-12-07' }, started: '2026-12-07', from: 3, past: { 1: { ...done, typed: '', unit: 'km', day: '2026-12-07' }, 2: { ...ran('8'), file: true, day: '2026-12-14', first: 1, runs: [[2, 8000], [4, 3000]], unit: 'km' } } }
+    const plan = { text: PLAN, unit: null, dateOrder: null, beside: null, m: null, longest: '10', longestUnit: 'km', longestEarly: false, noRecent: false, when: '14', whenFor: '2026-12-07', startWhen: null, edits: { a: { off: true } }, start: '10', startBy: 'file', startRuns: [[-20, 10_000], [-3, 4000]], startUnit: 'km', startDay: '2026-12-07', held: { says: '[1]', day: '2026-12-07' }, started: '2026-12-07', from: 3, past: { 1: { ...done, typed: '', unit: 'km', day: '2026-12-07' }, 2: { ...ran('8'), file: true, day: '2026-12-14', first: 1, runs: [[2, 8000], [4, 3000]], unit: 'km' } }, told: { 1: { dist: 10, unit: 'km', on: '2026-12-06', next: true }, open: { from: 3, on: '2026-12-20' } } }
     assert.equal(readKept(), null)
     assert.equal(keep(plan), true)
     assert.deepEqual(readKept(), plan)

@@ -1,12 +1,14 @@
 import {
   ImportError, SHORTEST_RUN_M, cleanPoints, inTimeOrder, lastDistance, positive, rideStart, roundPosition, usableTrack,
 } from './limits.js'
-import { list, number, time, xmlReader, MOST_IN_TAG } from './xml.js'
+import { list, number, offsetIn, time, xmlReader, MOST_IN_TAG } from './xml.js'
 
 const readXml = xmlReader('TCX', ['MultiSportSession', 'NextSport', 'Activity', 'Lap', 'Track', 'Trackpoint'])
 
 const lapSum = (laps, key) => positive(laps.reduce((total, lap) => total + (number(lap?.[key]) ?? 0), 0))
 const isRunning = (activity) => /^running$/i.test(activity?.['@Sport'] ?? '')
+/** A TCX file can say Running, Biking or Other. "Other" names no sport, and neither does nothing at all. */
+const isNamed = (activity) => !/^(other)?$/i.test((activity?.['@Sport'] ?? '').trim())
 
 /** Every activity in the file, including the parts of a multisport session. */
 function activitiesOf(root) {
@@ -31,12 +33,18 @@ export const parseTcx = (input) => readActivity(readActivities(input)[0])
 
 /**
  * Every running activity as a run of its own, for the website, which adds up what was run: one file can hold a whole
- * week. Never empty: without a run it is the first activity.
+ * week. Never empty: without a run it is those with no sport named, or else the first activity. `sportStated` tells them apart.
+ * A time with an offset in it is the runner's own clock.
  */
 export function parseTcxActivities(input) {
   const all = readActivities(input, MOST_IN_TAG)
   const running = all.filter(isRunning)
-  return (running.length ? running : all.slice(0, 1)).map(readActivity)
+  const unnamed = all.filter((activity) => !isNamed(activity))
+  return (running.length ? running : unnamed.length ? unnamed : all.slice(0, 1)).map((activity) => ({
+    ...readActivity(activity),
+    utcOffsetMin: offsetIn(activity.Id) ?? offsetIn(list(activity.Lap)[0]?.['@StartTime']),
+    sportStated: isNamed(activity),
+  }))
 }
 
 function readActivity(activity) {

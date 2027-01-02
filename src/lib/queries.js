@@ -5,11 +5,13 @@ import { query, request } from './api.js'
 import { localDay, offsetToSend, utcOffsetMin } from './dates.js'
 import { useNow } from './hooks.js'
 import { keys } from './keys.js'
+import { mayHaveRunner, noteRunner } from './known.js'
 import { RUNS_PAGE } from './runs.js'
 import {
   applyCheckIn, applyClearedCheckIn, applyProfile, applyRemovedCheckIn, applyRun, fetchMe, forgetRunner, refreshRunner,
 } from './session.js'
 import { nextCheckIn } from './sync.js'
+import { tellTabs } from './tabs.js'
 
 const get = (path) => ({ signal }) => request(path, { signal })
 
@@ -19,17 +21,23 @@ export const useMe = () => useQuery({ queryKey: keys.me, queryFn: fetchMe })
  * The stop for the runner who is signed in, or null. Every page can ask. It comes with the account, and is asked for
  * again by itself every few minutes, like every answer: a yes in another tab or on a phone reaches an open page.
  * The account itself is not asked again on a timer, because the links to the watches in it say when to check for runs.
+ *
+ * `unsure` is for the pages that anybody can open, which give distances without an account: true while nobody can say
+ * whether the person here was told to stop. That is a runner whose stop is being asked for again or could not be, and
+ * a browser that has had a runner (known.js) while the account has not answered. Anybody else is not held up.
  */
-export function useStop() {
-  const { data: me } = useMe()
+export function useStopState() {
+  const { data: me, dataUpdatedAt, isFetching, isError } = useMe()
   const { data } = useQuery({
     queryKey: keys.stop,
     queryFn: ({ signal }) => request('/me', { signal }).then(({ stop }) => ({ stop: stop ?? null })),
     enabled: Boolean(me?.user),
   })
-  if (!me?.user) return null
-  return data ? data.stop : (me.stop ?? null)
+  if (!me?.user) return { stop: null, unsure: (dataUpdatedAt === 0 || isError) && mayHaveRunner() }
+  return { stop: data ? data.stop : (me.stop ?? null), unsure: !data && !me.stop && (isFetching || isError) }
 }
+
+export const useStop = () => useStopState().stop
 
 export const useProviders = () => useQuery({ queryKey: keys.providers, queryFn: get('/providers') })
 
@@ -74,9 +82,10 @@ export const usePlan = () => useQuery({ queryKey: keys.plan, queryFn: get('/plan
 
 /**
  * Every write refreshes the runner's answers, even a failed one: a request that timed out may still have worked.
+ * With `tell`, the other open tabs ask again as well: they may show a distance that this write has taken away.
  * With `me`, the write stays pending until the account is up to date, so its button cannot be pressed again too soon.
  */
-function useWrite(mutationFn, { me = false, apply, scope, mutationKey } = {}) {
+function useWrite(mutationFn, { me = false, tell = false, apply, scope, mutationKey } = {}) {
   const client = useQueryClient()
   return useMutation({
     mutationFn,
@@ -84,6 +93,7 @@ function useWrite(mutationFn, { me = false, apply, scope, mutationKey } = {}) {
     scope,
     onSuccess: (result, variables) => apply?.(client, result, variables),
     onSettled: () => {
+      if (tell) tellTabs()
       refreshRunner(client)
       return me ? client.invalidateQueries({ queryKey: keys.me }) : undefined
     },
@@ -158,11 +168,12 @@ export function useNewDay() {
 
 // With `me`: a check-in can start or end the stop that the account carries to every page.
 export const useSaveCheckIn = () =>
-  useWrite((checkIn) => request('/checkins', { method: 'POST', body: checkIn }), { me: true, apply: applyCheckIn })
+  useWrite((checkIn) => request('/checkins', { method: 'POST', body: checkIn }), { me: true, tell: true, apply: applyCheckIn })
 
 export const useRemoveCheckIn = () =>
   useWrite((id) => request(`/checkins/${encodeURIComponent(id)}`, { method: 'DELETE' }), {
     me: true,
+    tell: true,
     apply: (client, _result, id) => applyRemovedCheckIn(client, id),
   })
 
@@ -170,6 +181,7 @@ export const useRemoveCheckIn = () =>
 export const useClearCheckIn = () =>
   useWrite((id) => request(`/checkins/${encodeURIComponent(id)}/clear`, { method: 'POST', body: { doctor: true } }), {
     me: true,
+    tell: true,
     apply: applyClearedCheckIn,
   })
 
@@ -237,6 +249,7 @@ export function useStartSample({ onReady }) {
     mutationFn: () =>
       request('/demo', { method: 'POST', body: { utcOffsetMin: -new Date().getTimezoneOffset() } }),
     onSuccess: async () => {
+      tellTabs()
       forgetRunner(client)
       await client.cancelQueries({ queryKey: keys.me })
       // Unlike a refetch, this fails out loud when the account cannot be read.
@@ -252,6 +265,8 @@ function useLeave(mutationFn, to) {
   return useMutation({
     mutationFn,
     onSuccess: (result) => {
+      tellTabs()
+      noteRunner(null)
       forgetRunner(client)
       // The Back button can bring this page back exactly as it was left. Load it again if that happens.
       window.addEventListener('pageshow', (event) => event.persisted && window.location.reload())

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { build } from 'vite'
 import { makeFit, makeTcx, makeZip } from '../providers/helpers.js'
+import { listen } from './support/asked.js'
 import { expect, test } from './support/fixtures.js'
 
 // src/lib/runfiles.js in a real browser, on a page of the built site and under its security policy. Built
@@ -16,7 +17,7 @@ test.beforeAll(async () => {
   const { OLDEST_BROWSERS } = await import('../../vite.config.js')
   out = await mkdtemp(join(tmpdir(), 'stride-run-files-'))
   await build({
-    configFile: false, envDir: false, publicDir: false, logLevel: 'error', root: fileURLToPath(new URL('../../', import.meta.url)), base: '/run-files/',
+    configFile: false, envDir: false, publicDir: false, logLevel: 'error', root: fileURLToPath(new URL('../../', import.meta.url)), base: '/run-files/', worker: { format: 'es' },
     build: {
       outDir: out, target: OLDEST_BROWSERS,
       rolldownOptions: {
@@ -34,9 +35,8 @@ const gpx = `<?xml version="1.0"?><gpx creator="Invented" version="1.1"><trk><ty
 const csv = 'Activity Date,Activity Type,Distance,Distance,Moving Time\n"Dec 20, 2026, 6:01:00 AM",Run,4.50,4500,1500\n"Dec 24, 2026, 6:00:00 AM",Run,8.00,8001,2500\n"Dec 25, 2026, 6:00:00 AM",Ride,20.00,20001,2500\n'
 
 test('run files: chosen in the browser, read there, and nothing is sent', async ({ page }) => {
-  const asked = []
   await page.route('**/run-files/**', async (route) => {
-    const name = new URL(route.request().url()).pathname.split('/').pop()
+    const name = new URL(route.request().url()).pathname.slice('/run-files/'.length)
     await route.fulfill({ contentType: 'text/javascript', body: await readFile(join(out, name), 'utf8') })
   })
   // The page asks who is signed in by itself. That has to be over before we listen for what the files cause.
@@ -45,7 +45,7 @@ test('run files: chosen in the browser, read there, and nothing is sent', async 
   expect(response.headers()['content-security-policy']).toContain("script-src 'self'")
   await expect(page.getByRole('main')).toBeVisible()
   await who
-  page.on('request', (request) => asked.push(`${request.method()} ${new URL(request.url()).pathname}`))
+  const asked = listen(page)
 
   await page.evaluate(async () => {
     const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, id: 'run-files' })
@@ -75,6 +75,7 @@ test('run files: chosen in the browser, read there, and nothing is sent', async 
     { name: 'bomb.gz', why: 'This file is too big to be one run. The limit is 15 MB.' },
     { name: 'cut.fit.gz', why: 'This file is damaged or cut short, so it could not be read.' },
   ])
-  expect(asked).toContain('GET /run-files/fit.js')
-  expect(asked.every((line) => /^GET \/run-files\/[\w.-]+\.js$/.test(line)), asked.join(', ')).toBe(true)
+  expect(asked.some((line) => /\/worker-[\w-]+\.js$/.test(line)), 'they are read beside the page').toBe(true)
+  expect(asked.some((line) => /\/fit-[\w-]+\.js$/.test(line)), asked.join(', ')).toBe(true)
+  expect(asked.every((line) => /^GET \/run-files\/(assets\/)?[\w.-]+\.js$/.test(line)), asked.join(', ')).toBe(true)
 })

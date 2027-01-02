@@ -1,6 +1,7 @@
 import { mergeRuns } from '../../shared/engine/index.js'
 import { medicalStop } from '../../shared/engine/pain.js'
 import { cursorOf, newestFirst } from '../../shared/runs-page.js'
+import { HISTORY_DAYS, olderNeeded, windowStart } from '../../shared/runs-window.js'
 import { DAY_MS, isoMinusDays } from './time.js'
 import { CHEST, emptyProfile } from './validate.js'
 
@@ -9,11 +10,8 @@ const SAME_START_MS = 180_000 // the window mergeRuns uses
 const COPY_MS = 2 * SAME_START_MS
 
 // What the engine looks back over. docs/ARCHITECTURE.md, "What a page reads", gives the reason for each.
-/** A run is compared with the 120 days before it, and the latest run can itself be four weeks old. */
-export const HISTORY_DAYS = 150
+export { HISTORY_DAYS }
 const COMPARED_DAYS = 123 // 122 in the engine, and a day so that no copy of a run is cut off at the edge
-const BACK_DAYS = 21 // a return from a break counts for three weeks
-const RUNS_BEFORE = 30 // the 12 starts and 10 distances a break is judged by, in up to three brands' copies
 const ANSWER_DAYS = 22 // for 21 days after an answer to pain the engine asks for care, and a day to spare
 const NAMED_DAYS = 35 // the engine names the runs before a pain that was last reported within 5 weeks
 const SPELL_GAP_MS = 21 * DAY_MS // pain in one area belongs to one spell while reports are no further apart
@@ -130,13 +128,12 @@ export const stoppedExplanation = (stop) => ({
  */
 export const loadRunner = async (store, user, nowIso) => {
   const nowMs = Date.parse(nowIso)
-  const sinceIso = isoMinusDays(nowIso, HISTORY_DAYS)
+  const sinceIso = windowStart(nowIso)
   const [recent, recentCheckIns] = await Promise.all([
     store.listRuns(user.id, { sinceIso }),
     store.listCheckIns(user.id, { sinceIso }),
   ])
-  const backFrom = isoMinusDays(nowIso, BACK_DAYS)
-  const missing = RUNS_BEFORE - recent.filter((run) => run.startAt < backFrom).length
+  const missing = olderNeeded(recent, nowIso)
   const answered = isAnswered(recentCheckIns, recent, sinceIso, nowMs)
   const [older, { checkIns, began }, held] = await Promise.all([
     missing > 0 ? store.listRuns(user.id, { beforeIso: sinceIso, limit: missing }) : [],

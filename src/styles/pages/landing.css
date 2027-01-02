@@ -5,12 +5,46 @@
   gap: var(--space-8);
 }
 
+/* makeRoom scrolls by itself (src/lib/keptkey.js). */
+.has-kept {
+  overflow-anchor: none;
+}
+
+/* The card of a kept plan, and its place while it is on its way: at first in the HTML, where nobody knew of it (main.jsx). */
+.has-kept .landing-page::before,
+.landing-page .kept-place:not(:empty) {
+  display: grid;
+  min-height: 24.5rem;
+  content: '';
+}
+
+/* The narrowest phones, and very large text: the answers of the card stand one under the other. */
+@media (max-width: 23.99rem) {
+  .has-kept .landing-page::before,
+  .landing-page .kept-place:not(:empty) {
+    min-height: 30rem;
+  }
+}
+
+/* A plan that another tab deleted leaves one line. */
+.landing-page .kept-place:has(> .kept-gone) {
+  min-height: 0;
+}
+
+.landing-page .kept-place:empty {
+  display: none;
+}
+
 .landing-page .hero {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   padding-top: var(--space-2);
+}
+
+.landing-page .hero .question {
+  display: block;
 }
 
 .landing-page .hero-copy,

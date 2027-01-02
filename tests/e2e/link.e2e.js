@@ -76,7 +76,8 @@ test('a second sync brings in the new run and moves the limit', async ({ page, b
   await checkForRuns(page)
   await expect(page.getByText('COROS: 1 new run.')).toBeVisible()
   // The longest run was 12 km. It has just gone up to 14, so the limit does not go 10% past that within the week.
-  await expect(heading(page)).toContainText('You already ran 14.0 km today. For one whole run the limit is 14.0 km.')
+  await expect(heading(page)).toContainText('You already ran 14.0 km today. Keep the rest of this week easy.')
+  await expect(page.getByRole('main')).toContainText('Limit 14.0 km')
   expect(brands.state.coros.files - files, 'only the new file is downloaded').toBe(1)
 
   await skip(2 * HOUR)

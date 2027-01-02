@@ -2,26 +2,10 @@
 
 /* ------------------------------------------------------------------ the reasons we found */
 
-.run-page .reasons {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .run-page .reasons > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  padding: var(--space-5) 0;
-  border-top: 1px solid var(--line);
-}
-
-.run-page .reasons > li:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.run-page .reasons > li:last-child {
-  padding-bottom: 0;
 }
 
 /* A picture, how strong the reason is, and its name. */
@@ -132,11 +116,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  min-width: 0;
 }
 
 .run-page .race-form {
-  gap: var(--space-5);
+  row-gap: var(--space-5);
 }
 
 .run-page .raced::first-letter {
@@ -173,7 +156,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-7);
-  padding: var(--space-4) var(--space-1);
+  padding-block: var(--space-4);
   border-block: 1px solid var(--line);
 }
 
@@ -192,19 +175,7 @@
   font-size: var(--text-2xl);
   line-height: var(--lh-2xl);
   font-weight: var(--weight-strong);
-  font-variant-numeric: tabular-nums;
   letter-spacing: var(--tracking-tight);
-}
-
-.run-page .run-figures .unit {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-body);
-  letter-spacing: 0;
-}
-
-.run-page .clock dd {
-  font-variant-numeric: tabular-nums;
 }
 
 /* The fastest kilometre is the ink mark and the slowest the hollow one, so neither is told by colour alone. */

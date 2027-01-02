@@ -100,7 +100,7 @@ function painWords(care, whom) {
 /** The same answer for callers that have already sorted the runs out. */
 export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, plannedKm }) {
   if (pattern.status === 'stop') return { ...NO_ANSWER, status: 'stop', headline: pattern.headline, detail: pattern.detail, rest: true }
-  const offset = latestOffset(usable)
+  const offset = latestOffset(usable, profile)
   const longestRun = nowMs === null ? null : longestBetween(usable, nowMs - WINDOW_MS, nowMs)
   const declared = nowMs === null ? null : declaredLongest(profile, nowMs)
   const care = pattern.care ?? null
@@ -196,6 +196,8 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
   }[confidence]
 
   const gap = recentBreak(usable, nowMs)
+  // The same jump the week and the plan go by: while they say all easy, so does this.
+  const jump = recentJumps({ usable, nowMs, days: 7 }).pop() ?? null
   const today = localDay(nowMs, offset)
   const ranTodayM = recent.filter((r) => localDay(r.startMs, offset) === today).reduce((sum, r) => sum + r.distanceM, 0)
   // The guide is about how far, not how soon. The day after the longest run, a full limit would read as leave to do it again.
@@ -206,12 +208,12 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     status: 'ok',
     headline: resting
       ? words.headline
-      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond, held: hold !== null }),
+      : headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond, held: hold !== null, jump }),
     detail: restFirst(
       restText ?? (careful && care.level === 3 ? words.text : null),
       // Under "do not run", a sentence that says "a guide, your body may respond differently" reads as leave to run. It
       // belongs to the distance, so it goes with how the distance was worked out, which the page keeps in the drawer.
-      `Your longest run in the last 30 days was ${longestText} on ${dayText}. We ${hold ? 'normally ' : ''}add 10% to that. A bigger jump was linked with more injuries in one large study. ${hold ? `${holdText(limitText)} ` : ''}${resting ? `${GUIDE_CAVEAT} ` : ''}${sure}${leftOutText(leftOut, nowMs, longestM)}`,
+      `Your longest run in the last 30 days was ${longestText} on ${dayText}. We ${hold ? 'normally ' : ''}add 10% to that. Runs more than 10% longer were linked with more overuse injuries in one large study. ${hold ? `${holdText(limitText)} ` : ''}${resting ? `${GUIDE_CAVEAT} ` : ''}${sure}${leftOutText(leftOut, nowMs, longestM)}`,
     ),
     confidence,
     sure,
@@ -221,7 +223,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
       // The stop is over, and the runner should not have to wonder whether we still know of it.
       !resting && clearedLately({ checkIns, nowMs }) ? CLEARED : null,
       samePlaceText(profile, care) ??
-        (resting ? null : (careText({ gap, usable, nowMs, later: stage === 'no_hard' ? `${said} ${care.when}` : null }) ?? pastInjuryText(profile))),
+        (resting ? null : (careText({ gap, jump, later: stage === 'no_hard' ? `${said} ${care.when}` : null }) ?? pastInjuryText(profile))),
       resting || useDeclared ? null : startingPointText(recent, longestM),
       resting ? null : GUIDE_CAVEAT,
     ].filter(Boolean).join(' ') || null,
@@ -229,6 +231,7 @@ export function safeFrom({ usable, leftOut, pattern, profile, checkIns, nowMs, p
     held: hold !== null,
     beyond,
     shortKm,
+    painKm: shortKm ?? (stage === 'easy' ? limitKm : null),
     longestKm: shownTens / 100,
     longestRunId: useDeclared ? null : runId(longestRun.run),
     longestAt,
@@ -261,6 +264,7 @@ const NO_ANSWER = {
   held: false,
   beyond: false,
   shortKm: null,
+  painKm: null,
   longestKm: null,
   longestRunId: null,
   longestAt: null,
@@ -307,12 +311,11 @@ export function heldBackText(leftOut, sinceMs = -Infinity) {
 }
 
 /** A reason to stay well inside the limit, even though the sum allows it. */
-function careText({ gap, usable, nowMs, later }) {
+function careText({ gap, jump, later }) {
   // Pain that asks for more than this opens the headline. `later` is pain that only keeps hard efforts away.
   if (later) return `${later}, so leave hard efforts for later.`
   if (gap && !gap.back) return `Your last recorded run was ${gap.days} days ago, so start well inside this and build back up.`
   if (gap) return `You are just back from a break of ${gap.days} days, so stay well inside this for now.`
-  const jump = recentJumps({ usable, nowMs, days: 7 }).pop()
   if (!jump) return null
   return `Your ${formatKm(jump.distanceM)} run on ${formatDay(jump.run.startAt, jump.run.utcOffsetMin)} was already a big step, so keep the next few days easy.`
 }
@@ -378,7 +381,7 @@ export function shortRunM(recent, longestM) {
   return Math.min(longestM, median(recent.map((r) => r.distanceM)) ?? longestM) * SHORT_SHARE
 }
 
-function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond, held }) {
+function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, longestM, longestText, justRan, shortKm, beyond, held, jump }) {
   // The pain comes first: a full limit in front of it reads as leave to run the whole of it.
   if (stage === 'short') {
     // The figure the plan uses for its short runs, not the limit: "well under 68.2 km" tells an ultra runner nothing.
@@ -396,17 +399,27 @@ function headline({ limitText, limitKm, planned, stage, said, ranTodayM, gap, lo
   if (planned?.beyond) return `${planText(planned.km)} is past a marathon. ${CANNOT_JUDGE}`
   if (planned?.note) return `${planText(planned.km)} is far past today's guide of ${limitText} for a training run.`
   if (!planned) {
+    if (ranTodayM > 0 && jump) return `You already ran ${formatKm(ranTodayM)} today. Keep the rest of this week easy.`
     if (ranTodayM > 0 && beyond) return `You already ran ${formatKm(ranTodayM)} today. For one whole run the 10% guide gives ${limitText}.`
     if (ranTodayM > 0) return `You already ran ${formatKm(ranTodayM)} today. For one whole run the limit is ${limitText}.`
     if (gap && !gap.back) return `Your last run was ${gap.days} days ago. Keep the first one short, and stay well under ${limitText}.`
     if (gap) return `You are just back from a break. Keep it short, and stay well under ${limitText}.`
     if (longestM < 1000) return `Start gently today. The longest recent run we know of is ${longestText}.`
+    // A big step in the last 7 days: the week and the plan say all easy, and a full limit here would say the opposite.
+    // The one distance in the sentence is the limit: the page colours it, and the drawing flags it.
+    if (jump && beyond) return `You took a big step in the last 7 days. Keep today easy. Your longest run plus 10% is ${limitText}.`
+    if (jump) return `You took a big step in the last 7 days. Keep today easy, and well inside ${limitText}.`
     if (justRan && held) return `The limit for one run is ${limitText}. It does not tell you how soon.`
     if (justRan) return `The 10% guide gives ${limitText} for one run. It does not tell you how soon.`
     if (beyond) return `Your longest run plus 10% is ${limitText}. This guide cannot say if that is safe.`
     return `Up to ${limitText} is a sensible limit today.`
   }
   const km = planText(planned.km)
+  if (jump) {
+    if (planned.level !== 'within') return `${km} is too far today: keep it shorter and easy.`
+    if (planned.km > limitKm + 1e-9) return `${km} is right at the limit, so keep it easy.`
+    return `${km} is ${beyond ? 'no more than 10% past your longest recent run' : 'inside the limit'}, but keep it easy.`
+  }
   // The limit is held, so "10% past your longest run" is not what it stands for this week.
   if (planned.level === 'within' && held) {
     return planned.km > limitKm + 1e-9 ? `${km} is right at the limit for now.` : `${km} fits: it is inside the limit of ${limitText}.`

@@ -1,178 +1,5 @@
 /* The list of runs. Everything here starts with .runs-page: a page's stylesheet stays loaded after the visitor moves on. */
 
-/* A month of runs is a card. Its rows touch each other, so the whole of a row is the way in. */
-.runs-page .rows > li,
-.runs-page .rows > li:first-child,
-.runs-page .rows > li:last-child {
-  padding: 0;
-}
-
-.runs-page .run-row {
-  padding: var(--space-3) 0;
-}
-
-.runs-page .rows > li:last-child .run-row {
-  padding-bottom: 0;
-}
-
-/* Under the day: the time, what was special about the run, and its name, as one line with commas between. */
-.runs-page .about {
-  overflow-wrap: anywhere;
-}
-
-/* A name as long as a paragraph is cut after three lines, so every row stays a row. The run's own page has it whole. */
-.runs-page .about,
-.runs-page .run-row .when .names {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-}
-
-.runs-page .about > span + span::before,
-.runs-page .about > span > span + span::before {
-  content: ', ';
-}
-
-.runs-page .more {
-  padding-inline: var(--space-1);
-}
-
-/* ------------------------------------------------------------------ desk: the same words, in columns */
-
-@media (min-width: 65rem) {
-  .runs-page.list {
-    max-width: var(--page-wide);
-  }
-}
-
-/* The columns need the room beside the rail (see shell.css). With very large text the rows stay as on a phone. */
-@container beside-rail (min-width: 48rem) {
-  .runs-page .run-row.plain {
-    display: grid;
-    grid-template-columns: 8rem minmax(0, 1fr) minmax(0, 1fr) 5rem 6.5rem;
-    column-gap: var(--space-5);
-    min-height: var(--control-height);
-    padding: var(--space-2) 0;
-  }
-
-  .runs-page .rows > li:last-child .run-row {
-    padding-bottom: 0;
-    min-height: calc(var(--control-height) - var(--space-2));
-  }
-
-  /* The wrappers step aside, so the day, the name, the notes, the time and the distance are each a column. */
-  .runs-page .when,
-  .runs-page .about {
-    display: contents;
-  }
-
-  .runs-page .when > b {
-    grid-area: 1 / 1;
-  }
-
-  .runs-page .run-row .when .names {
-    grid-area: 1 / 2;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    color: var(--ink);
-    font-size: var(--text-md);
-    line-height: var(--lh-md);
-  }
-
-  .runs-page .run-row .when .notes {
-    grid-area: 1 / 3;
-  }
-
-  .runs-page .run-row .when .time {
-    grid-area: 1 / 4;
-    color: var(--ink);
-    font-size: var(--text-md);
-    line-height: var(--lh-md);
-    text-align: right;
-  }
-
-  .runs-page .run-row .dist {
-    grid-area: 1 / 5;
-    justify-self: end;
-  }
-
-  .runs-page .about > span + span::before {
-    content: none;
-  }
-
-  .runs-page .run-row .when .names span {
-    color: inherit;
-    font-size: inherit;
-    line-height: inherit;
-  }
-}
-
-/* ------------------------------------------------------------------ figures in a column, rows that answer a press */
-
-.runs-page .run-row .dist,
-.runs-page .run-row .time {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Every distance ends at the same edge, so the eye runs down one column. */
-.runs-page .run-row .dist {
-  justify-content: flex-end;
-  min-width: 5.5rem;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.runs-page .run-row {
-  border-radius: var(--radius-xs);
-  transition: background-color var(--dur-press);
-}
-
-.runs-page .run-row:active {
-  background: var(--accent-soft);
-}
-
-/* The longest run on the page: said in words, and its distance stands on the tint. */
-.runs-page .run-row.longest .dist {
-  color: var(--accent-ink);
-  font-weight: var(--weight-strong);
-}
-
-.runs-page .run-row.longest .notes > span:first-child {
-  color: var(--accent-ink);
-  font-weight: var(--weight-medium);
-}
-
-.runs-page .month-head > .title {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: var(--lh-sm);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-@container beside-rail (min-width: 48rem) {
-  .runs-page .run-row.longest .notes > span:first-child {
-    justify-self: start;
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-xs);
-    background: var(--accent-soft);
-  }
-}
-
-/* On a phone the name follows the time on the same line. Only as a column of its own is it cut after two lines. */
-.runs-page .run-row .when .names {
-  display: inline;
-}
-
-@container beside-rail (min-width: 48rem) {
-  .runs-page .run-row .when .names {
-    display: -webkit-box;
-  }
-}
-
 /* The month and what it came to, on one line while there is room. */
 .runs-page .month-head {
   display: flex;
@@ -186,5 +13,146 @@
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
-  font-variant-numeric: tabular-nums;
+}
+
+/* A month of runs is a card. Its rows touch each other, so the whole of a row is the way in. */
+.runs-page .rows > li,
+.runs-page .rows > li:first-child,
+.runs-page .rows > li:last-child {
+  padding: 0;
+}
+
+.runs-page .run-row {
+  padding: var(--space-3) 0;
+  border-radius: var(--radius-xs);
+  transition: background-color var(--dur-press) var(--ease-soft);
+}
+
+.runs-page .run-row:active {
+  background: var(--accent-soft);
+}
+
+.runs-page .rows > li:last-child .run-row {
+  padding-bottom: 0;
+}
+
+/* Under the day: the time, what was special about the run, and its name, as one line with commas between. */
+/* A name as long as a paragraph is cut after three lines, so every row stays a row. The run's own page has it whole. */
+.runs-page .about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.runs-page .about > span + span::before,
+.runs-page .about > span > span + span::before {
+  content: ', ';
+}
+
+/* Every distance ends at the same edge, so the eye runs down one column. */
+.runs-page .run-row .dist {
+  justify-content: flex-end;
+  min-width: 5.5rem;
+}
+
+/* The longest run on the page: said in words, and its distance in the accent. */
+.runs-page .run-row.longest .dist,
+.runs-page .run-row.longest .dist .unit,
+.runs-page .run-row.longest .notes > span:first-child {
+  color: var(--accent-ink);
+}
+
+.runs-page .run-row.longest .notes > span:first-child {
+  font-weight: var(--weight-medium);
+}
+
+/* ------------------------------------------------------------------ desk: the same words, in columns */
+
+@media (min-width: 65rem) {
+  .runs-page.list {
+    max-width: var(--page-wide);
+  }
+}
+
+/* The columns need the room beside the rail (see shell.css). With very large text the rows stay as on a phone. */
+@container beside-rail (min-width: 48rem) {
+  /* The day, how long and how far stand together at the start; the name and the notes take the rest. */
+  .runs-page .run-row.plain {
+    display: grid;
+    grid-template-columns: 7rem 4.5rem 5rem minmax(0, 1fr) minmax(0, 1fr) auto;
+    column-gap: var(--space-5);
+    min-height: var(--control-height);
+    padding: var(--space-2) 0;
+  }
+
+  .runs-page .rows > li:last-child .run-row {
+    padding-bottom: 0;
+    min-height: calc(var(--control-height) - var(--space-2));
+  }
+
+  /* The wrappers step aside, so each fact is a column of its own. */
+  .runs-page .run-row .when,
+  .runs-page .run-row .about,
+  .runs-page .run-row .dist {
+    display: contents;
+  }
+
+  .runs-page .run-row .when > b {
+    grid-area: 1 / 1;
+  }
+
+  .runs-page .run-row .when .time,
+  .runs-page .run-row .when .names {
+    color: var(--ink);
+    font-size: var(--text-md);
+    line-height: var(--lh-md);
+  }
+
+  .runs-page .run-row .when .time {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+
+  .runs-page .run-row .dist > .km {
+    grid-area: 1 / 3;
+    text-align: right;
+  }
+
+  .runs-page .run-row .when .names {
+    grid-area: 1 / 4;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    padding-left: var(--space-5);
+    overflow-wrap: anywhere;
+  }
+
+  .runs-page .run-row .when .names span {
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .runs-page .run-row .when .notes {
+    grid-area: 1 / 5;
+  }
+
+  .runs-page .run-row .dist > svg {
+    grid-area: 1 / 6;
+  }
+
+  .runs-page .about > span + span::before {
+    content: none;
+  }
+
+  .runs-page .run-row.longest .notes > span:first-child {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-xs);
+    background: var(--accent-soft);
+  }
 }

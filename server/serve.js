@@ -111,22 +111,24 @@ const loadPages = async (dir) => {
       bodies: { identity: body, br: packed && (await compress.br(body, 5)), gzip: packed && (await compress.gzip(body)) },
     })
   }
-  // The build leaves three pages and no index.html: vite.config.js, drawnFront, says why.
+  // The build leaves four pages and no index.html: vite.config.js, drawnFront, says why.
   const app = files.get('/app.html')
   const front = files.get('/front.html')
-  const planCheck = files.get('/plan-check.html')
-  if (!app || !front || !planCheck) throw new Error(`There is no built site in ${dir}. Run "npm run build" first.`)
+  // The same empty page with a head of its own, for a shared link. At these addresses, as in vercel.json. A test compares them.
+  const own = ['/plan-check', '/my-runs'].map((address) => [address, files.get(`${address}.html`)])
+  if (!app || !front || own.some(([, page]) => !page)) throw new Error(`There is no built site in ${dir}. Run "npm run build" first.`)
   // A new version has new file names, so an old copy of a page would ask for files that are gone.
   app.cache = 'no-store'
   front.cache = 'no-store'
-  planCheck.cache = 'no-store'
+  for (const [, page] of own) page.cache = 'no-store'
   // None has an address of its own.
   files.delete('/app.html')
   files.delete('/front.html')
-  files.delete('/plan-check.html')
-  // The same empty page with a head of its own, for a shared link. At these addresses, as in vercel.json. A test compares them.
-  files.set('/plan-check', planCheck)
-  files.set('/plan-check/', planCheck)
+  for (const [address, page] of own) {
+    files.delete(`${address}.html`)
+    files.set(address, page)
+    files.set(`${address}/`, page)
+  }
   return { files, app, front, drawn: !front.bodies.identity.equals(app.bodies.identity) }
 }
 

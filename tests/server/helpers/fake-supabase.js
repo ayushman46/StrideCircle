@@ -335,11 +335,11 @@ export const createFakeSupabase = ({ now = () => new Date() } = {}) => {
       const at = new Date(now()).getTime()
       const mine = data.sc_check_ins.filter((row) => row.user_id === p_user_id)
       const fresh = { run_id: p_run_id, pain: p_pain, area: p_area, side: p_side, effort: p_effort, note: p_note }
-      const twin = mine
-        .filter((row) => at - comparable(row.created_at) < 60_000 && Math.abs(comparable(row.at) - Date.parse(p_at)) <= 60_000)
-        .filter((row) => Object.keys(fresh).every((name) => row[name] === (fresh[name] ?? null)))
-        .sort((a, b) => comparable(b.created_at) - comparable(a.created_at))[0]
-      if (twin) return [twin]
+      const last = mine.reduce((a, b) => (a && comparable(a.created_at) > comparable(b.created_at) ? a : b), null)
+      const isRepeat = last && last.cleared_at === null &&
+        at - comparable(last.created_at) < 60_000 && Math.abs(comparable(last.at) - Date.parse(p_at)) <= 60_000 &&
+        Object.keys(fresh).every((name) => last[name] === (fresh[name] ?? null))
+      if (isRepeat) return [last]
       if (mine.length >= p_max) return []
       return [insert('sc_check_ins', { user_id: p_user_id, at: p_at, ...fresh })]
     },

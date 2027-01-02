@@ -416,7 +416,7 @@ Sun 18 km L`,
 
   ['letters for days in a line', `W1: M rest, T 5 km, W rest, T 6 km, F rest, S 5 km, S 11 km
 W2: M rest, T 5 km, W rest, T 7 km, F rest, S 5 km, S 12 km`,
-  'w1 5km, w1 6km, w1 5km, w1 11km, w2 5km, w2 7km, w2 5km, w2 12km'],
+  'w1 Tue 5km, w1 Thu 6km, w1 Sat 5km, w1 Sun 11km, w2 Tue 5km, w2 Thu 7km, w2 Sat 5km, w2 Sun 12km'],
 
   ['two-letter days', `Week 1
 Mo rest

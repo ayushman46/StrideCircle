@@ -312,9 +312,11 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
 
     /**
      * The same answers again within a minute give the check-in that is already there: a double tap, or a request
-     * sent twice. Fails with `full` when the runner already holds `max`.
+     * sent twice. Only when that one is the newest and nobody has cleared it: after "no pain", or after a doctor cleared
+     * the first, the same words are a new report, and have to count. Fails with `full` when the runner already holds `max`.
+     * `restored` is for a check-in that was saved before, so it is never taken for a repeat.
      */
-    async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }, { max = Infinity } = {}) {
+    async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }, { max = Infinity, restored = false } = {}) {
       uuid(userId)
       at = time(at, 'at')
       const fresh = {
@@ -326,14 +328,12 @@ export const createMemoryStore = ({ now = () => new Date(), idFor = () => random
       if (!users.has(userId) || (fresh.runId && !runs.has(fresh.runId))) throw new StoreError('missing_user')
       const mine = ofUser(checkIns, userId)
       const madeAt = new Date(now()).getTime()
-      // The one saved last, when two fit: the database picks that one too.
-      const twin = mine.findLast(
-        (row) =>
-          madeAt - createdAt.get(row.id) < SAME_CHECK_IN_MS &&
-          Math.abs(Date.parse(row.at) - Date.parse(at)) <= SAME_CHECK_IN_MS &&
-          Object.keys(fresh).every((field) => row[field] === fresh[field]),
-      )
-      if (twin) return copy(twin)
+      const last = mine.at(-1) // the map keeps them in the order they were saved
+      const isRepeat = last && !restored && last.clearedAt === null &&
+        madeAt - createdAt.get(last.id) < SAME_CHECK_IN_MS &&
+        Math.abs(Date.parse(last.at) - Date.parse(at)) <= SAME_CHECK_IN_MS &&
+        Object.keys(fresh).every((field) => last[field] === fresh[field])
+      if (isRepeat) return copy(last)
       if (mine.length >= max) throw new StoreError('full')
       const id = newId(checkIns, 'check-in', userId, runId, at)
       const row = { id, userId, ...fresh, at, clearedAt: null }

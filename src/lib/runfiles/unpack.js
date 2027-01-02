@@ -1,6 +1,6 @@
 import { ImportError, MAX_FILE_BYTES } from '../../../shared/import/limits.js'
 
-const isGzip = (bytes) => bytes[0] === 0x1f && bytes[1] === 0x8b
+export const isGzip = (bytes) => bytes[0] === 0x1f && bytes[1] === 0x8b
 
 /** Unpacks gzip when the bytes are gzip. It stops at the size limit, however much more a small file would become. */
 export async function unpack(bytes, most = MAX_FILE_BYTES) {
@@ -34,4 +34,19 @@ export async function inflate(bytes, format, most = MAX_FILE_BYTES) {
     at += part.length
   }
   return whole
+}
+
+/** The first bytes of what is packed, as many as `least` or all there are. `bytes` may be the beginning of a longer file. */
+export async function beginning(bytes, format, least) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format)).getReader()
+  const parts = []
+  let size = 0
+  while (size < least) {
+    const part = await reader.read().catch(() => ({ done: true })) // it ends in the middle
+    if (part.done) break
+    parts.push(part.value)
+    size += part.value.length
+  }
+  reader.cancel().catch(() => {})
+  return new Uint8Array(await new Blob(parts).arrayBuffer())
 }

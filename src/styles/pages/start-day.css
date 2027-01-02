@@ -1,0 +1,24 @@
+/* "When does week 1 start?": on the card of a kept plan, and on Plan check when a plan is kept. */
+
+.start-day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-width: 34rem;
+}
+
+/* Large text on a phone: the whole date, and the calendar sign, in the width there is. */
+.start-day .field {
+  container-type: inline-size;
+}
+
+@container (max-width: 12.99rem) {
+  .start-day input[type='date'].input {
+    padding-inline: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .start-day .input::-webkit-calendar-picker-indicator {
+    margin-inline-start: 0;
+  }
+}

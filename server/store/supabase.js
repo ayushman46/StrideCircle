@@ -319,8 +319,8 @@ export const createSupabaseStore = ({ getClient }) => {
     },
 
     /**
-     * The same answers again within a minute give the check-in that is already there: a double tap, or a request
-     * sent twice. Fails with `full` when the runner already holds `max`. One function in the database does all three.
+     * The same answers again within a minute give the check-in that is already there, when it is the newest and not
+     * cleared: a double tap, or a request sent twice. Fails with `full` when the runner already holds `max`. One function in the database does all three.
      */
     async addCheckIn({ userId, runId = null, at, pain, area = null, side = null, effort = null, note = null }, { max = MAX_INTEGER } = {}) {
       const [row] = await run(

@@ -124,7 +124,8 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     the recording is held back and not called a ride: it sets no limit, gives no record and no race range, and each of
     those answers says so (`isUnsure` in `leftOut`, `heldBack` on the records, a sentence in `detail`). Five runs, or
     "This was a race" on the run, settle it. A ride slower than these lines, by somebody with few runs, still counts as a run.
-- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, held, beyond, shortKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest }`
+- `safeDistance({ runs, profile, checkIns, nowIso, plannedKm })` -> adds `{ limitKm, held, beyond, shortKm, longestKm, longestRunId, longestAt, longestUtcOffsetMin, basis, planned, rest, painKm }`
+  - `painKm` is the distance for today while pain asks for short runs (`shortKm`) or easy ones (`limitKm`), else null.
   - Longest single run in the last 30 days (as shown: rounded down to 10 m), plus 10%, rounded DOWN to 0.1 km. `basis`: 'runs'|'declared'|'none'.
   - **One step a week** (`weekHold` in `safe.js`, `held: true`). When the longest run went up in the last 7 days the limit does not go
     up with it again: it is 10% past the longest run from before those 7 days (from 30 days before the new longest run on), or the longest run already done,
@@ -145,13 +146,17 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     100%. So it is a link for any jump past 10%, not a steady climb, and no text may say that risk grows with every step. A run
     1 to 10% longer had 19% more, which could be chance, so staying within 10% is not shown to be without risk. 1,117 of the 1,311
     overuse injuries came with no jump past 10%. The size of our levels below (10, 30, 100%) is the study's; what to do at each is ours.
-  - The sentence in the answers is "A bigger jump was linked with more injuries in one large study." It means a jump past 10% and overuse
-    injuries, and may not be made stronger. Caveat says it is a guide, not a guarantee, and ends "It knows your runs, not your health."; in an answer not to run this is with the working, see "After pain". A recording held back as too fast to place is named with how to settle it, as on Race and Records: "If it was a race, open it and choose “This was a race”."
+  - The sentence in the answers is "Runs more than 10% longer were linked with more overuse injuries in one large study." It may not
+    be made stronger. Caveat says it is a guide, not a guarantee, and ends "It knows your runs, not your health."; in an answer not to run this is with the working, see "After pain". A recording held back as too fast to place is named with how to settle it, as on Race and Records: "If it was a race, open it and choose “This was a race”."
   - Pain sets the answer by its stage, see "After pain" under `painPattern`. Stage `rest` sets `rest: true`: the headline says
     not to run and the UI hides the distance. `wait: true` is pain at stage `short` with no run in 30 days: there is nothing to
     start on until it has gone, so nothing asks for a first run.
   - On the day after the longest run of the 30 days the headline gives the sum and not a distance for today: "The 10% guide gives
     33.0 km for one run. It does not tell you how soon." The study behind the guide is about how far, not how soon.
+  - For the 7 days after a jump (`recentJumps`, what the week's `recover_from_jump` goes by) the headline says what the week and the plan
+    say: "You took a big step in the last 7 days. Keep today easy, and well inside 20.0 km." A plan inside the limit gets "8.0 km is inside the
+    limit, but keep it easy.", one past it "... is too far today: keep it shorter and easy." The limit itself does not change. Pain, a
+    stop and a break keep their own headline, and so does a race far past the limit.
   - Past a marathon (`beyond: true`, the longest run plus 10% is more than 42.2 km) the figure is a sum and no limit, for a
     runner with an account and for a visitor's typed number alike: "Your longest run plus 10% is 68.5 km. This guide cannot
     say if that is safe." The caveat opens with "The study behind this guide was of ordinary training runs. It says nothing
@@ -253,7 +258,8 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
     **Time alone never ends sore pain or pain at level 3.** The answers say "do not run until", and no number of days is what that waits
     for. Before, sore pain gave a distance on day 8 and pain that stopped a run on day 15, without a word from the runner. Both stay at
     `rest`, however old, until a check-in without pain. A pattern is judged at every report, over the 21 days up to it, so a later
-    report of less pain cannot take it back: no report of pain ever gives a longer distance than saying nothing. When the pain is more
+    report of less pain cannot take it back: no report of pain ever gives a longer distance than saying nothing. For the same
+    reason a rise to sore is judged against any lower report of an earlier day, not against the worst of that day. When the pain is more
     than 7 (sore) or 14 days old (`care.overdue`) every answer adds "You have not told us since that day that it has gone." and "If
     somebody has seen it already, go by what they told you.", and when nothing was said about that place for as long (`care.ask`) the
     answers ask: "Do not run yet. First tell us how your left knee is now." on Today, "How is your left knee now?" on the pain card. Today and Plan
@@ -279,7 +285,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
       feel like it." only when no pain asks for care. We do not know what a walk does to a pain, so none is offered then.
     - Until a clinician has decided, the stricter reading holds for what "a check-in without pain" settles:
       - After pain at level 3 (made me stop, or a pattern) it counts only from the runner's next day on, by the clock of
-        their newest run. One made the same day changes nothing, and the words promise no more: while that pain is from
+        their newest run, or of their device (`profile.utcOffsetMin`) while no run is recorded. One made the same day changes nothing, and the words promise no more: while that pain is from
         today the answers end "If it has gone tomorrow, check in without pain." and Today says "..., or until it has gone
         and you have checked in without pain, tomorrow at the earliest." After a same-day "None" the pain card, the week and
         the plan say "You checked in without pain today. After pain like this, the same day is too soon to count, so do not
@@ -303,7 +309,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
       unbroken run it says "..., so this can wait. Once you are running as usual again, run 5 km or further ...".
   - Pain in a named place says "a physiotherapist"; with any pain of the last 3 weeks in no named place, "a doctor or a physiotherapist".
   - `runsBefore: [{ runId, startAt, utcOffsetMin, distanceM, longestBeforeM, jumpPct }]`
-  - `see_physio`: same area with pain >= 1 on 3+ separate days within 21 days, or 2+ days rising to >= 2, judged at every report, over the 21 days up to it so that a pattern does not come apart as its first day gets older; or pain 3 on any day. Both until a check-in without pain.
+  - `see_physio`: same area, or no area given, with pain >= 1 on 3+ separate days within 21 days, or a named area at >= 2 after a lower report of an earlier day, judged at every report, over the 21 days up to it so that a pattern does not come apart as its first day gets older; or pain 3 on any day. Both until a check-in without pain.
   - `runsBefore` (empty when that place was last reported more than 35 days ago): runs in the 7 days before it first appeared, each with its jump over the then 30-day longest.
 - `weeklyAction({ runs, profile, checkIns, nowIso })` -> `{ kind, headline, detail }`. One thing only. Order: medical_stop, see_physio, ease_pain, recover_from_jump, start_short, add_easy_run, stretch_long_run, test_effort, keep_going.
 - `simplePlan({ runs, profile, checkIns, nowIso })` -> `{ days: [{ dateIso, kind: 'rest'|'easy'|'long'|'quality', km, note }], note }`. Next 7 days. No run above the sensible limit. Based on the last 4 weeks' frequency (2 to 5 runs). No quality or long run while pain is active, see "After pain"; `{ status: 'stop', days: [], headline, detail }` after a yes to chest pain.
@@ -322,7 +328,7 @@ Plain words, no exclamation marks, never a diagnosis, never "prevents injury".
 A plan written somewhere else is pasted in and checked before it is run. Two pure files, kept apart, and one file of words:
 
 - `shared/engine/plan-read.js`, `readPlan(text, { unit, dateOrder, beside, m })` -> `{ text, rows, lines, unit, needsUnit, needsM, needsDateOrder,
-  needsWeeks, needsBeside, beside, countdown, restarts, cut, rests }`. It only
+  needsWeeks, needsBeside, beside, countdown, restarts, missing, twice, cut, rests }`. It only
   reads. A row with `dist` is a run (`week`, `pos` 0 to 6 or null, `when` for a dated plan, `unit`, `race`, `notes`); a row with
   `dist: null` was not checked and `why` says why (a time, repeats with no total, several parts, not a run, no distance). Nothing is
   guessed: a bare number has `unit: null` and `needsUnit` until the runner answers, and `12/03` is placed by the order of the lines
@@ -336,42 +342,97 @@ A plan written somewhere else is pasted in and checked before it is run. Two pur
   (`needsWeeks`). One distance beside each week, with no word
   that says what it is, may be the long run or the whole week: the page asks (`needsBeside`). `at` of a row is where its distance stands
   in the text as it was pasted, so a changed distance leaves every other character alone.
+  A run must not be read shorter than it is, and never longer. A total beside a part ("5 km threshold, total 7 km") is the run;
+  beside a run that names no part, or as large as the week, or with "volume" or "mileage", it is the week's. Where it may be
+  either, the row is not checked. Laps are not multiplied ("3 laps of 4 km" is not checked, "3 laps of 4 km, 12 km" is 12). Parts are never added: "2 km warm up, 5 km
+  tempo, 2 km cool down" is not checked, and the page asks for the total, because such a line may hold the whole as well, or the week.
+  A distance before them is the whole run ("10 km tempo: 2 km warm up, 5 km at pace"); if they come to more, it is not checked.
+  The last look at every day is `doubtOf`. It only ever takes a distance away: a tempo with its warm-up beside it, two parts of one
+  session, repeats after a run, "18/20 km", a drive.
+  A word in a language we do not know with 1, 2, 3 behind it, line after line, is a heading (`countedHeads`): a week where the same days
+  come back under each, and else only its number is dropped. The name of a race is a race only with a day, a date, a week, a distance or the word
+  "race" beside it ("Pune Half Marathon 2027" at the top of a page is not). A race that is not one would hide every jump after it.
+  A warm-up or a cool-down on a line of its own takes away only itself, what stands between the two, and the hard run right beside it
+  (`partsIn`): never an easy or a long run above or below. A sentence over two lines is joined (`joinWrapped`). "Goal race: ..." is no
+  run, unless it is alone in its week, and the last run before it is then training. "T 3, W 5, Th 3" are days only where the days go up along the line
+  and can be read in one way (`letterDays`). "Long run every Sunday" above weeks of one distance gives their day.
+  Calendar text that is pasted goes the same way as a calendar file (`readCalendar` in `src/lib/planfile.js`), one line for each event with its date.
+  `missing` ('times' or 'groups') says why nothing could be read, and `twice` is half of a text that holds one plan two times.
   A plan copied out of a chat or a mail is read without what the app put around it: the stamps with their dates, times,
   names and phone numbers, notices such as "You deleted this message", the head of a mail and its ">" marks
   (`fromChat`). A stamp says when a message was sent, so it is never the day or the distance of a run. Once a stamp is certain, all up to
-  the colon is a name, whatever it says ("Week 5 Crew", "Coach 10K"). What others tell or ask there ("Did 5 km today",
-  "Can I do 10 km instead?", a distance from somebody who names no day while another sender does) is shown as not
+  the colon is a name, whatever it says ("Week 5 Crew", "Coach 10K", and "Week 3" where it stands before every message).
+  Phone numbers in signatures and links go as well. What others tell or ask there ("Did 5 km today",
+  "Can I do 10 km instead?", "Sunday 14 km is too much for me", "5k on Saturday was a PB" from somebody
+  other than the sender of the plan, a number from somebody who names no day while another sender does) is shown as not
   checked. "04/01/2027, 18:00 - Hyde Park:
   8 km" may be a calendar, so such a stamp is dropped only where the rest of the text shows that it is a chat.
   A distance that belongs to someone or something else is never a run. Two groups, names or levels side by side (on a line, in the
   columns of a table, or as two plans under "Half group" and "Marathon group") are all listed as not checked, because nobody says which one is
   the runner's. So is what follows a condition ("If missed, 10 km on Sunday"), a second thought ("make it 11 miles"), a likeness ("same loop
-  as 11 miles"), a distance that is added ("+2 km"), laps of a length with no sum ("2 loops of 6 km"), and "Next week: 16 km" under a week whose runs have
+  as 11 miles"), a distance that is added ("+2 km"), and "Next week: 16 km" under a week whose runs have
   days. Each of these needs proof in the text itself: the word must stand right before or behind the distance, a heading of a group must
   hold nothing but words of groups, races and plans, and only two such headings with the same weeks or days make two plans. One word such as
   "group", "same" or "if" beside a run never takes the run away. A seeded test puts such words into plans whose runs are known.
 - `shared/engine/plan-check.js`, `checkPlan({ runs, longest, unit })`. The site's one rule, with safe.js's own sums (`limitFrom`,
   `planLevel`, `MARATHON_KM`): each run against the longest single run of the 30 days before it, plus 10%. The typed longest run
-  counts as done the day before the plan's first week; runs of the plan count as done as written. Distances stay in the runner's
-  unit, so 10 miles plus 10% is 11 miles. `flags` are runs past the guide; a run marked as a race, or the plan's last run, goes to
+  was `ago` days before the plan's first week (see "The day of the longest run"); runs of the plan count as done as written. Distances stay in the runner's
+  unit, so 10 miles plus 10% is 11 miles. `flags` are runs past the guide; a run marked as a race, or the plan's last run where its words do not say that it is training (`training`), goes to
   `races` instead and is never called a mistake; past a marathon a run is `beyond` and not judged; with nothing in the 30 days
   before it a run is `unguided`. `fit` is the plan with each flagged run brought down to its guide, in order (a smaller run lowers
   the guide after it); no run is made longer, none is added, a race keeps its distance. A week with no days gets its longest run
   last. `tests/engine/plan-check.test.js` compares every day of 300 invented plans with `safeDistance` for the same history.
+  A flagged run also carries its size: `over` (the distance past the guide), `level` (the band of the study, from `planLevel`: over 10 to
+  30%, over 30 to 100%, over 100%) and `near` (past by no more than 0.1, the step the guide is rounded down to, and in the lowest
+  band). None of them decides what is flagged: a test counts the flags again by the plain rule in every shape of plan.
+- The answer is one run, then the rest (`verdictOf`, drawn by `src/components/PlanVerdict.jsx`). The run named first is the first in
+  time and not the largest: the runner meets it first, and the size of each later jump counts on the earlier runs being done
+  as written. A `near` run does not lead while another run is further past, but it is then named right under the headline, and
+  so is the largest jump when it is another run. Every other run is listed once, by size, under the bands of the study. The `near`
+  group is ours, and says so. Clay ground is for over 30%, an edge of clay for over 10%, a plain edge for `near`. The order is never called a ranking
+  of risk: the study does not give one. The answer says that it starts from the runner's own number.
+- The day of the longest run. "Past 30 days" does not say when, and a run that was 29 days old when the plan began must not count for 30 days
+  more. `needsAgo` checks the plan with that run one day and 30 days before it. When the two differ the page asks (`WHEN`: up to 7, 14, 21 days, or
+  longer) and gives no answer before that; the oldest day of the choice is used. With the plan's first day known (`daysOf`), the days are the real ones: a run typed
+  20 days before the start is at least 20 and up to 50 days old by then, an answer that is younger than that is not taken, and another first day asks again. The same question is asked for the run before week 1 in a plan under way,
+  unless run files give the day. Where that run no longer counts on the day of the
+  plan's first run, there is nothing to build a distance on, so none is given: not on the page, not in a changed plan, not in the file (`fitState` 'none'). A run that is past the
+  guide even from the last day is still flagged, as `old`, in words without a guide. In a plan under way the answer is then the easy restart (`back`). A new distance or another plan clears the answer. For the
+  break of 14 days the run still stands on the last day, because others may have followed it. In a plan under way, where two weeks with no run are possible between it and the first run of
+  the plan and the answer changes with them, the page asks how long before week 1 the last run was (`asksNear`, `startLast`). An answer that leaves them possible ends the run.
+- A run with nothing to compare with is never under a good headline: without a run past the guide it is the headline, and beside one it is
+  named right under it.
+- What a change costs (`costOf`) stands before the changed runs and before their copy button: the longest run before the race, from and
+  to, and the race against it, changed and as written. When the race, or a last run that may be one, is then past the guide
+  (`open`), the title says so, the changed plan is not called a fit, and the page names what a runner can do: talk to whoever made the plan, a later race, a shorter one.
+  Past the guide by 5% of it or less (`SMALL_STEP`) the page says the plain number in one sentence, with no list and no such title. The 5% is our own choice of
+  words, from no study: the flag, the shaded bar and the rule are the same.
+- The page is short, and nothing that a runner decides by is left out of it. In sight: the run to look at first with its size, what the guide is, that the answer starts from the runner's own number and does not make the plan wrong, how many others there are (and
+  the race, which the drawing shades too), the bars, what the changes cost, what is not checked and what to do when something hurts. One line with its number each:
+  the other runs by size, the runs that would change (after three, or all where they do not make the race fit), and the lines we read without a doubt. A line that was
+  not read, or read with a note, stays in sight. On paper every drawer is open (`print.css`). A plan that arrives in one piece gets a short box, and one being typed
+  does not move. On a phone the box says that the answer is there; nothing scrolls by itself. The example plan is one that can be put right.
+- A kept plan that is opened again folds the questions that were answered before ("Weeks 1 to 5 answered"), and never while run files are in the page, a day does not
+  fit, or for a week where we gave something else than the plan. A shared plan shows nothing but its one question until that is answered,
+  and the header of a page that was opened from a shared link has no sample button (`PublicLinks` in `Shell.jsx`).
 - `src/lib/plancheck.js` makes every sentence from that one result: headline, lists, the words of each bar and the copied text
   `planWithChanges(check)` is the runner's own text with only the distances of `fit` put
   in at their `at`: pasted back in, it must have no flags (tested in every shape)
   (`tests/web/plan-check.test.js` reads the drawn page and fails when two of them differ, or when a word such as "safe" appears).
 - `src/lib/planfile.js` turns a chosen file into that text, in the browser: CSV and text as they are, a calendar (.ics) as one dated
   line for each event that names a distance or running. PDF, Excel and Word files are refused with what to do instead.
-- `src/lib/runfiles.js`, `runsFromFiles(files)` -> `{ runs, skipped }`, reads exported run files in the browser (Plan check uses it, see `planfill.js`):
+- `src/lib/runfiles.js`, `runsFromFiles(files)` -> `{ runs, skipped }`, reads exported run files in the browser (Plan check uses it, see `planfill.js`, and so does `/my-runs`):
   FIT, TCX and GPX, the same gzipped or in a zip file, and the `activities.csv` of a full export. Nothing is sent. The FIT, TCX and number rules are those of
   a linked watch: `shared/import/`, which needs no Node, and which `server/import/` adds unpacking to. The readers are fetched when a file is
   chosen. Only activities that say they are runs count, and everything left out is in `skipped` with a sentence. The table is read only when
   its own numbers prove the unit of its distances. A GPX file seldom says how far the run was: then it is worked out from the middles of each
-  15 seconds (`smoothDistance`), never more than every step added up, and the run is marked `fromPoints`. Limits: 15 MB unpacked and 400,000 points a file, 500 files, no DOCTYPE, no zip in a zip.
-- `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is sent or put in the address, and nothing is
-  stored unless the runner asks for it
+  15 seconds (`smoothDistance`), never more than every step added up, and the run is marked `fromPoints`. Limits: 15 MB unpacked and 400,000 points a file, 500 files
+  of each choice, no DOCTYPE, one zip in a zip. The start of each file is read before anything else (`runfiles/start.js`), so a limit leaves out the oldest. All of it runs in
+  a worker from the site's own address (`runfiles/worker.js`, allowed by `script-src 'self'`), and in the page where that fails. `asks` is what a file leaves to the runner
+  (`FileQuestions.jsx`): whether a GPX or TCX file with no sport was a run, and the unit of Garmin Connect's Activities.csv. That table gives days and distances, and a time only
+  where it is written with seconds: some exports round it to minutes.
+- `src/pages/PlanCheck.jsx` keeps everything in the page's own state. Nothing typed is sent, or put in the address of the page, and nothing is
+  stored unless the runner asks for it. A plan is in an address only in a link the runner makes (`planshare.js`, below)
   (`tests/e2e/plan-check.e2e.js` watches the network and every store). The only request is for a signed-in runner: the answer Today
   already asks for, to put their own longest run in the box. A runner who is stopped gets the notice and no distances. Weekly totals
   are not judged, and the page says why.
@@ -391,12 +452,16 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   (`src/components/PlanFiles.jsx`). `started` is the day the plan's first week began: asked for, or `starts` of `readPlan` when the plan
   has dates. Weeks are seven whole days from there, counted in calendar days, so a clock change moves nothing. A run belongs to the day
   it began on the runner's own clock; with no time zone in the file it is the clock of the device, and the page says so. A week gets its
-  longest single run, rounded down. A week with no run in the files gets no answer, never "No runs" and never "As planned".
+  longest single run, rounded down. A week with no run in the files gets no answer, never "No runs" and never "As in the plan".
   Such an answer also carries the runs themselves (`first`, and `runs` as `[day, metres]`), as few as the check needs (`few`), and
-  `checkPlan` gets them as `real`: they count on their own days and not as one run on the plan's long run day. A typed answer has
-  none, and stands on the plan's day. A distance the runner changes keeps the days. Metres are kept and turned into the unit of the
+  `checkPlan` gets them as `real`: they count on their own days and not as one run on the plan's long run day. Of a typed answer nobody
+  knows the day. It counts for 30 days from the first day of its week. Where its day decides whether the time up to the next run is a break, the day of the last run is asked
+  for (`openGap`), and "I am not sure" means no distance. Between two weeks behind, the longest gap it can leave counts (`whatWasRun`). A distance the runner changes keeps the days. Metres are kept and turned into the unit of the
   plan each time, so a change of unit cannot turn 11 km into 11 miles. Files read later are joined to what was kept. Runs from before a
-  14-day gap inside the 30 days before the plan do not count, and the page names the one it left out. With the day known, today counts
+  14-day gap inside the 30 days before the plan do not count, and the page names the one it left out. A number the runner typed can be that run: then it does not count
+  either (`startLost`, kept with the answers). One that is longer than every run of the files is another run, on a day of its own (`runsWith`): it never takes the day of one of theirs. Which runs count is decided in one
+  place, `whatWasRun`, for the page, the card, the copied text and the file; a week begins on the weekday the plan began on (`dayOnCalendar`), there and in `openGap`. With no start day the weeks are
+  taken to begin on a Monday. Where any other weekday gives less (`isLess`, `beganOn`), for the answer or for a change further ahead, the page asks for the day and gives no answer until then. Where none does, nothing is asked. With the day known, today counts
   too (`onRealDays`): the next run is never before today, and with whole weeks lost the rest of the plan moves along. When the chosen
   week does not fit the calendar, `dayNotice` says so, and when the week before it has not begun there is no answer at all.
   One rule keeps an answer from outliving what it was about (`standing`, `planNow`): each answer, typed or from files, carries its unit and
@@ -408,10 +473,26 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   readings stands. A unit written in the box ("9 mi") always counts. The page keeps what was typed and works the rest out from that, so going
   back and forth loses nothing. The start day comes from a column of dates only when it is certain (`starts.is`): "Week ending" is the last
   day of its week, when it is a Saturday or a Sunday; a Saturday or a Sunday under "Date" or "Week" could be either, and the page asks.
+  A plan with no dates of its own may say it in words ("Plan starts Mon 4 Jan", `startSaid`). Two days, a day that could be 4 January or
+  1 April, or another weekday than the date has give no start day. Every word of that line must be a known one, so the start of an
+  injury, a job or a race is never taken. Where only some lines have a date, each of them must fall in its week by that day.
+  Greetings, strength and rest are left out of the lines that were not checked (`isQuiet`).
+  The name of a row (`id`) holds its line, week and day, because the runner's corrections are kept by it: one that fits no row any more
+  counts nowhere, is in `check.lost`, and the page says so (`src/lib/planedits.js`, also for names of older versions).
   The day a plan without a year gives is held (`heldDay`) while the plan is under way, so the clock does not change it.
   `tests/web/plan-fill.test.js` compares 1,500 invented runners with a simple count by date, and 400 more who change the plan, the day, the
   unit, the week and the clock in between. The runner's own answers win over the files (`withFiles`), and what
   the files say stands beside them. The runs are only in the page's state.
+- `shared/engine/plan-ahead.js`, `changeAhead(given, { kind, week, weeks })`, lays the rest of the plan out again for 1 to 3 weeks away, or a
+  race 1 to 4 weeks later or sooner, and checks it with `checkPlan`. It only moves, repeats or drops whole weeks of the plan: no run is added or made longer.
+  Away: the weeks keep their places, and the answer is the one "No runs" gives once they are behind. Later: a block of as many weeks is done
+  twice, where the least has to be shortened, never further on than the week of the longest run. One week held four times was tried
+  first: a light week held pushes the long runs behind it out of the 30 days. Sooner: the last weeks before the taper (at most 3 weeks) go, so no step of
+  the build is jumped over. These choices are our own convention and the page says so. What does not fit has a `why` and no weeks.
+  `src/lib/planahead.js` (`src/components/PlanAhead.jsx`, one closed line under the answer) makes the sentences and the new plan as text, and
+  offers that text only when `readPlan` reads the same runs back from it. It needs `given` of `buildRest`, which is there only with an answer that has
+  distances, so never for a runner who is ill, hurt or back from a break or an illness. Who is coming back reads why, and when it opens (`waitsWords`).
+  A week away in a plan that names no days can be a break or not (`openGap`), and nobody knows that before: no distance is given after it.
 - `src/lib/plankeep.js` keeps the plan and the answers in `localStorage`, only after "Keep this plan in this browser". How the runner
   feels is never kept. With a kept plan, this part stands at the top of the page.
 - `src/lib/planremind.js` (`src/components/PlanReminder.jsx`) makes a calendar file with a weekly reminder. It is offered only for a kept
@@ -423,23 +504,120 @@ The rest of a plan that is under way (the same page, "Already started this plan?
   event it has. The words avoid "run" and distances, also so that Plan check leaves the event out when it reads a calendar back in.
   The format is tested against RFC 5545. Importing it into Apple Calendar, Google Calendar and Outlook was not tried; a calendar may replace
   the alarm with its own default or tie the time to its own time zone.
+- `src/lib/plancalendar.js` (`src/components/PlanCalendar.jsx`) makes a calendar file with one all-day event for each run from today on, as
+  the plan is written or with the changes the page shows; each event says which. The page has one place to take the
+  plan along (`.plan-take`): the changed text to copy, then the calendar and the link, each folded; under way the weekly reminder too.
+  `longAgo` says so when the first day does not go with the answer about how long before the plan the longest run was. Both files are framed, folded and escaped by `src/lib/icsfile.js`. No answer with distances, no file: not when
+  stopped, told not to run today, ill, hurt, well again after an illness, or after a break, and not before the start with no run in 30 days. A hard session
+  that the answer leaves for later (`leave`) is listed and not in the file. Under way the first day is the page's own `started`, so the answer and the
+  file count the same days; when the next run in the file would be 14 days or more after the last (`lastAt`), there is none. The file is
+  checked on its own (`checkPlan` with `skip` and `real`), on its own days, and never gives more than the page: a run on a day gone by that nobody told us
+  about, and a session left for later, raise no guide and end no break. The same sessions do not count on the page either (`later`). The file ends before the first run after two
+  weeks with no run, or with nothing to compare with. `tests/web/plan-calendar.test.js` holds random files against a model that knows only the rule. A race or last run past the guide is called that on the page and in its event. The first day comes from the plan's own dates (`firstDay`; with no year, the next time the plan is not over)
+  or from `started`, and is asked for otherwise. A run on a day gone by is counted and left out. With whole weeks lost the rest moves along, as in
+  `checkPlan`, and the page says so. Lines not in the file are listed. `UID` is a random name for the plan (`runsId`, kept only with the plan) and
+  the run's place in it, so a newer file has the same ones. The help pages of Google, Apple and Outlook do not say what a second import does to
+  events that are there (looked up on 2 January 2027, not tried), so the page advises a calendar of its own, deleted before the next file. The words never
+  hold a line of the plan. `tests/web/plan-calendar.test.js` reads the file back with `planFromBytes` and expects the same runs on the same days.
+- `src/lib/planshare.js` (`src/components/PlanShare.jsx`) puts a plan in a link, `/plan-check#plan=1kw1b5d6g12...z`, for a club or a friend. A
+  browser does not send what stands behind "#", so no server and no link preview gets it: the page has the same title and description
+  for every link. The link is made from the rows that were read, with the lines the runner put right: unit, weeks, days or dates,
+  distances, races. Never from the pasted text, and never the longest run, an answer, a note or a fitted distance. It is not offered
+  for a plan under way, for the example, or while the unit, the dates, the weeks or the distance beside each week are open.
+  `linkOf` opens each link itself and gives it only when everything `checkPlan` and the headline use is the same there (`basisFor`): the place of each
+  run, its distance, race or not, whether the last run is training, and the number of lines not checked. Else the page says that it cannot, as for a plan with
+  dates whose first run was left out. So the same longest run gets the same answer on both sides.
+  Of a plan with dates the dates are kept. The first day of "Week 1, 4 Jan: Tue 5 km" is not in the link.
+  A link can come from anybody, so `planInLink` takes only that one pattern, up to 2,000 characters, and writes the text
+  itself: nobody can put words of their own in the box. It is not compressed: it is short enough
+  without, anyone can see in the link what it holds, and nothing in it could grow when it is opened. The "z" at the end shows that nothing was cut off. A change in how `write` puts the plan
+  must still be read by `readPlan`, and a new pattern needs a new version number. `SharedPlan` takes the plan out of the address at once
+  and puts it in the history state of the page, so that a reload or Back brings it again, until another plan stands in the box or this one is kept.
+  A kept plan, or a page already in use, stays until the runner presses "Open the shared plan", and what was kept is
+  replaced only by "Keep this plan in this browser".
 - An answer belongs to its week. When the runner chooses an earlier week, the answers that are ahead by that are put aside (`moveWeek`) and
   come back with their weeks: only in this page, on the same day and while the lines up to there are the same. "I have finished week 3" drops them, so
   week 3 is asked about anew. The longest run of the past 30 days and the one from before the plan are two questions, and neither fills in the other.
 - `PlanRest` says each new answer in its own live region. An answer that is already there when that part comes back onto the page (after a
   question about the plan, or once a stop is over), or that only lost a line, is said by the page's `Announce`, which is on the page with a stop and without.
   While the answer is below the window a button at its foot says so; nothing scrolls by itself.
-- "Well again, after being ill": the week of coming back gets no distance, no long run and no hard session in the list, the copied text or a changed
-  plan, and nothing later is measured against its runs. How to begin stands with the headline, above every distance, also after two weeks off.
+- "Well again, after being ill or hurt": only the easy restart of the week of coming back, with no distance, no long run and no hard session. One line says that the weeks after
+  it open when that week is reported: nothing of them is shown, copied or put in a file (`state: 'easy'`). How to begin stands with the headline, above every distance, also after two weeks off.
 - After a week with no run the week that follows goes up one step at most (`checkPlan`), as Today holds its limit. Its hard sessions, by the words
   of the plan, are left for later. A session with no distance is in the list as not checked.
-- A week with no run in a plan that names no days is 8 to 20 days. Then the day of the last run is asked for (`openGap`, `lastRun`), and "two weeks"
+- A week with no run in a plan that names no days, or after a week with a typed distance, is 8 to 20 days. Then the day of the last run is asked for (`openGap`, `lastRun`), and "two weeks"
   is said only when that day proves it. Not sure means no distance. Under two weeks the answer names the day up to which it holds.
-- A signed-in runner whom Today tells not to run gets that answer here too, and no distance (`OwnToday`).
+- A signed-in runner whom Today tells not to run gets that answer here too, and no distance (`OwnToday`, also on `/my-runs`, and
+  the card of a kept plan goes by the same `restOf`). So does a runner who should wait until the pain has gone (`wait`). Until Today has
+  answered for that runner, or when it cannot, the page shows no distance and says so.
+- While a little pain holds the limit of Today down (`painKm`, `painOf`), Plan check, the card of a kept plan and `/my-runs` say so in one line above their answer, with Today's own
+  words and a link to it (`PainLine`). Under way, no run of the week that comes next goes past that limit, hard sessions are left for later and the weeks after it wait, also in the copied text; there
+  is no changed plan and no file. A plan not begun is still checked as it is written, without its changed text or a file. `/my-runs` shows its own limit only when that is the shorter one.
 - The plan can be kept from the first check on. Without that it stays in memory while the site is open (`keepOpen`), and is gone with a reload.
-- "Use these changes in my plan" puts the changed distances in the box, so "As planned" next week means the changed run.
+- "Use these changes in my plan" puts the changed distances in the box, so "As in the plan" next week means the changed run.
+- "As in the plan" counts the plan's distance only where our own answer for that week was the plan. `told` (`toldBy`, `saidOf` in `planrest.js`) holds the longest run
+  we gave for each week ahead, and none where we gave no distance: ill, hurt, after a break, a last day nobody knows, a runner who is stopped, or the week after an empty one, also one that is empty in the plan. Then
+  the next question is "What was your longest run in week 6?", and where we gave a shorter run (`choice`) both distances stand there by name: ours (`done`) and the plan's (`plan`). The plan's counts when the runner names it: it is what they ran. A week of which we said
+  nothing can be as planned: the question names the distance. An answer given a week late for the same week can only make it shorter. In the browser a week ahead without a distance has no entry,
+  like one that was never answered, so the record does not say how the runner felt. A plan kept by an older version has no `told`, and is asked for the distance.
+  The answer says which run is the longest one that counts. `tests/web/plan-said.test.js` checks for 600 invented histories that it is never longer than what the runner said or accepted by its number.
+- A plan kept before it began has its longest run and the age of it already. Once the plan is under way `carried` (`keptplan.js`) takes them for the run from before the plan, and
+  the box says from which day they are. The age is asked for again when the plan began too late for it, and a run over 30 days old by then is not taken.
+- Two weeks with no run that are still ahead in the plan are a break too: `checkPlan` with `from` compares nothing after them with a run from before them.
+- "Two weeks with no run" is said only where it is certain (`isSureBreak`). Of a week with one typed distance nobody knows the day, so a break that is only possible counts like one and is called possible.
+- After midnight the page and the card take the new day within a minute, and ask again how the runner is (`useNewDay`).
+
+The card of a kept plan at the top of the front page (`src/components/KeptPlan.jsx`, words and weeks in `src/lib/keptplan.js`):
+
+- It asks how each week that passed went, one after the other, then how the runner is now, and gives one answer about the week that comes next. It reads
+  and writes the record of `plankeep.js` and has no sums of its own: `buildCheck`, `planNow` and `buildRest` answer, as on Plan check.
+  `tests/web/kept-plan.test.js` draws Plan check for 400 invented plans after the card's taps and compares the two.
+- The week comes from the day the plan started (`weekNow`). The day is asked for when the
+  plan is kept (`StartDay.jsx`), and on the card for as long as nobody has said it. It is one value, `started` (with `held` for a day out of the plan), wherever it is
+  typed: when keeping, on the card, for the run files or for the calendar. It may be a day to come. Plan check opens a kept plan on that week too (`openedAt`),
+  and follows the calendar until the runner chooses a week. When run files have runs in weeks that are said to be ahead, it gives no answer until one of the two is changed
+  (`filesNotice`). With no day, and a week that the runner once called next, it is counted from `since`, the day on which the runner last said
+  which week comes next, which `keep` writes. That is a guess. The card has a button "Not over yet" then, and when only one week has gone by; it holds for that day (`still`). Opening the card changes nothing that is kept.
+- The answer shows this week: its runs, the longest run we count, and how to begin after a week off. What is about later weeks, and how the guide is made, is in a drawer under it. While a plan is kept, the
+  made-up distance in the front page's own box is left out (`hasOwnPlan` in `Landing.jsx`): it would read as the runner's.
+- Ill, hurt, or back after a break: no distance, also not the planned one. A signed-in runner who is stopped gets no card, and one whom Today tells
+  not to run gets that answer. Nothing is shown before the account is known.
+- After the last week only that week is asked about. "Check your next plan" opens an empty Plan check and deletes nothing: the finished plan goes when the next one is kept (`isForNext`). It hands over the longest run of the past 30 days where the
+  answers and the days prove it (`longestKnown`, `openNext`).
+- Before the plan begins, and in its first week, the card says what the first check says (`firstLines`): a run past the guide with the distance that fits, and no distance
+  where there is nothing to compare with.
+- "I have finished week N" and "Use these changes in my plan" name what they did and offer "Undo", until the next such press or until the card is left.
+  A new start day takes the plan back to the week of that day when it was further on.
+- While the card gives no distance because the runner is ill, hurt or back after a break, the made-up runner and the worked plan under it are left out (`onQuiet`).
+- Two tabs: whoever writes first compares what is kept now with what they read (`revision`). When it is not the same they write nothing and take over what is there
+  (`useOtherTabs`: the `storage` event, and a look when the tab is shown again), and say so in a line. Plan check writes only after something the runner did, never because it
+  was opened or a day went by. A plan that was typed and not kept stays in its tab.
+- The HTML of the front page cannot know of a kept plan. `makeRoom` (`src/lib/keptkey.js`, called by `main.jsx`) keeps room for the card before React takes
+  the page over, mostly before the first paint, and `KeptPlace` holds it until the card is there. With scripts later than the first paint the page moves
+  once, before its buttons can be pressed, and not at all for somebody who scrolls, types or presses. The heights are in `landing.css`: when the card
+  grows, measure again (`tests/e2e/kept-plan.e2e.js`). A visitor without a plan gets none of the card's script.
 - "“m” in a plan" may be miles, minutes or metres: the page asks (`needsM`). With lines that could not be read, no headline says that
   the whole plan is inside the guide.
+
+### Your own runs (`/my-runs`, public, no account)
+
+A runner chooses the files their watch or app exported and gets the engine's answers in the browser. There is no second rule anywhere in it.
+
+- `src/lib/runfiles.js` with `{ whole: true }` also gives `facts` for each run: what `shared/import/run.js` makes of the same bytes for a linked watch.
+  `tests/web/my-runs.test.js` puts the same files through the server's import, store and routes and compares Today, Records and Race.
+- `shared/runs-window.js` says which runs Today and Race look at. `server/lib/runner.js` and `src/lib/myruns.js` both use it.
+- A GPX file or a table gives a distance and no time over a distance: neither says when the watch was paused. With no other files the
+  page leaves out records and the race range and says why. Weather is not asked for, since that would send places, and the page says so.
+- "How are you now?" comes before any distance or time. "Still ill, or something hurts" takes all of them away. The answer is not stored.
+  "Ill", here or on the card of the front page, stays in the page's memory for that day (`sayUnwell`): that card stays without a distance, and Plan check opens with the notice alone until the runner says something else. A signed-in sample runner who is stopped, or told not to run on Today, gets the notice alone, as on Plan check.
+- `stride-runs` in `localStorage` holds what [DATA.md](DATA.md) says, only after the tick. Kept runs have no heart rate and no climb, so with one of them
+  in the last 90 days the race range waits for the files.
+- `src/lib/counted.js` says which recordings count, here and for files opened in Plan check. Only those, and the races the runner named, are handed over.
+- No sentence says that the runner has no runs in the last 30 days: the page says what it found in the files, and that it may be incomplete when one was not read.
+- Tabs share `stride-runs`: each reads it before it writes and listens for `storage`, so no run is lost and "Remove" in one is not undone by another.
+- `src/lib/handover.js` carries the runs to Plan check in the page's memory. They stand there until they are removed on either page.
+  Sent just now, their longest run comes before one typed earlier; what is typed after that stays.
+  Where the plan has dates, the day of that run answers "How long before the plan was that run?" (`whenBefore`). Without dates the page asks, and names the day.
 
 ## Store (`server/store/index.js` -> `getStore()`)
 
@@ -467,7 +645,7 @@ claimSync(connectionId, nowIso, minIntervalSec) -> boolean                      
 upsertRuns(userId, runs) -> { added, updated } getRun(userId, id) updateRun(userId, id, patch) deleteRuns(userId, ids) deleteRunsByProvider(userId, provider)
 listRuns(userId, { sinceIso, beforeIso, limit, outline })                                  // newest first. outline: only what the records need
 listRaceRuns(userId)                                                                       // marked races, and any copy that started within 6 minutes
-addCheckIn(row, { max }) -> the check-in                                                   // the same answers within a minute give the one already there. Fails with `full` at max
+addCheckIn(row, { max }) -> the check-in                                                   // the newest one, not cleared, with the same answers, within a minute: that one again. Fails with `full` at max
 listCheckIns(userId, { sinceIso, beforeIso, runIds }) deleteCheckIn(userId, id)
 clearCheckIn(userId, id, atIso) -> the check-in or null                                    // sets clearedAt once, and only on a 'chest' check-in
 savePrediction(row, { slack }) -> boolean                                                  // saved only when it differs from the last one for that distance
@@ -586,7 +764,8 @@ account id. The nightly job deletes finished windows. An IPv6 address counts as 
 | `export` | runner | 10 downloads an hour | Allows. The largest answer there is: every run, read a page at a time. Each one also counts as a read. |
 
 A runner can hold 2,000 check-ins. After that `POST /api/checkins` answers 409 `check_ins_full`. The same answers sent again within a
-minute, by a double tap or a retry, are answered with the check-in already saved. Both rules are one function in the database
+minute, by a double tap or a retry, are answered with the check-in already saved, but only when that one is the newest and nobody has
+cleared it. A yes to chest pain after a doctor cleared the first, or sore after "none", is a new report however soon it comes. Both rules are one function in the database
 (`sc_add_check_in`), which lets one runner's check-ins in one at a time.
 The database gets 8 seconds for each answer, and a read that ran out of time is not tried again.
 
@@ -805,17 +984,31 @@ Brands that send no history make the two sign-up questions essential.
 - Logs never contain tokens, codes, health values, names or full callback URLs.
 - One request exports everything; one request deletes everything.
 
+## Who may see a distance without an account
+
+Plan check, the front page and `/my-runs` give distances to anybody, so they have to know that nobody here was told to stop. `useStopState` in
+`src/lib/queries.js` says which of three it is:
+
+- **Nobody has been signed in on this browser.** The page works at once, and goes on working when our server cannot be reached.
+- **A runner is signed in.** The stop that came with the account, or the newer one, decides.
+- **Nobody can say** (`unsure`): the browser has had a runner (the note of `src/lib/known.js`, see [DATA.md](DATA.md)) and `/api/me` has not
+  answered, or the stop, or for a plan or the runner's own files Today's answer, is being asked for again. No distance, no time and no kept plan is shown, and the page says why (`Unsure.jsx`).
+
+After a check-in is saved, removed or cleared, the other open tabs of the browser hear "ask again" (`src/lib/tabs.js`) and drop what they show until the
+new answers are in. A tab that comes back into view asks again however new its answers are. A phone and a laptop do not hear each
+other: there the four-minute timer and the look on return are all there is.
+
 ## The front page in the HTML
 
 Every page is drawn in the browser by its scripts, from one empty page. The front page is the exception, where the site has only the
 sample runner: a visitor reads it straight from the HTML, before any script has run.
 
-- **The build** (`vite.config.js`, `drawnFront`) leaves `app.html`, the empty page, `front.html` and
-  `plan-check.html`. Built with `STORE=sample` in the
+- **The build** (`vite.config.js`, `drawnFront`) leaves `app.html`, the empty page, `front.html`,
+  `plan-check.html` and `my-runs.html`. Built with `STORE=sample` in the
   environment, `front.html` holds the front page as HTML (`src/front.jsx` draws it with `react-dom/static`), a link to its stylesheet and
   to its scripts. Built with any other `STORE`, `front.html` is a copy of `app.html`: what the page says then depends on `/api/me`.
   `plan-check.html` is the empty page with a title, description, picture and address of its own (`PLAN_CHECK` in `src/lib/site.js`),
-  because a chat or a search engine reads the HTML without running a script. The body is still drawn in the browser.
+  because a chat or a search engine reads the HTML without running a script. `my-runs.html` is the same for `/my-runs` (`MY_RUNS`). The body is still drawn in the browser.
   There is no `index.html`, because Vercel would serve it at `/` without looking at the rewrites.
 - **The worked plan** on the front page is an invented plan, read and checked by the real code (`src/lib/planexample.js`). The build works
   it out and puts only the finished words in the page (`planExample` in `vite.config.js`), because the reader of plans is larger than the
@@ -823,7 +1016,7 @@ sample runner: a visitor reads it straight from the HTML, before any script has 
 - **The host** gives `front.html` only at `/`, and only to a request without a `__Host-sc_session` cookie: `vercel.json` (`missing`), and
   `server/serve.js`, which also falls back to `app.html` when the page was built for another `STORE` than it runs with. Nobody without
   that cookie is signed in, so nobody who is signed in, or was told to stop running, is shown the made-up runner's distance.
-  Both hosts give `plan-check.html` at `/plan-check`, to everybody. Every other address, and everybody with the cookie at `/`, gets
+  Both hosts give `plan-check.html` at `/plan-check` and `my-runs.html` at `/my-runs`, to everybody. Every other address, and everybody with the cookie at `/`, gets
   `app.html`.
 - **The browser** (`src/main.jsx`) finds the page drawn and lets React take it over (`hydrateRoot`), starting from the answer the page was
   drawn with: nobody signed in, linking not open (`assumeStranger`). `/api/me` is still asked and wins; when it agrees, or cannot be
@@ -869,8 +1062,8 @@ Rules that come from phones:
   the left, right and bottom. Anything new that is fixed to an edge must do the same.
 - Back and Forward can bring a page back from memory with its answers. `main.jsx` hears `pageshow` and `returnToPage` drops them.
 - Cookies are set by the server only, `SameSite=Lax`, and the way back from a brand is a plain top-level GET, so Safari sends them.
-  Nothing is kept in browser storage but a plan the runner asked Plan check to keep, so private browsing loses only that and the
-  session when the window closes.
+  Nothing is kept in browser storage but a plan the runner asked Plan check to keep, the runs they asked `/my-runs` to keep and the
+  note that a runner has been signed in (`known.js`), so private browsing loses only those and the session when the window closes.
 
 On the home screen (`public/manifest.webmanifest`): the icon opens `/today`, which sends a visitor who is not signed in to `/connect`.
 There is no service worker and nothing is stored for use without a connection. On an iPhone the icon has cookies of its own, apart

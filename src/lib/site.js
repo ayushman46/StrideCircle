@@ -22,8 +22,21 @@ export const PLAN_CHECK = {
   pictureAlt: 'Does any run jump too far? Three weeks of a plan as bars. The run of 18 km in week 3 goes past the guide.',
 }
 
+/**
+ * The same for the page that reads a runner's own files, in my-runs.html. It has no picture of its own, so it shows the one of
+ * the front page.
+ */
+export const MY_RUNS = {
+  path: '/my-runs',
+  name: 'Your own runs',
+  heading: 'Your own runs, from your own files',
+  description: 'Choose the files your watch or running app exported. See how far is sensible today, your honest records and a race range. Your browser reads them, and nothing is sent.',
+  picture: '/social.png',
+  pictureAlt: 'Your plan says 14 km. Is that too far today? A track lane shows the plan going past the limit.',
+}
+
 // The pages a search engine may list. Everything else is a runner's own, or an address that leads nowhere.
-const PUBLIC = new Set(['/', '/connect', '/accuracy', PLAN_CHECK.path, '/privacy', '/terms'])
+const PUBLIC = new Set(['/', '/connect', '/accuracy', PLAN_CHECK.path, MY_RUNS.path, '/privacy', '/terms'])
 
 /** "https://example.com" from APP_BASE_URL, or null when it is not set or not the address of a site. */
 export function siteOrigin(address) {

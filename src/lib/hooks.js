@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
+import { localDay } from './dates.js'
 import { canonicalFor, nameIn, titleFor } from './site.js'
 
 const never = () => () => {}
@@ -10,6 +11,44 @@ const never = () => () => {}
  * in the browser. For what only the visitor's own device knows: its date, and where it came from.
  */
 export const useInBrowser = () => useSyncExternalStore(never, () => true, () => false)
+
+/** Calls back with the new day once `today` is over: when the page is looked at again, and within a minute while it stays in view. */
+export function useNewDay(today, onNewDay) {
+  const latest = useRef(onNewDay)
+  useEffect(() => { latest.current = onNewDay })
+  useEffect(() => {
+    const look = () => {
+      const day = localDay(new Date())
+      if (day !== today) latest.current(day)
+    }
+    const timer = setInterval(look, 60_000)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [today])
+}
+
+/** Another tab may have changed what this browser keeps: looks when it says so, and when this tab is shown again. */
+export function useOtherTabs(onLook) {
+  const latest = useRef(onLook)
+  useEffect(() => { latest.current = onLook })
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === 'visible') latest.current() }
+    const onStorage = () => latest.current()
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('pageshow', look)
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('pageshow', look)
+      window.removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [])
+}
 
 export function useTitle(title) {
   useEffect(() => {
@@ -71,6 +110,7 @@ export function usePageName() {
 export const focusMain = () => document.getElementById('main')?.focus({ preventScroll: true })
 
 const FRAMES = 30
+const ACTS = ['wheel', 'touchstart', 'pointerdown', 'mousedown', 'keydown']
 
 /**
  * Where the page stands after a move inside the site. A new page starts at the top, with the focus on it; Back and
@@ -113,16 +153,27 @@ export function usePlace() {
       heights.current.set(key, window.scrollY)
       return undefined
     }
-    // A long list can take a moment to be as long as it was.
+    // A long list can take a moment to be as long as it was. From then on the page is the visitor's: once they scroll, press or
+    // type, it is not moved any more, or what they press would slip away under the finger.
     let left = FRAMES
+    let stood = null
     let frame
-    const go = () => {
-      window.scrollTo(0, height)
-      left -= 1
-      if (left > 0 && window.scrollY < height - 1) frame = requestAnimationFrame(go)
+    const stop = () => {
+      cancelAnimationFrame(frame)
+      for (const act of ACTS) window.removeEventListener(act, stop, true)
     }
+    const go = () => {
+      const isMoved = stood !== null && Math.abs(window.scrollY - stood) > 1 && window.scrollY < document.documentElement.scrollHeight - window.innerHeight - 1
+      if (isMoved) return stop()
+      window.scrollTo(0, height)
+      stood = window.scrollY
+      left -= 1
+      if (left > 0 && stood < height - 1) frame = requestAnimationFrame(go)
+      else stop()
+    }
+    for (const act of ACTS) window.addEventListener(act, stop, { capture: true, passive: true })
     go()
-    return () => cancelAnimationFrame(frame)
+    return stop
   }, [pathname, hash, key, isBack])
 }
 
@@ -175,4 +226,34 @@ export function useFocusOnChange(value) {
     ref.current?.focus()
   }, [value])
   return ref
+}
+
+/**
+ * Holds what the runner touched last where it stands while something slow goes on in `box`, above it. What that brings makes the
+ * box taller, and the next press would meet another answer: not every browser holds a page by itself. Gives a function to call
+ * just before the change, in the same turn in which `busy` ends.
+ */
+export function useHeldPlace(busy, box) {
+  const touched = useRef(null)
+  const stood = useRef(null)
+  useEffect(() => {
+    if (!busy) return undefined
+    const note = ({ target }) => {
+      touched.current = box.current?.contains(target) ? null : target
+    }
+    const events = ['pointerdown', 'focusin', 'input']
+    for (const name of events) document.addEventListener(name, note, true)
+    return () => {
+      for (const name of events) document.removeEventListener(name, note, true)
+    }
+  }, [busy, box])
+  useLayoutEffect(() => {
+    const at = touched.current
+    if (busy || !at) return
+    touched.current = null
+    if (at.isConnected && stood.current !== null) window.scrollBy({ top: at.getBoundingClientRect().top - stood.current, behavior: 'instant' })
+  }, [busy])
+  return () => {
+    stood.current = touched.current?.getBoundingClientRect().top ?? null
+  }
 }

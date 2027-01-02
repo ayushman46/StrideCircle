@@ -1,7 +1,7 @@
 import {
   ImportError, MAX_POINTS, MAX_SPEED, cleanPoints, inTimeOrder, lastDistance, usableTrack,
 } from '../../../shared/import/limits.js'
-import { MOST_IN_TAG, list, number, time, xmlReader } from '../../../shared/import/xml.js'
+import { MOST_IN_TAG, list, number, offsetIn, time, xmlReader } from '../../../shared/import/xml.js'
 import { isRunning } from './sport.js'
 
 const readXml = xmlReader('GPX', ['trk', 'trkseg', 'trkpt'])
@@ -118,14 +118,6 @@ function statedDistance(track, last) {
   return [total, number(extensions?.distance), number(extensions?.TrackPointExtension?.distance)].find((metres) => metres > 0) ?? null
 }
 
-/** "2026-12-20T07:00:00+01:00" says the runner's own clock. A time in Z says nothing about it. */
-function offsetIn(value) {
-  const m = /T.*([+-])(\d\d):?(\d\d)$/.exec(value)
-  if (!m) return null
-  const minutes = (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]))
-  return minutes !== 0 && minutes >= -720 && minutes <= 840 ? minutes : null
-}
-
 /** One site writes the sport as a number of its own. 9 is a run there. */
 const sportOf = (track, creator) => {
   const type = typeof track.type === 'string' ? track.type.trim() : ''
@@ -135,7 +127,7 @@ const sportOf = (track, creator) => {
 function readTrack(track, creator) {
   const named = sportOf(track, creator)
   const answer = { sport: isRunning(named) ? 'run' : null, sportStated: named !== '' }
-  if (!answer.sport) return answer
+  if (named !== '' && !answer.sport) return answer
   let points = []
   let utcOffsetMin = null
   for (const [segment, { trkpt }] of list(track.trkseg).entries()) {

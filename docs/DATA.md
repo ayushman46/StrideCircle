@@ -55,19 +55,57 @@ Not collected at all: email address, password, phone number, date of birth, paym
 
 Page scripts cannot read any of them. There are no tracking cookies. Without https, on a developer's computer, the first two are called `sc_session` and `sc_oauth`.
 
-One thing can be kept in browser storage, and only when the runner presses "Keep this plan in this browser" on Plan check:
-`stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in with its unit, the day the plan
-started as the runner or the plan gave it (and the date as the plan writes it), and how the past weeks went: each answer with its unit and
+One note is kept in browser storage while a runner, or the sample runner, is signed in: `stride-signed-in` in `localStorage`
+(`src/lib/known.js`), a single number, the time at which it stops counting: 30 days after the last answer from `/api/me`, or one day for the
+sample runner, which is as long as the session itself can last. It says that this browser has had a runner, not who, and nothing about
+health. Plan check, the front page and `/my-runs` work without an account; with this note they show no distance until the account has answered,
+because that runner may have been told to stop. It is never sent. Logging out, leaving the sample, deleting everything and any answer
+that nobody is signed in remove it, so on a shared device it does not outlive the session it stands for. The next person is held up only
+when they come while it is there and our server cannot be reached.
+
+Open tabs of the site tell each other "ask again" over a `BroadcastChannel` after a check-in or when somebody signs in to the sample or leaves. The
+message holds nothing else and is not stored.
+
+Two more things can be kept in browser storage, each only when the runner asks for it. Neither is ever sent.
+
+The first needs "Keep this plan in this browser" on Plan check: `stride-plan` in `localStorage`, with the pasted plan, the answers about how to read it, the longest run typed in with its unit and how long before the plan it was (up to 7, 14 or 21 days, or longer), the day the plan
+starts or started as the runner or the plan gave it, which may be a day to come (`started`; the date as the plan writes it is in `held`), the day on which the runner last said which week comes next (`since`),
+the day on which the runner said that a week is not over yet (`still`), and how the past weeks went: each answer with its unit and
 the first day of its week, so that it is not used for another week later. When run files filled in a week or the 30 days before the plan, these are kept beside the answer: a mark that it came from files, the
 day (0 to 6, from the start of the week) of the first run of the week, and a short list of runs, each one a day number and a distance in metres.
 In that list are only the runs that no later run of the same week, or of the days before the plan, equals, so at most one for a day and
 often one or two. The guide and the 14-day break need them. The day numbers count from the start of the week, or back from the start of
 the plan, so together with those days they give dates. There is no time of day. The files themselves, their names, and the times and places in them are never kept: they are read in the page
-and are gone when it closes. Once a calendar reminder was downloaded, a random name for it (32 letters and digits) is kept too, so that the next
-file can replace it. Nothing of this is sent. The reminder itself is a file the browser makes: days and a time, "Weekly plan check", a link to
-`/plan-check` and that name. It has no distance and nothing about health. What a calendar does with it is between the runner and that
+and are gone when it closes. Once a calendar reminder or a calendar file of the runs was downloaded, a random name for each (32 letters and digits) is kept too, so that the next
+file can replace it. Nothing of this is sent. The file of the runs is made by the browser and holds, for each run ahead, its day, its distance, its week,
+whether it is a race, what the plan said where that was changed, and that name; no line of the plan, and nothing about health. The reminder itself is a file the browser makes: days and a time, "Weekly plan check", a link to
+the front page and that name. It has no distance and nothing about health. What a calendar does with it is between the runner and that
 calendar, and deleting the plan does not take it out of there. How the runner feels is not in it. It stays until the runner deletes it there or clears the site's
 data; "Delete everything" does not reach it, because the server does not know of it.
+
+The second needs the tick at "Keep on this device" on `/my-runs`, which is off at first: `stride-runs` in `localStorage`, one entry for each run
+read from the runner's files. It holds the start (date and time), how far the clock was from UTC and whether that was worked out by us, the
+kind of run (run, trail, treadmill), the distance and whether it came from the points of a GPX file, the whole, moving and paused time, the
+fastest stretch of each record distance (without stopping, by the watch, and how long the watch was paused in it), the times of any kilometre
+too quick for anybody on foot, and whether the runner said it was a race, and once for the whole list whether some of the files were not read (`part`). It does not hold the files or their names, a route or any place,
+heart rate, climb, cadence, or how the runner feels. While it is ticked, runs added later are kept too. "Remove" on that page, taking the
+tick away, or clearing the site's data deletes it; "Delete everything" does not reach it. "Remove" writes the word
+`removed` there for a moment, so that other open tabs of the site take the runs away too.
+
+"Still ill, or something hurts" is remembered for the rest of that day, as the day and nothing else, in the memory of the open page: Plan check then
+gives no distance until the runner says something else. It is not stored.
+
+Without the tick, the runs are in the memory of the open page alone. The link to Plan check hands over the start, distance, moving time and
+file name of each run, and the longest of the last 30 days with its day, in that memory. Nothing read from a file is in any request, address or cookie.
+
+A plan can also be in an address, and only when the runner makes a link on Plan check ("Share this plan"): `/plan-check#plan=` and then the unit,
+weeks, days or dates, distances and races that were read, the day the plan says it starts, whether the last run is training, and how many lines could not be checked. Not the pasted text, a name, a note, the longest run, an answer or a mark of
+who made it. Browsers do not send what stands behind "#", so our server, its request logs and link previews do not get it. The app
+the link is sent with does, and so does everybody who has the link. We cannot take a link back. The page takes the plan out of its address when it opens,
+but the browser's own history may still hold the link. The same characters, and whether the page still asks before it opens them, are then in the history state
+of that page (`sharedPlan` and `ask`), in that tab, so that a reload or Back brings the plan again. Nothing typed beside it is in there. They go when another plan
+takes its place, when the runner keeps the plan or says no to the shared one, and with the tab, unless the browser restores it. A kept plan that came in a link also
+keeps the number of lines left out (`left`).
 
 ## Who receives it
 

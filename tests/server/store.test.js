@@ -443,17 +443,47 @@ for (const [name, create] of Object.entries(drivers)) {
       for (const change of others) assert.notEqual((await store.addCheckIn({ ...answers, ...change })).id, first.id)
       assert.deepEqual([await count(), await count(ben)], [9, 1])
       // After a minute the same answers are a new check-in: a runner can feel the same two days running.
+      const again = await store.addCheckIn(answers)
       clock = '2026-12-30T10:00:59.000Z'
-      assert.equal((await store.addCheckIn(answers)).id, first.id)
-      clock = '2026-12-30T10:01:00.000Z'
+      assert.equal((await store.addCheckIn(answers)).id, again.id)
+      clock = '2026-12-30T10:01:01.000Z'
       const second = await store.addCheckIn(answers)
-      assert.notEqual(second.id, first.id)
-      assert.equal(await count(), 10)
+      assert.notEqual(second.id, again.id)
+      assert.equal(await count(), 11)
       // A deleted one does not come back as an answer.
       await store.deleteCheckIn(ann.id, second.id)
-      await store.deleteCheckIn(ann.id, first.id)
+      await store.deleteCheckIn(ann.id, again.id)
       assert.notEqual((await store.addCheckIn(answers)).id, second.id)
-      assert.equal(await count(), 9)
+      assert.equal(await count(), 10)
+    })
+
+    it('saves the same answers again when something came in between: only the newest one, still standing, can be repeated', async () => {
+      let clock = Date.parse(NOW)
+      const { store, ann } = await setup(() => new Date(clock))
+      const say = async (answers) => {
+        clock += 5000
+        return store.addCheckIn({ userId: ann.id, at: new Date(clock).toISOString(), ...answers })
+      }
+      const chest = { pain: 0, area: 'chest' }
+      const first = await say(chest)
+      assert.equal((await say(chest)).id, first.id, 'a double tap')
+      await store.clearCheckIn(ann.id, first.id, new Date(clock).toISOString())
+      const second = await say(chest)
+      assert.notEqual(second.id, first.id, 'a yes after a doctor cleared the first is a new yes')
+      assert.equal(second.clearedAt, null)
+      assert.equal((await say(chest)).id, second.id)
+
+      const sore = await say({ pain: 2, area: 'knee' })
+      await say({ pain: 0 })
+      const soreAgain = await say({ pain: 2, area: 'knee' })
+      assert.notEqual(soreAgain.id, sore.id, 'sore, none, sore')
+      assert.equal((await say({ pain: 2, area: 'knee' })).id, soreAgain.id)
+      assert.equal((await store.listCheckIns(ann.id)).length, 5)
+
+      // All within one instant, where no clock can tell which came last.
+      const at = new Date(clock).toISOString()
+      for (const pain of [1, 0, 1, 1]) await store.addCheckIn({ userId: ann.id, at, pain })
+      assert.equal((await store.listCheckIns(ann.id)).length, 8)
     })
 
     it('gives the check-in saved last when the same answers fit two of them', async () => {

@@ -98,7 +98,7 @@ export function isPossibleTime(distanceM, sec) {
   return sec >= fastestPossibleSec(distanceM)
 }
 
-const SHORTEST_RUN_M = 200 // less than this is a watch started by accident
+export const SHORTEST_RUN_M = 200 // less than this is a watch started by accident
 export const FASTEST_KM_SEC = 125
 
 /** False when the recording cannot be a run: the speed is impossible overall, or in a tenth or more of its kilometres. */
@@ -198,9 +198,9 @@ export function longestBetween(usable, fromMs, untilMs, inclusive = true) {
   return best
 }
 
-/** Time zone offset of the most recent run, so days match the runner's own calendar. */
-export function latestOffset(usable) {
-  return offsetOf(usable[usable.length - 1]?.run.utcOffsetMin)
+/** Time zone offset of the most recent run, or of the runner's device before there is one: whose day it is. */
+export function latestOffset(usable, profile) {
+  return offsetOf(num(usable[usable.length - 1]?.run.utcOffsetMin) ?? profile?.utcOffsetMin)
 }
 
 /** Seconds on the watch, pauses left out. */

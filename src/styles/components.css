@@ -21,6 +21,24 @@
   min-width: 0;
 }
 
+/*
+  A part of the page that is not the answer: words on the paper under a hairline, not one more box. First in its
+  column, or straight under a notice, there is nothing to set it off from, so it needs no line.
+*/
+.card.bare {
+  padding: var(--space-5) 0 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.aside > .card.bare:first-child,
+.notice + .card.bare {
+  padding-top: var(--space-2);
+  border-top: 0;
+}
+
 /* The answer: the biggest, roundest, highest card on any screen. */
 .answer {
   gap: var(--space-5);
@@ -125,13 +143,6 @@ li > .numbers > .numbers-body {
     background-color var(--dur-press) var(--ease-soft);
 }
 
-/* The row at the foot of an answer card answers a pointer with a tint, edge to edge. */
-@media (hover: hover) {
-  .numbers > summary:hover {
-    background: var(--surface-hover);
-  }
-}
-
 .numbers > summary:active,
 .drawer > summary:active {
   color: var(--accent-press);
@@ -173,6 +184,11 @@ summary:active .chev {
   .numbers > summary:hover,
   .drawer > summary:hover {
     color: var(--accent-press);
+  }
+
+  /* The row at the foot of an answer card answers with a tint as well, edge to edge. */
+  .numbers > summary:hover {
+    background: var(--surface-hover);
   }
 }
 
@@ -302,8 +318,7 @@ details[open] > summary .chev {
   user-select: none;
   transition:
     background-color var(--dur-press) var(--ease-soft),
-    box-shadow var(--dur-press) var(--ease-soft),
-    transform var(--dur-press) var(--ease-soft);
+    box-shadow var(--dur-press) var(--ease-soft);
 }
 
 @media (hover: hover) {
@@ -314,11 +329,10 @@ details[open] > summary .chev {
   }
 }
 
-/* Going down: a little smaller, and flat on the page. */
+/* Going down: darker, and flat on the page. It keeps its size and its place, so a finger at its edge still hits it. */
 .button:active {
   background: var(--accent-press);
   box-shadow: none;
-  transform: scale(0.975);
 }
 
 .button.tonal:active {
@@ -353,6 +367,7 @@ details[open] > summary .chev {
 
 .button.danger:active {
   background: var(--caution);
+  box-shadow: inset 0 0 0 2px var(--ink);
 }
 
 @media (hover: hover) {
@@ -409,7 +424,6 @@ details[open] > summary .chev {
   color: var(--muted);
   box-shadow: inset 0 0 0 1px var(--line);
   cursor: not-allowed;
-  transform: none;
 }
 
 .button.compact {
@@ -452,32 +466,26 @@ details[open] > summary .chev {
   the last word, so it never starts a line of its own.
 */
 .text-link {
-  --line: var(--lh-md);
+  --row: var(--lh-md);
   display: inline-block;
-  padding: calc((var(--target) - var(--line)) / 2) 1.375rem calc((var(--target) - var(--line)) / 2) 0;
+  padding: calc((var(--target) - var(--row)) / 2) 1.375rem calc((var(--target) - var(--row)) / 2) 0;
   font-weight: var(--weight-strong);
   text-decoration: none;
 }
 
 .text-link.small {
-  --line: var(--lh-sm);
+  --row: var(--lh-sm);
 }
 
 /* At the foot of a card its room for a thumb reaches into the card's own padding, so every card ends alike. */
 .card > .text-link:last-child {
-  margin-bottom: calc((var(--line) - var(--target)) / 2);
+  margin-bottom: calc((var(--row) - var(--target)) / 2);
 }
 
 @media (hover: hover) {
   .text-link:hover {
     text-decoration: underline;
   }
-}
-
-.text-link svg {
-  display: inline-block;
-  margin: 0 -1.375rem 0 var(--space-1);
-  vertical-align: -0.2em;
 }
 
 .text-link svg,
@@ -490,6 +498,12 @@ details[open] > summary .chev {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.text-link svg {
+  display: inline-block;
+  margin: 0 -1.375rem 0 var(--space-1);
+  vertical-align: -0.2em;
 }
 
 /* A button that reads as a link: a second, smaller thing to do. */
@@ -992,6 +1006,7 @@ input[type='date'].input {
   margin: 0;
   opacity: 0;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .choice span {
@@ -1013,10 +1028,6 @@ input[type='date'].input {
     background-color var(--dur-press) var(--ease-soft),
     box-shadow var(--dur-press) var(--ease-soft),
     color var(--dur-press) var(--ease-soft);
-}
-
-.choice input {
-  -webkit-tap-highlight-color: transparent;
 }
 
 @media (hover: hover) {
@@ -1289,6 +1300,16 @@ fieldset:has(> .choices.segments) {
   color: var(--caution);
 }
 
+/* The stop: what to do stands alone, first, in the largest words of the notice. */
+.urgent {
+  font-size: var(--text-lg);
+  line-height: var(--lh-md);
+}
+
+.stop-notice > p {
+  max-width: var(--measure);
+}
+
 .notice.care .glyph {
   background: var(--surface);
   color: var(--caution-solid);
@@ -1325,35 +1346,14 @@ fieldset:has(> .choices.segments) {
 }
 
 .run-row .when {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 1 4rem;
+  min-width: 0;
 }
 
 .run-row.plain .when {
   flex-basis: 5.5rem;
-}
-
-.run-row .dist {
-  margin-left: auto;
-}
-
-@media (hover: hover) {
-  .run-row:hover {
-    color: var(--ink);
-  }
-}
-
-@media (hover: hover) {
-  .run-row:hover .when b {
-    text-decoration: underline;
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 0.2em;
-  }
-}
-
-.run-row .when {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
 }
 
 .run-row .when b {
@@ -1370,14 +1370,9 @@ fieldset:has(> .choices.segments) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  margin-left: auto;
   font-weight: var(--weight-strong);
   white-space: nowrap;
-}
-
-@media (hover: hover) {
-  .run-row:hover .dist svg {
-    stroke: var(--accent);
-  }
 }
 
 .run-row .dist svg {
@@ -1389,6 +1384,22 @@ fieldset:has(> .choices.segments) {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+  .run-row:hover {
+    color: var(--ink);
+  }
+
+  .run-row:hover .when b {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+  }
+
+  .run-row:hover .dist svg {
+    stroke: var(--accent);
+  }
 }
 
 .divide {
@@ -1464,7 +1475,7 @@ fieldset:has(> .choices.segments) {
   top: 0.4375rem;
 }
 
-/* Rows with a hairline between them: runs, settings, the days of a plan. */
+/* Rows with a hairline between them: runs, settings, the days of a plan. What is inside a row is its page's business. */
 .rows > li {
   padding: var(--space-4) 0;
   border-top: 1px solid var(--line);
@@ -1477,10 +1488,6 @@ fieldset:has(> .choices.segments) {
 
 .rows > li:last-child {
   padding-bottom: 0;
-}
-
-.rows > li > * + * {
-  margin-top: var(--space-2);
 }
 
 /* Small figures, label over value: for narrow places where a row would wrap. */
@@ -1623,11 +1630,6 @@ fieldset:has(> .choices.segments) {
   .answer {
     gap: var(--space-6);
   }
-
-  .title {
-    font-size: var(--text-xl);
-    line-height: var(--lh-xl);
-  }
 }
 
 @media (min-width: 65rem) {
@@ -1677,6 +1679,39 @@ fieldset:has(> .choices.segments) {
   font-weight: var(--weight-strong);
 }
 
+/* The chosen answer carries a tick as well as its colour. Ten numbers in two rows have no room for one: they fill. */
+.checkin .choices:not(.five) .choice span {
+  gap: var(--space-2);
+}
+
+.checkin .choices:not(.five) .choice input:checked + span::before {
+  content: '';
+  flex: none;
+  width: 0.35em;
+  height: 0.7em;
+  margin-top: -0.15em;
+  border: solid currentcolor;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+
+/* With forced colours the system's own highlight marks the chosen number (at the end of this file). */
+@media (forced-colors: none) {
+  .checkin .choices.five .choice input:checked + span {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+}
+
+/* What is missing stands with its question, which is brought here when somebody tries to save without it. */
+.checkin > fieldset {
+  scroll-margin-top: var(--space-5);
+}
+
+.checkin legend + [role='alert'] > .field-error {
+  margin-bottom: var(--space-2);
+}
+
 .scale-ends {
   display: flex;
   justify-content: space-between;
@@ -1701,7 +1736,7 @@ fieldset:has(> .choices.segments) {
   box-shadow: 0 0 0 2px var(--ground);
 }
 
-.card .checkin-save {
+.card:not(.bare) .checkin-save {
   background: var(--surface);
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -1729,17 +1764,21 @@ fieldset:has(> .choices.segments) {
   position: relative;
   z-index: 2;
   margin-block: calc(var(--space-3) * -1);
-  padding-block: var(--space-3);
+  padding-bottom: var(--space-3);
   background: var(--ground);
 }
 
-.card .checkin > fieldset:first-child {
+.card:not(.bare) .checkin > fieldset:first-child {
   background: var(--surface);
 }
 
-/* A fieldset is painted from the middle of its legend down, so the legend covers its own upper half. */
+/*
+  A fieldset is painted from the middle of its legend down, so the legend covers its own upper half. The room above
+  is the legend's as well: a legend stands on the edge of its fieldset, whatever padding that has.
+*/
 .checkin > fieldset:first-child > legend {
   width: 100%;
+  padding-top: var(--space-3);
   background: inherit;
 }
 
@@ -1780,6 +1819,11 @@ fieldset:has(> .choices.segments) {
   .hold-lane {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
+  }
+
+  /* Words on the page: the rule above them is enough. */
+  .card.bare {
+    outline: 0;
   }
 
   .hold span {
@@ -1869,19 +1913,4 @@ fieldset:has(> .choices.segments) {
   .sure-marks .off {
     background: Canvas;
   }
-}
-
-/* The stop: what to do stands alone, first, in the largest words of the notice. */
-.urgent {
-  font-size: var(--text-lg, 1.125rem);
-  line-height: var(--lh-md);
-}
-
-.stop-notice > p {
-  max-width: var(--measure);
-}
-
-/* What a box cannot know, straight under its answer. */
-.caution-note.first {
-  margin-top: 0;
 }
